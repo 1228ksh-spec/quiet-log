@@ -30,6 +30,7 @@
 - 스키마/RLS: [`supabase/01_schema.sql`](supabase/01_schema.sql)
 - Storage 버킷/정책: [`supabase/02_storage.sql`](supabase/02_storage.sql) (public 버킷 `quiet-log-photos`)
 - 정산 체크 마이그레이션: [`supabase/03_settle_done.sql`](supabase/03_settle_done.sql)
+- 관리자 멤버 삭제 RPC: [`supabase/04_admin_remove_member.sql`](supabase/04_admin_remove_member.sql)
 
 ### 테이블
 
@@ -43,6 +44,7 @@
 - 로그인(authenticated) + `profiles` 행이 있는 멤버만 모든 데이터 조회/작성/수정
 - `workspace_settings` 수정과 `profiles` 삭제는 관리자만
 - `join_workspace(invite, name, birthday)` RPC(SECURITY DEFINER)로 초대코드가 맞을 때만 프로필 생성
+- `admin_remove_member(user_id)` RPC(SECURITY DEFINER)로 관리자가 잘못 가입한 멤버를 삭제(프로필·읽음 기록·auth 계정)
 - 사진은 `quiet-log-photos/{user_id}/...jpg` 로 업로드, 공개 URL로 읽기 (SELECT 정책 없음 → 파일 목록 조회 불가)
 - `public` 스키마 테이블은 `authenticated` 에게만 GRANT, `anon` 은 접근 불가 (`supabase/03_settle_done.sql` 하단 참고)
 
