@@ -1490,6 +1490,37 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
   btn.onclick = () => switchTab(btn.dataset.tab);
 });
 
+(function setupTabSwipe() {
+  const TAB_ORDER = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
+  let sx = null, sy = null, st = 0, ignore = false;
+  window.addEventListener('touchstart', (e) => {
+    if (document.getElementById('appShell').hidden) { sx = null; return; }
+    if (document.getElementById('sheetBackdrop').classList.contains('open')) { sx = null; return; }
+    if (e.touches.length !== 1) { sx = null; return; }
+    ignore = !!e.target.closest('.cat-chips, .photo-strip, .mobile-tabs, input, textarea, select');
+    if (ignore) { sx = null; return; }
+    sx = e.touches[0].clientX;
+    sy = e.touches[0].clientY;
+    st = Date.now();
+  }, { passive: true });
+  window.addEventListener('touchend', (e) => {
+    if (sx === null || ignore || !e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - sx;
+    const dy = e.changedTouches[0].clientY - sy;
+    const dt = Date.now() - st;
+    sx = null;
+    if (dt > 550) return;
+    if (Math.abs(dx) < 68 || Math.abs(dx) < Math.abs(dy) * 1.65) return;
+    const idx = TAB_ORDER.indexOf(currentTab);
+    if (idx === -1) return;
+    const nextIdx = dx < 0 ? idx + 1 : idx - 1;
+    if (nextIdx >= 0 && nextIdx < TAB_ORDER.length) {
+      switchTab(TAB_ORDER[nextIdx]);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, { passive: true });
+})();
+
 window.addEventListener('focus', maybeBackgroundRefresh);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybeBackgroundRefresh(); });
 function maybeBackgroundRefresh() {
