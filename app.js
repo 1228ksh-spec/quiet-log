@@ -574,9 +574,45 @@ function buildCommentsUI(item, kind) {
     };
     row.appendChild(likeBtn);
     if (canManage(c.author, c.author_id)) {
+      const edit = document.createElement('button');
+      edit.className = 'mini-btn';
+      edit.style.cssText = 'min-height:24px;padding:0 6px;font-size:11px;border:none;background:transparent;color:var(--quiet);flex-shrink:0';
+      edit.textContent = '수정';
+      edit.onclick = () => {
+        let keepPhoto = !!c.photo;
+        openSheet(`
+          <div class="sheet-head"><h3 class="sheet-title">댓글 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+          <div class="field"><label>댓글 내용</label><textarea id="ecTxt" placeholder="댓글 내용을 입력해 주세요">${esc(c.text || '')}</textarea></div>
+          ${c.photo ? `<div class="field" id="ecPhotoRow"><label>첨부된 사진</label><div style="display:flex;align-items:center;gap:10px"><img src="${esc(c.photo)}" style="width:60px;height:60px;object-fit:cover;border-radius:8px"><button type="button" class="mini-btn danger" id="ecRmPhoto">사진 삭제</button></div></div>` : ''}
+          <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="ecSave">저장</button></div>
+        `, () => {
+          const rmBtn = document.getElementById('ecRmPhoto');
+          if (rmBtn) {
+            rmBtn.onclick = () => {
+              keepPhoto = false;
+              const pr = document.getElementById('ecPhotoRow');
+              if (pr) pr.remove();
+            };
+          }
+          document.getElementById('ecSave').onclick = async () => {
+            const newTxt = document.getElementById('ecTxt').value.trim();
+            if (!newTxt && !keepPhoto) { showToast('내용이나 사진 중 하나는 있어야 해요'); return; }
+            const next = (item.comments || []).map((cm, i) => {
+              if (i !== idx) return cm;
+              const updated = { ...cm, text: newTxt };
+              if (!keepPhoto) delete updated.photo;
+              return updated;
+            });
+            const ok = await patchItem(kind, item.id, { comments: next });
+            if (ok) { closeSheet(); showToast('댓글을 수정했어요'); }
+          };
+        });
+      };
+      row.appendChild(edit);
+
       const del = document.createElement('button');
       del.className = 'mini-btn danger';
-      del.style.cssText = 'min-height:24px;padding:0 6px;font-size:11px;border:none;background:transparent';
+      del.style.cssText = 'min-height:24px;padding:0 6px;font-size:11px;border:none;background:transparent;flex-shrink:0';
       del.textContent = '삭제';
       del.onclick = () => { confirmDelete(async () => {
         const next = (item.comments || []).filter((_, i) => i !== idx);
