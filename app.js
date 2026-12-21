@@ -28,6 +28,7 @@ let seenTabs = {};
 let darkMode = loadLS('ql_dark', false);
 let boardFilter = '전체';
 let bucketFilter = '전체';
+let bucketSort = 'desc'; // 'desc' = 하트 많은순, 'asc' = 하트 적은순
 let calMemberFilter = '전체';
 let currentTab = 'meetups';
 let calYear = new Date().getFullYear();
@@ -1084,16 +1085,30 @@ function renderBucket(root) {
   }
   const boardEl = document.createElement('div');
   boardEl.className = 'grid-two';
-  const todo = filtered.filter(b => !b.done).sort((a, b) => (b.votes || []).length - (a.votes || []).length);
+  const todo = filtered.filter(b => !b.done).sort((a, b) => {
+    const diff = (b.votes || []).length - (a.votes || []).length;
+    return bucketSort === 'asc' ? -diff : diff;
+  });
   const done = filtered.filter(b => b.done);
 
   [
-    { label: '하고 싶은 것 · 가고 싶은 곳', items: todo, dotClass: 'dot' },
-    { label: '달성 완료', items: done, dotClass: 'dot green' }
+    { label: '하고 싶은 것 · 가고 싶은 곳', items: todo, dotClass: 'dot', sortable: true },
+    { label: '달성 완료', items: done, dotClass: 'dot green', sortable: false }
   ].forEach(col => {
     const colBox = document.createElement('div');
     colBox.className = 'stack';
-    colBox.innerHTML = `<div class="kanban-col-head"><span class="${col.dotClass}"></span><strong style="font-size:14px">${col.label}</strong><span class="badge">${col.items.length}</span></div>`;
+    const head = document.createElement('div');
+    head.className = 'kanban-col-head';
+    head.innerHTML = `<span class="${col.dotClass}"></span><strong style="font-size:14px">${col.label}</strong><span class="badge">${col.items.length}</span>`;
+    if (col.sortable) {
+      const sortBtn = document.createElement('button');
+      sortBtn.className = 'mini-btn';
+      sortBtn.style.cssText = 'margin-left:auto;min-height:26px;padding:0 9px;font-size:11px';
+      sortBtn.textContent = bucketSort === 'desc' ? '❤️ 많은순 ↓' : '❤️ 적은순 ↑';
+      sortBtn.onclick = () => { bucketSort = bucketSort === 'desc' ? 'asc' : 'desc'; renderAll(); };
+      head.appendChild(sortBtn);
+    }
+    colBox.appendChild(head);
 
     col.items.forEach(b => {
       const card = document.createElement('article');
