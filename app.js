@@ -1975,9 +1975,13 @@ function openUserGuideSheet() {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">📖 Quiet Log 사용 설명서</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.55;color:var(--text)">
+      <div class="mini-section" style="background:var(--accent-soft);border:1.5px solid var(--accent)">
+        <div class="mini-head"><span style="color:var(--accent);font-weight:800">📱 꼭 해두세요! 홈 화면에 앱처럼 설치하기</span></div>
+        <div>주소창 없이 진짜 앱처럼 열리고, <b>댓글 푸시 알림</b>도 켜실 수 있어요.<br>• <b>아이폰 (Safari)</b>: 하단 <b>공유(□↑)</b> → <b>홈 화면에 추가</b><br>• <b>갤럭시 (크롬·삼성인터넷)</b>: 메뉴(⋮ / ≡) → <b>현재 페이지 추가 → 홈 화면</b> (또는 앱 설치)</div>
+      </div>
       <div class="mini-section">
-        <div class="mini-head"><span>1. 홈 화면 앱 & 기본 조작</span></div>
-        <div>• <b>홈 화면 추가</b>: 사파리(공유 → 홈 화면에 추가)나 크롬(앱 설치)으로 바탕화면에 두면 앱처럼 열려요.<br>• <b>화면 이동</b>: 상단 메뉴 터치 또는 화면 좌우 스와이프<br>• <b>새로고침</b>: 화면 맨 위에서 아래로 당기기</div>
+        <div class="mini-head"><span>1. 기본 조작 (스와이프 · 새로고침)</span></div>
+        <div>• <b>화면 이동</b>: 상단 메뉴 터치 또는 화면 좌우 스와이프<br>• <b>새로고침</b>: 화면 맨 위에서 아래로 당기기</div>
       </div>
       <div class="mini-section">
         <div class="mini-head"><span>2. 캘린더 활용 (첫 화면)</span></div>
