@@ -586,6 +586,13 @@ function memberColorOf(authorName, authorId) {
   for (let i = 0; i < (authorName || '').length; i++) hash = (hash * 31 + authorName.charCodeAt(i)) >>> 0;
   return MEMBER_COLORS[hash % MEMBER_COLORS.length].hex;
 }
+function displayAuthor(authorName, authorId) {
+  if (authorId) {
+    const m = members.find(p => p.id === authorId);
+    if (m && m.name) return m.name;
+  }
+  return authorName || '';
+}
 
 function buildCommentsUI(item, kind) {
   const itemKey = `${kind}:${item.id}`;
@@ -595,14 +602,15 @@ function buildCommentsUI(item, kind) {
   comments.forEach((c, idx) => {
     const row = document.createElement('div');
     row.className = 'comment-item';
-    const cHex = memberColorOf(c.author, c.author_id);
+    const cName = displayAuthor(c.author, c.author_id);
+    const cHex = memberColorOf(cName, c.author_id);
     const bubbleStyle = `flex:1;background:${hexToRgba(cHex, 0.08)};border:1px solid ${hexToRgba(cHex, 0.24)}`;
     const nameColor = cHex;
     row.style.cssText = 'gap:4px';
-    row.innerHTML = `<div class="comment-bubble" style="${bubbleStyle}"><span class="comment-author" style="color:${nameColor};font-weight:700;margin-right:6px">${esc(c.author)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
+    row.innerHTML = `<div class="comment-bubble" style="${bubbleStyle}"><span class="comment-author" style="color:${nameColor};font-weight:700;margin-right:6px">${esc(cName)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
     const pImg = row.querySelector('.comment-photo-img');
     if (pImg) {
-      pImg.onclick = () => openSheet(`<div class="sheet-head"><h3 class="sheet-title">${esc(c.author)}님의 사진</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div><img src="${esc(c.photo)}" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">`);
+      pImg.onclick = () => openSheet(`<div class="sheet-head"><h3 class="sheet-title">${esc(cName)}님의 사진</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div><img src="${esc(c.photo)}" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">`);
     }
     if (canManage(c.author, c.author_id)) {
       const edit = document.createElement('button');
@@ -859,7 +867,7 @@ function renderMeetups(root) {
           <h3 class="item-title">${esc(m.title)}</h3>
           <div class="item-meta">
             <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-map-pin"></use></svg>${esc(m.place || '장소 미정')}</span>
-            <span class="meta-piece">작성 · ${esc(m.author || '')}</span>
+            <span class="meta-piece">작성 · ${esc(displayAuthor(m.author, m.author_id))}</span>
           </div>
         </div>
         <span class="badge green">참석 ${yesCount}/${members.length}</span>
@@ -1107,7 +1115,7 @@ function renderTrips(root) {
             <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-map-pin"></use></svg>장소 · ${esc(t.place || '-')}</span>
             <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-user"></use></svg>참여 ${(t.members || []).length}명</span>
             ${t.budget ? `<span class="meta-piece">경비 · ${esc(t.budget)}</span>` : ''}
-            <span class="meta-piece">작성 · ${esc(t.author || '')}</span>
+            <span class="meta-piece">작성 · ${esc(displayAuthor(t.author, t.author_id))}</span>
           </div>
         </div>
         <span class="badge amber">여행</span>
@@ -1210,7 +1218,7 @@ function renderBoard(root) {
         <div>
           <h3 class="item-title">${esc(p.title)}</h3>
           <div class="item-meta">
-            <span>작성 · ${esc(p.author)}</span>
+            <span>작성 · ${esc(displayAuthor(p.author, p.author_id))}</span>
             <span>${esc(p.date || '')}</span>
           </div>
         </div>
@@ -1353,7 +1361,7 @@ function renderBucket(root) {
             <p class="bucket-title ${b.done ? 'done' : ''}" style="margin:0">${esc(b.title)}</p>
             ${b.category ? `<span class="badge blue" style="flex-shrink:0">${esc(b.category)}</span>` : ''}
           </div>
-          <div class="item-meta"><span>제안 · ${esc(b.author)}</span></div>
+          <div class="item-meta"><span>제안 · ${esc(displayAuthor(b.author, b.author_id))}</span></div>
           ${b.body ? `<div class="item-body" style="margin-top:6px">${esc(b.body)}</div>` : ''}
         </div>
         <button class="vote-btn ${voted ? 'voted' : ''}"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-heart"></use></svg>${votes.length}</button>
