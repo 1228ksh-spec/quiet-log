@@ -895,7 +895,7 @@ function renderMeetups(root) {
       const pill = document.createElement('span');
       pill.className = 'att-pill' + (st === 'yes' ? ' yes' : st === 'maybe' ? ' maybe' : '');
       pill.textContent = `${n} · ${st === 'yes' ? '참석' : st === 'maybe' ? '미정' : st === 'no' ? '불참' : '대기'}`;
-      if (meta.isPast && isAdmin()) {
+      if (dInfo.isPast && isAdmin()) {
         pill.style.cursor = 'pointer';
         pill.title = '관리자: 눌러서 참석/불참/미정 변경';
         pill.onclick = async () => {
