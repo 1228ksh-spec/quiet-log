@@ -916,7 +916,7 @@ function renderNotice() {
 function renderHeaderAndNav() {
   document.getElementById('sideTitle').textContent = groupName;
   document.getElementById('sideSub').textContent = `멤버 ${members.length}명`;
-  document.getElementById('topTitle').textContent = `${groupName} · ${TAB_LABELS[currentTab]}`;
+  document.getElementById('topTitle').innerHTML = `<span class="brand-wordmark">${esc(groupName)}</span><span style="font-weight:500;color:var(--muted);margin:0 5px">·</span><span style="font-weight:600;font-size:14.5px">${esc(TAB_LABELS[currentTab])}</span>`;
 
   document.querySelectorAll('[data-tab]').forEach(btn => {
     const tab = btn.dataset.tab;
