@@ -1523,22 +1523,25 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
     sy = e.touches[0].clientY;
     st = Date.now();
   }, { passive: true });
-  window.addEventListener('touchend', (e) => {
-    if (sx === null || ignore || !e.changedTouches.length) return;
-    const dx = e.changedTouches[0].clientX - sx;
-    const dy = e.changedTouches[0].clientY - sy;
-    const dt = Date.now() - st;
-    sx = null;
-    if (dt > 900) return;
-    if (Math.abs(dx) < 42 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
-    const idx = TAB_ORDER.indexOf(currentTab);
-    if (idx === -1) return;
-    const nextIdx = dx < 0 ? idx + 1 : idx - 1;
-    if (nextIdx >= 0 && nextIdx < TAB_ORDER.length) {
-      switchTab(TAB_ORDER[nextIdx]);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+  window.addEventListener('touchmove', (e) => {
+    if (sx === null || ignore || !e.touches.length) return;
+    const dx = e.touches[0].clientX - sx;
+    const dy = e.touches[0].clientY - sy;
+    if (Date.now() - st > 800) { sx = null; return; }
+    if (Math.abs(dy) > 36 && Math.abs(dy) > Math.abs(dx)) { sx = null; return; }
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      sx = null;
+      const idx = TAB_ORDER.indexOf(currentTab);
+      if (idx === -1) return;
+      const nextIdx = dx < 0 ? idx + 1 : idx - 1;
+      if (nextIdx >= 0 && nextIdx < TAB_ORDER.length) {
+        switchTab(TAB_ORDER[nextIdx]);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     }
   }, { passive: true });
+  window.addEventListener('touchend', () => { sx = null; }, { passive: true });
+  window.addEventListener('touchcancel', () => { sx = null; }, { passive: true });
 })();
 
 window.addEventListener('focus', maybeBackgroundRefresh);
