@@ -853,14 +853,8 @@ function renderNotice() {
   }
   box.hidden = false;
   if (isNoticeCollapsed(txt)) {
-    box.style.cursor = 'pointer';
-    box.innerHTML = `
-      <div class="notice-text" style="color:var(--muted);font-size:12.5px">
-        <span class="notice-pill">공지</span>
-        <span>확인한 공지 · 눌러서 펼치기 ▼</span>
-      </div>
-    `;
-    box.onclick = () => setNoticeCollapsed(txt, false);
+    box.hidden = true;
+    box.innerHTML = '';
     return;
   }
   box.style.cursor = 'default';
@@ -872,7 +866,7 @@ function renderNotice() {
     </div>
     <div style="display:flex;gap:5px;flex-shrink:0;align-items:center">
       ${isAdmin() ? `<button class="icon-pill" id="editNoticeBtn" style="min-height:28px;padding:0 9px;font-size:12px">수정</button><button class="icon-pill" id="delNoticeBtn" style="min-height:28px;padding:0 9px;font-size:12px;color:#DC2626">삭제</button>` : ''}
-      <button class="icon-pill" id="foldNoticeBtn" style="min-height:28px;padding:0 8px;font-size:11.5px;color:var(--muted)">접기 ▲</button>
+      <button class="icon-pill" id="foldNoticeBtn" style="min-height:28px;padding:0 8px;font-size:11.5px;color:var(--muted)">닫기</button>
     </div>
   `;
   document.getElementById('foldNoticeBtn').onclick = (e) => { e.stopPropagation(); setNoticeCollapsed(txt, true); };
@@ -1703,6 +1697,7 @@ document.getElementById('membersBtn').onclick = () => {
     </div>
     <div class="field"><label>이름 (성 포함 · 앱에는 이름만 표시)</label><input id="meNameInp" placeholder="예: 홍길동" value="${esc(me.full_name || me.name || '')}"></div>
     <div class="field"><label>생일 (MM-DD · 캘린더에 🎂로 표시돼요)</label><input id="meBday" maxlength="5" inputmode="numeric" placeholder="예: 12-28" value="${esc(me.birthday_mmdd || '')}"></div>
+    ${(notice.text || '').trim() && isNoticeCollapsed((notice.text || '').trim()) ? `<button class="mini-btn" id="reopenNoticeBtn" type="button" style="align-self:flex-start">📢 오늘 접어둔 공지 다시 보기</button>` : ''}
     <div class="field">
       <label>내 대표 색 (댓글 말풍선에 적용돼요)</label>
       <div id="meColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
@@ -1728,6 +1723,12 @@ document.getElementById('membersBtn').onclick = () => {
     </div>` : ''}
     <div class="sheet-actions"><button class="ghost-btn" id="signOutBtn" style="color:#DC2626">로그아웃</button></div>
   `, () => {
+    const reopenBtn = document.getElementById('reopenNoticeBtn');
+    if (reopenBtn) reopenBtn.onclick = () => {
+      setNoticeCollapsed((notice.text || '').trim(), false);
+      closeSheet();
+      showToast('공지를 다시 펼쳤어요');
+    };
     if (isAdmin()) {
       const nSave = document.getElementById('admNoticeSave');
       if (nSave) nSave.onclick = async () => {
