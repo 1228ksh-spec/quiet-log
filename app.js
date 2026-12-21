@@ -554,34 +554,35 @@ function buildCommentsUI(item, kind) {
   comments.forEach((c, idx) => {
     const row = document.createElement('div');
     row.className = 'comment-item';
-    row.style.cssText = 'flex-direction:column;align-items:stretch;gap:3px';
-    row.innerHTML = `<div class="comment-bubble" style="width:100%"><span class="comment-author" style="color:var(--accent);font-weight:700;margin-right:6px">${esc(c.author)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:220px;max-height:160px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
-    const pImg = row.querySelector('.comment-photo-img');
+    row.style.cssText = 'flex-direction:column;align-items:stretch;gap:2px';
+    const topLine = document.createElement('div');
+    topLine.style.cssText = 'display:flex;align-items:center;gap:6px';
+    topLine.innerHTML = `<div class="comment-bubble" style="flex:1"><span class="comment-author" style="color:var(--accent);font-weight:700;margin-right:6px">${esc(c.author)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
+    const pImg = topLine.querySelector('.comment-photo-img');
     if (pImg) {
       pImg.onclick = () => openSheet(`<div class="sheet-head"><h3 class="sheet-title">${esc(c.author)}님의 사진</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div><img src="${esc(c.photo)}" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">`);
     }
-    const actRow = document.createElement('div');
-    actRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:0 4px';
     const likes = Array.isArray(c.likes) ? c.likes : [];
     const iLiked = likes.includes(me.name);
     const likeBtn = document.createElement('button');
     likeBtn.className = 'mini-btn';
     likeBtn.style.cssText = iLiked
-      ? 'min-height:22px;padding:0 7px;font-size:11px;border-color:#FCA5A5;background:var(--red-bg);color:var(--red);font-weight:700'
-      : 'min-height:22px;padding:0 4px;font-size:11px;border:none;background:transparent;color:var(--quiet)';
-    likeBtn.textContent = likes.length ? `${iLiked ? '❤️' : '🤍'} ${likes.length}` : '🤍 좋아요';
+      ? 'min-height:24px;padding:0 7px;font-size:11px;border-color:#FCA5A5;background:var(--red-bg);color:var(--red);font-weight:700;flex-shrink:0'
+      : 'min-height:24px;padding:0 6px;font-size:11px;border:none;background:transparent;color:var(--quiet);flex-shrink:0';
+    likeBtn.textContent = likes.length ? `${iLiked ? '❤️' : '🤍'} ${likes.length}` : '🤍';
     likeBtn.onclick = async () => {
       const nextLikes = iLiked ? likes.filter(n => n !== me.name) : likes.concat([me.name]);
       const next = (item.comments || []).map((cm, i) => i === idx ? { ...cm, likes: nextLikes } : cm);
       await patchItem(kind, item.id, { comments: next });
     };
-    actRow.appendChild(likeBtn);
+    topLine.appendChild(likeBtn);
+    row.appendChild(topLine);
     if (canManage(c.author, c.author_id)) {
       const rightActs = document.createElement('div');
-      rightActs.style.cssText = 'display:flex;align-items:center;gap:4px';
+      rightActs.style.cssText = 'display:flex;align-items:center;justify-content:flex-end;gap:4px;padding:0 4px';
       const edit = document.createElement('button');
       edit.className = 'mini-btn';
-      edit.style.cssText = 'min-height:22px;padding:0 6px;font-size:11px;border:none;background:transparent;color:var(--quiet)';
+      edit.style.cssText = 'min-height:20px;padding:0 5px;font-size:11px;border:none;background:transparent;color:var(--quiet)';
       edit.textContent = '수정';
       edit.onclick = () => {
         let keepPhoto = !!c.photo;
@@ -617,16 +618,15 @@ function buildCommentsUI(item, kind) {
 
       const del = document.createElement('button');
       del.className = 'mini-btn danger';
-      del.style.cssText = 'min-height:22px;padding:0 6px;font-size:11px;border:none;background:transparent';
+      del.style.cssText = 'min-height:20px;padding:0 5px;font-size:11px;border:none;background:transparent';
       del.textContent = '삭제';
       del.onclick = () => { confirmDelete(async () => {
         const next = (item.comments || []).filter((_, i) => i !== idx);
         await patchItem(kind, item.id, { comments: next });
       }); };
       rightActs.appendChild(del);
-      actRow.appendChild(rightActs);
+      row.appendChild(rightActs);
     }
-    row.appendChild(actRow);
     box.appendChild(row);
   });
   const prevRow = document.createElement('div');
