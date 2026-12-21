@@ -559,6 +559,20 @@ function buildCommentsUI(item, kind) {
     if (pImg) {
       pImg.onclick = () => openSheet(`<div class="sheet-head"><h3 class="sheet-title">${esc(c.author)}님의 사진</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div><img src="${esc(c.photo)}" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">`);
     }
+    const likes = Array.isArray(c.likes) ? c.likes : [];
+    const iLiked = likes.includes(me.name);
+    const likeBtn = document.createElement('button');
+    likeBtn.className = 'mini-btn';
+    likeBtn.style.cssText = iLiked
+      ? 'min-height:24px;padding:0 7px;font-size:11px;border-color:#FCA5A5;background:var(--red-bg);color:var(--red);font-weight:700;flex-shrink:0'
+      : 'min-height:24px;padding:0 7px;font-size:11px;border:none;background:transparent;color:var(--quiet);flex-shrink:0';
+    likeBtn.textContent = likes.length ? `${iLiked ? '❤️' : '🤍'} ${likes.length}` : '🤍';
+    likeBtn.onclick = async () => {
+      const nextLikes = iLiked ? likes.filter(n => n !== me.name) : likes.concat([me.name]);
+      const next = (item.comments || []).map((cm, i) => i === idx ? { ...cm, likes: nextLikes } : cm);
+      await patchItem(kind, item.id, { comments: next });
+    };
+    row.appendChild(likeBtn);
     if (canManage(c.author, c.author_id)) {
       const del = document.createElement('button');
       del.className = 'mini-btn danger';
