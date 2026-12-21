@@ -1288,6 +1288,8 @@ function renderTrips(root) {
   list.className = 'stack';
   const sortedTrips = trips.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   sortedTrips.forEach(t => {
+    const activeNames = new Set(members.length ? members.map(p => p.name) : [me.name]);
+    const validTripMembers = (t.members || []).filter(n => activeNames.has(n));
     const card = document.createElement('article');
     card.className = 'card';
     card.innerHTML = `
@@ -1297,7 +1299,7 @@ function renderTrips(root) {
           <div class="item-meta">
             <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-calendar"></use></svg>기간 · ${esc(t.date)} (${esc(t.duration || '당일')})</span>
             <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-map-pin"></use></svg>장소 · ${esc(t.place || '-')}</span>
-            <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-user"></use></svg>참여 ${(t.members || []).length}명</span>
+            <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-user"></use></svg>참여 ${validTripMembers.length}명</span>
             ${t.budget ? `<span class="meta-piece">경비 · ${esc(t.budget)}</span>` : ''}
             <span class="meta-piece">작성 · ${esc(displayAuthor(t.author, t.author_id))}</span>
           </div>
@@ -1309,7 +1311,7 @@ function renderTrips(root) {
     const attRow = document.createElement('div');
     attRow.className = 'attendees';
     const allNames = members.length ? members.map(p => p.name) : [me.name];
-    const joinedSet = new Set(t.members || []);
+    const joinedSet = new Set(validTripMembers);
     allNames.forEach(n => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1321,8 +1323,8 @@ function renderTrips(root) {
       btn.textContent = joined ? `✓ ${n}` : n;
       btn.onclick = async () => {
         const next = joined
-          ? (t.members || []).filter(x => x !== n)
-          : (t.members || []).concat([n]);
+          ? validTripMembers.filter(x => x !== n)
+          : validTripMembers.concat([n]);
         await patchItem('trips', t.id, { members: next });
       };
       attRow.appendChild(btn);
@@ -1336,7 +1338,7 @@ function renderTrips(root) {
     const copyBtn = document.createElement('button');
     copyBtn.className = 'mini-btn';
     copyBtn.textContent = '📋 카톡 복사';
-    copyBtn.onclick = () => copySummary(`✈️ [${t.title}] ${t.date} (${t.duration || '당일'}) · ${t.place || '-'}\n참여: ${(t.members || []).join(', ')}`);
+    copyBtn.onclick = () => copySummary(`✈️ [${t.title}] ${t.date} (${t.duration || '당일'}) · ${t.place || '-'}\n참여: ${validTripMembers.join(', ')}`);
     tools.appendChild(copyBtn);
     tools.appendChild(buildSettleToggle(t, 'trips'));
     if (canManage(t.author, t.author_id)) {
