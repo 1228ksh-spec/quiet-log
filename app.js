@@ -2153,39 +2153,80 @@ async function uploadAll(photosArr) {
 
 /* ---------- sheets ---------- */
 function openUserGuideSheet() {
+  const row = (tag, text) => `
+    <div style="display:flex;align-items:flex-start;gap:8px;line-height:1.55">
+      <span style="flex-shrink:0;display:inline-block;min-width:56px;padding:2px 7px;border-radius:999px;background:var(--fill);color:var(--text);font-size:11.5px;font-weight:700;text-align:center">${tag}</span>
+      <span style="font-size:13px;color:var(--text);flex:1;min-width:0">${text}</span>
+    </div>`;
+  const sec = (num, title, body) => `
+    <div style="border:1px solid var(--border);border-radius:14px;padding:13px 14px;background:var(--card);display:flex;flex-direction:column;gap:9px">
+      <div style="display:flex;align-items:center;gap:7px">
+        <span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:7px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:800;flex-shrink:0">${num}</span>
+        <span style="font-size:14px;font-weight:800;color:var(--text)">${title}</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:7px">${body}</div>
+    </div>`;
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">📖 Quiet Log 사용 설명서</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-    <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.55;color:var(--text)">
-      <div class="mini-section" style="background:var(--accent-soft);border:1.5px solid var(--accent)">
-        <div class="mini-head"><span style="color:var(--accent);font-weight:800">📱 꼭 해두세요! 홈 화면에 앱처럼 설치하기</span></div>
-        <div>주소창 없이 진짜 앱처럼 열리고, <b>댓글 푸시 알림</b>도 켜실 수 있어요.<br>• <b>아이폰 (Safari)</b>: 하단 <b>공유(□↑)</b> → <b>홈 화면에 추가</b><br>• <b>갤럭시 (크롬·삼성인터넷)</b>: 메뉴(⋮ / ≡) → <b>현재 페이지 추가 → 홈 화면</b> (또는 앱 설치)</div>
+    <p style="margin:0 0 12px;font-size:13px;color:var(--quiet);line-height:1.5">Quiet Log가 처음이신가요? 꼭 필요한 기능만 알기 쉽게 정리했어요.</p>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="border:1.5px solid var(--accent);border-radius:14px;padding:14px;background:var(--accent-soft);display:flex;flex-direction:column;gap:8px">
+        <div style="font-size:14px;font-weight:800;color:var(--accent)">📱 먼저 홈 화면에 앱처럼 설치해 보세요</div>
+        <div style="font-size:12.5px;color:var(--text);line-height:1.5">주소창 없이 진짜 앱처럼 열리고, <b>댓글 푸시 알림</b>도 켜실 수 있어요.</div>
+        <div style="display:flex;flex-direction:column;gap:6px;padding-top:2px;font-size:12.5px;line-height:1.5">
+          <div><b>아이폰 (Safari)</b> · 하단 <b>공유(□↑)</b> → <b>홈 화면에 추가</b></div>
+          <div><b>갤럭시 (크롬·삼성인터넷)</b> · 메뉴(⋮ / ≡) → <b>홈 화면에 추가</b> 또는 <b>앱 설치</b></div>
+        </div>
       </div>
-      <div class="mini-section">
-        <div class="mini-head"><span>1. 기본 조작 (스와이프 · 새로고침)</span></div>
-        <div>• <b>화면 이동</b>: 상단 메뉴 터치 또는 화면 좌우 스와이프<br>• <b>새로고침</b>: 화면 맨 위에서 아래로 당기기</div>
-      </div>
-      <div class="mini-section">
-        <div class="mini-head"><span>2. 캘린더 활용 (첫 화면)</span></div>
-        <div>• <b>일정 있는 날 터치</b>: 아래 상세 일정으로 바로 이동·강조<br>• <b>빈 날짜 터치</b>: 그 날짜로 새 일정 바로 잡기<br>• <b>오늘 / 다음 일정</b>: 달력 바로 아래 강조 카드 터치 시 해당 탭 이동</div>
-      </div>
-      <div class="mini-section">
-        <div class="mini-head"><span>3. 모임 · 여행 · 게시판 · 버킷</span></div>
-        <div>• <b>모임</b>: 원터치 참석/불참/미정, 정산 체크, 카톡 복사<br>• <b>여행</b>: 참여 멤버만 1~5점 별점 (개인 점수 비공개 · 평균만 표시)<br>• <b>댓글·사진</b>: 사진 첨부 가능, 5개 이상이면 최근 4개만 먼저 표시<br>• <b>버킷</b>: 카테고리 필터 + 하트순/최신순 정렬</div>
-      </div>
-      <div class="mini-section">
-        <div class="mini-head"><span>4. 내 폰 캘린더 자동 연동</span></div>
-        <div>• <b>아이폰</b>: 캘린더 탭 맨 아래 <b>🍎 아이폰 캘린더 바로 추가</b> → 구독<br>• <b>갤럭시·구글</b>: <b>📅 구글 캘린더 바로 추가</b> → 계정 선택<br>• <b>네이버</b>: <b>주소 복사</b> 후 PC 웹(calendar.naver.com) 구독 캘린더 + → URL로 구독하기</div>
-      </div>
-      <div class="mini-section">
-        <div class="mini-head"><span>5. 개인 설정(⚙️) & 내 정보</span></div>
-        <div>• <b>댓글 푸시 알림</b>: 기본 꺼짐 · 원할 때만 ⚙️ → 알림 켜기 (아이폰은 홈 화면 앱에서 가능)<br>• <b>알림 소리만 끄기</b>: 배너만 받고 싶다면 아이폰 <i>설정 → 알림 → Quiet Log → 사운드 끄기</i> / 갤럭시 <i>알림 설정 → 무음</i>으로 조절 가능<br>• <b>대표 색 · 다크모드</b>: ⚙️에서 언제든 변경<br>• <b>내 정보</b>: 이름·생일(MM-DD, 달력 🎂 표시) 수정</div>
-      </div>
-      <div class="mini-section">
-        <div class="mini-head"><span>6. 비밀번호 보안 & 익명성 보장</span></div>
-        <div>• <b>비밀번호 암호화</b>: 단방향 암호화로 저장돼 <b>관리자도 절대 조회 불가</b> (분실 시 로그인 화면에서 재설정)<br>• <b>여행 평점 익명성</b>: 평균 점수와 참여 인원 수만 표시되며 개인 점수는 관리자 화면에서도 보이지 않아요.<br>• <b>폐쇄형 공간</b>: 초대코드로 가입한 우리 멤버만 열람할 수 있어요.</div>
-      </div>
+
+      ${sec('01', '기본 조작', [
+        row('화면 이동', '위쪽 메뉴 탭을 누르거나 화면을 좌우로 스와이프해 이동해요.'),
+        row('새로고침', '화면 맨 위에서 아래로 쭉 당기면 최신 내용으로 새로 불러와요.'),
+        row('새 글 표시', '탭에 작은 점이 떠 있으면 내가 아직 안 본 새 글·댓글이 있다는 뜻이에요.')
+      ].join(''))}
+
+      ${sec('02', '캘린더 (첫 화면)', [
+        row('일정 터치', '일정이 있는 날짜를 누르면 아래 상세 일정으로 바로 이동해요.'),
+        row('빈 날 터치', '비어 있는 날짜를 누르면 그 날짜로 새 모임을 바로 잡을 수 있어요.'),
+        row('강조 카드', '달력 바로 아래 <b>오늘 / 다음 일정</b> 카드를 누르면 해당 모임으로 이동해요.'),
+        row('공휴일·생일', '빨간 날은 국가공휴일, 🎂 표시는 친구 생일이에요.')
+      ].join(''))}
+
+      ${sec('03', '각 탭 활용하기', [
+        row('모임참석', '참석·불참·미정을 버튼 한 번에 체크하고, 정산 완료와 카톡 요약 복사를 할 수 있어요.'),
+        row('여행기록', '다녀온 여행 사진과 후기를 남겨요. 참여 멤버만 1~5점 별점을 매길 수 있고, <b>평균 점수만</b> 공개돼요.'),
+        row('게시판', '자유롭게 이야기하고 투표도 만들 수 있어요.'),
+        row('버킷리스트', '함께 가고·해보고 싶은 일을 모으고 하트(좋아요)로 우선순위를 정해요.')
+      ].join(''))}
+
+      ${sec('04', '댓글 & 사진 남기기', [
+        row('확인 창', '등록 버튼이나 엔터를 누르면 <b>“댓글을 등록할까요?”</b> 창이 먼저 떠요. 실수로 올라가는 걸 막아 줘요.'),
+        row('사진 첨부', '사진 아이콘으로 첨부하세요. ‘사진 준비 중…’ 표시가 끝나면 등록을 누를 수 있어요.'),
+        row('수정·삭제', '글과 댓글은 <b>본인이 작성한 것만</b> 수정·삭제할 수 있어요.'),
+        row('접기 보기', '댓글이 5개 이상이면 최근 4개만 먼저 보이고, 위 버튼으로 이전 댓글을 펼쳐요.')
+      ].join(''))}
+
+      ${sec('05', '내 폰 캘린더에 자동 연동하기', [
+        row('아이폰', '캘린더 탭 맨 아래 <b>🍎 아이폰 캘린더 바로 추가</b> → 구독하기'),
+        row('구글·갤럭시', '<b>📅 구글 캘린더 바로 추가</b> → 사용할 구글 계정 선택'),
+        row('네이버', '<b>주소 복사</b> 후 PC 웹(calendar.naver.com) 구독 캘린더(+) → URL로 구독하기')
+      ].join(''))}
+
+      ${sec('06', '개인 설정(⚙️) & 내 정보', [
+        row('푸시 알림', '기본값은 꺼짐이에요. 원하시는 분만 ⚙️에서 <b>알림 켜기</b>를 누르세요.'),
+        row('소리·진동', '소리·진동을 따로 켜고 끄는 건 앱 안이 아니라 <b>폰 설정 → 알림 → Quiet Log</b>(및 무음 모드)에서 조절해요.'),
+        row('내 대표 색', '댓글 말풍선·이름 등 <b>나를 구분하는 고유 색</b>이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.'),
+        row('화면 테마', '눈이 편한 다크모드와 일반(라이트)모드를 언제든 바꿀 수 있어요.'),
+        row('내 정보', '이름과 생일(MM-DD)을 수정해요. 생일 당일 첫 접속 때는 <b>축하 팝업</b>이 떠요!')
+      ].join(''))}
+
+      ${sec('07', '보안 & 익명성', [
+        row('비밀번호', '단방향 암호화로 저장돼 <b>관리자도 절대 볼 수 없어요.</b> 잊어버리면 로그인 화면에서 재설정하세요.'),
+        row('별점 비공개', '여행 별점은 누가 몇 점을 줬는지 관리자 화면에서도 보이지 않아요.'),
+        row('폐쇄형 공간', '초대코드로 가입한 우리 멤버만 내용을 열람할 수 있어요.')
+      ].join(''))}
     </div>
-    <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">확인</button></div>
+    <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
   `);
 }
 
@@ -2211,7 +2252,8 @@ document.getElementById('settingsBtn').onclick = () => {
       </div>
     </div>
     <div class="field">
-      <label>🎨 내 대표 색 (댓글 말풍선에 적용돼요)</label>
+      <label>🎨 내 대표 색</label>
+      <div style="font-size:11.5px;color:var(--muted);line-height:1.45;margin:-2px 0 6px">댓글 말풍선과 내 이름 등 나를 한눈에 구분하는 고유 색이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.</div>
       <div id="setColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
     </div>
     <button class="ghost-btn" id="setGuideBtn" type="button" style="width:100%;justify-content:center">📖 Quiet Log 사용 설명서 보기</button>
