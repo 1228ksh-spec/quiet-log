@@ -1993,7 +1993,7 @@ function openUserGuideSheet() {
       </div>
       <div class="mini-section">
         <div class="mini-head"><span>5. 개인 설정(⚙️) & 내 정보</span></div>
-        <div>• <b>댓글 푸시 알림</b>: 기본 꺼짐 · 원할 때만 ⚙️ → 알림 켜기 (아이폰은 홈 화면 앱에서 가능)<br>• <b>대표 색 · 다크모드</b>: ⚙️에서 언제든 변경<br>• <b>내 정보</b>: 이름·생일(MM-DD, 달력 🎂 표시) 수정</div>
+        <div>• <b>댓글 푸시 알림</b>: 기본 꺼짐 · 원할 때만 ⚙️ → 알림 켜기 (아이폰은 홈 화면 앱에서 가능)<br>• <b>알림 소리만 끄기</b>: 배너만 받고 싶다면 아이폰 <i>설정 → 알림 → Quiet Log → 사운드 끄기</i> / 갤럭시 <i>알림 설정 → 무음</i>으로 조절 가능<br>• <b>대표 색 · 다크모드</b>: ⚙️에서 언제든 변경<br>• <b>내 정보</b>: 이름·생일(MM-DD, 달력 🎂 표시) 수정</div>
       </div>
       <div class="mini-section">
         <div class="mini-head"><span>6. 비밀번호 보안 & 익명성 보장</span></div>
