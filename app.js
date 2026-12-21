@@ -1232,6 +1232,38 @@ function renderCalendar(root) {
   card.querySelector('#prevMon').onclick = () => { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderAll(); };
   card.querySelector('#nextMon').onclick = () => { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderAll(); };
 
+  const todayYmd = todayLocalYMD();
+  const upcomingPool = [];
+  meetups.forEach(m => {
+    if (!m.date || m.date < todayYmd) return;
+    if (calMemberFilter !== '전체' && (m.rsvp || {})[calMemberFilter] !== 'going') return;
+    upcomingPool.push({ kind: 'meetup', date: m.date, title: m.title, sub: `${m.date} ${m.time || ''}${m.place ? ' · ' + m.place : ''}`, tab: 'meetups' });
+  });
+  trips.forEach(t => {
+    if (!t.date || t.date < todayYmd) return;
+    if (calMemberFilter !== '전체' && !(t.members || []).includes(calMemberFilter)) return;
+    upcomingPool.push({ kind: 'trip', date: t.date, title: t.title, sub: `${t.date} · ${t.duration || '당일'}${t.place ? ' · ' + t.place : ''}`, tab: 'trips' });
+  });
+  upcomingPool.sort((a, b) => a.date.localeCompare(b.date));
+  if (upcomingPool.length) {
+    const nearest = upcomingPool[0];
+    const diffDays = Math.round((new Date(nearest.date + 'T00:00:00') - new Date(todayYmd + 'T00:00:00')) / 86400000);
+    const isToday = diffDays === 0;
+    const spot = document.createElement('div');
+    spot.className = 'card';
+    spot.style.cssText = 'border:2px solid var(--accent);background:var(--accent-soft);padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:4px';
+    spot.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span style="font-size:12px;font-weight:800;color:var(--accent)">${isToday ? '📍 오늘의 일정' : '⏳ 가장 가까운 일정'}</span>
+        <span class="badge" style="background:${isToday ? '#16A34A' : 'var(--accent)'};color:#fff;font-weight:800">${isToday ? 'D-DAY' : `D-${diffDays}`}</span>
+      </div>
+      <div style="font-size:15px;font-weight:700;color:var(--text)">${esc(nearest.title)}</div>
+      <div style="font-size:12.5px;color:var(--muted)">${esc(nearest.sub)}</div>
+    `;
+    spot.onclick = () => { switchTab(nearest.tab); };
+    root.appendChild(spot);
+  }
+
   if (monthEvents.length) {
     const evList = document.createElement('div');
     evList.className = 'stack';
