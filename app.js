@@ -4,6 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
+const APP_VERSION = 'v0.9.0.107 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -2332,6 +2333,7 @@ document.getElementById('settingsBtn').onclick = () => {
       <div id="setColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
     </div>
     <button class="ghost-btn" id="setGuideBtn" type="button" style="width:100%;justify-content:center">📖 Quiet Log 사용 설명서 보기</button>
+    <div style="text-align:center;font-size:11.5px;color:var(--faint);padding-top:2px;line-height:1.45">Quiet Log <b>${esc(APP_VERSION)}</b><br>2027.01.01 v1.0.0.0 정식 오픈 예정</div>
     <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
   `, () => {
     const gBtn = document.getElementById('setGuideBtn');
