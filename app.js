@@ -686,7 +686,7 @@ function renderMeetups(root) {
   }
   const list = document.createElement('div');
   list.className = 'grid-two';
-  const sorted = meetups.slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const sorted = meetups.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   sorted.forEach(m => {
     const card = document.createElement('article');
     card.className = 'card';
