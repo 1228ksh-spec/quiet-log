@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.123 (Beta)';
+const APP_VERSION = 'v0.9.0.124 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -1371,7 +1371,13 @@ function renderMeetups(root) {
     });
     const attBox = card.querySelector('.attendees');
     const names = members.length ? members.map(p => p.name) : [me.name];
-    names.forEach(n => {
+    const rsvpOrder = { yes: 0, maybe: 1, '': 2, no: 3 };
+    const sortedNames = names.slice().sort((a, b) => {
+      const sa = rsvp[a] || (dInfo.isPast ? 'no' : '');
+      const sb = rsvp[b] || (dInfo.isPast ? 'no' : '');
+      return (rsvpOrder[sa] ?? 2) - (rsvpOrder[sb] ?? 2);
+    });
+    sortedNames.forEach(n => {
       const rawSt = rsvp[n];
       const st = rawSt || (dInfo.isPast ? 'no' : '');
       const pill = document.createElement('span');
@@ -1784,7 +1790,12 @@ function renderTrips(root) {
     attRow.className = 'attendees';
     const allNames = members.length ? members.map(p => p.name) : [me.name];
     const joinedSet = new Set(validTripMembers);
-    allNames.forEach(n => {
+    const sortedTripNames = allNames.slice().sort((a, b) => {
+      const ra = joinedSet.has(a) ? 0 : (tripPast ? 2 : 1);
+      const rb = joinedSet.has(b) ? 0 : (tripPast ? 2 : 1);
+      return ra - rb;
+    });
+    sortedTripNames.forEach(n => {
       const btn = document.createElement('button');
       btn.type = 'button';
       const joined = joinedSet.has(n);
