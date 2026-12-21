@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.108 (Beta)';
+const APP_VERSION = 'v0.9.0.109 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -2774,9 +2774,31 @@ function openAddBoardSheet() {
     </div>
     <div class="field"><label>제목</label><input id="pT" placeholder="예: 1월 여행 날짜 고르자"></div>
     <div class="field"><label>내용</label><textarea id="pB" placeholder="의견이나 후보를 적어 주세요"></textarea></div>
-    <div class="field"><label>투표 항목 (선택, 쉼표로 구분)</label><input id="pPoll" placeholder="예: 강릉, 속초, 양양"></div>
+    <div style="border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--fill)">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span style="font-size:13px;font-weight:700">🗳️ 투표 기능 (선택)</span>
+        <button type="button" class="mini-btn" id="pPollToggle">투표 추가하기</button>
+      </div>
+      <div id="pPollWrap" style="display:none;margin-top:8px">
+        <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px">투표 항목 (쉼표로 구분)</label>
+        <input id="pPoll" placeholder="예: 강릉, 속초, 양양" style="width:100%;box-sizing:border-box">
+      </div>
+    </div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="pS">등록</button></div>
   `, () => {
+    let usePoll = false;
+    const pollToggle = document.getElementById('pPollToggle');
+    const pollWrap = document.getElementById('pPollWrap');
+    const pollInp = document.getElementById('pPoll');
+    pollToggle.onclick = () => {
+      usePoll = !usePoll;
+      pollWrap.style.display = usePoll ? 'block' : 'none';
+      pollToggle.textContent = usePoll ? '투표 빼기' : '투표 추가하기';
+      pollToggle.style.background = usePoll ? 'var(--accent-soft)' : '';
+      pollToggle.style.color = usePoll ? 'var(--accent)' : '';
+      pollToggle.style.borderColor = usePoll ? 'var(--accent)' : '';
+      if (usePoll) pollInp.focus();
+    };
     const chipsBox = document.getElementById('pCatChips');
     function drawCatChips() {
       chipsBox.innerHTML = '';
@@ -2793,7 +2815,9 @@ function openAddBoardSheet() {
     document.getElementById('pS').onclick = async () => {
       const title = document.getElementById('pT').value.trim();
       if (!title) { showToast('제목을 입력해 주세요'); return; }
-      const pollOptions = document.getElementById('pPoll').value.split(',').map(s => s.trim()).filter(Boolean).map(label => ({ label, votes: [] }));
+      const pollOptions = usePoll
+        ? pollInp.value.split(',').map(s => s.trim()).filter(Boolean).map(label => ({ label, votes: [] }))
+        : [];
       const now = new Date();
       const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const ok = await insertRow('board', {
