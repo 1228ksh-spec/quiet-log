@@ -1882,7 +1882,7 @@ function openEditTripSheet(t) {
       oldBox.innerHTML = '';
       keptUrls.forEach((u, idx) => {
         const wrap = document.createElement('div');
-        wrap.className = 'photo-preview';
+        wrap.className = 'photo-preview-wrap';
         wrap.innerHTML = `<img src="${esc(u)}"><button type="button" title="제거">×</button>`;
         wrap.querySelector('button').onclick = () => { keptUrls.splice(idx, 1); drawOld(); };
         oldBox.appendChild(wrap);
