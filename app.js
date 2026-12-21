@@ -115,6 +115,7 @@ function setAuthMode(mode) {
   document.getElementById('fInviteWrap').hidden = isSignin;
   document.getElementById('fEmailWrap').hidden = isJoin;
   document.getElementById('fPwWrap').hidden = isJoin;
+  document.getElementById('fPw2Wrap').hidden = !isSignup;
   document.getElementById('fNameWrap').hidden = isSignin;
   document.getElementById('fBdayWrap').hidden = isSignin;
   document.getElementById('authSubmit').textContent = isSignup ? '회원가입' : isJoin ? '입장하기' : '로그인';
@@ -174,6 +175,7 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
   hideAuthError();
   const email = document.getElementById('aEmail').value.trim();
   const pw = document.getElementById('aPw').value;
+  const pw2 = document.getElementById('aPw2').value;
   const invite = document.getElementById('aInvite').value.trim();
   const name = document.getElementById('aName').value.trim();
   const bday = normBday(document.getElementById('aBday').value);
@@ -184,6 +186,7 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
       if (!invite) throw new AuthError('초대코드를 입력해 주세요.');
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AuthError('이메일 주소를 확인해 주세요.');
       if (!pw || pw.length < 6) throw new AuthError('비밀번호는 6자 이상으로 정해 주세요.');
+      if (pw !== pw2) throw new AuthError('비밀번호가 서로 일치하지 않아요.');
       if (!name) throw new AuthError('이름을 입력해 주세요.');
       if (bday && !validBday(bday)) throw new AuthError('생일은 MM-DD 형식으로 입력해 주세요. 예: 12-28');
       const { data, error } = await sb.auth.signUp({ email, password: pw, options: { data: { name } } });

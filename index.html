@@ -683,6 +683,10 @@ button:active { transform: scale(0.97); }
         <label for="aPw">비밀번호</label>
         <input id="aPw" type="password" placeholder="6자 이상" autocomplete="current-password">
       </div>
+      <div class="field" id="fPw2Wrap" hidden>
+        <label for="aPw2">비밀번호 확인</label>
+        <input id="aPw2" type="password" placeholder="비밀번호 한 번 더 입력" autocomplete="new-password">
+      </div>
       <div class="field" id="fNameWrap" hidden>
         <label for="aName">이름 (앱에 표시될 이름)</label>
         <input id="aName" type="text" placeholder="예: 수호" autocomplete="nickname">
@@ -769,6 +773,6 @@ button:active { transform: scale(0.97); }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
