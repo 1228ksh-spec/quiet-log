@@ -7,11 +7,12 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%234F46E5%27/%3E%3Ctext x=%2732%27 y=%2744%27 font-size=%2736%27 font-family=%27Arial%27 font-weight=%27800%27 text-anchor=%27middle%27 fill=%27white%27%3EQ%3C/text%3E%3C/svg%3E">
 <style>
 :root {
-  --ground: #F8FAFC;
+  color-scheme: light;
+  --ground: #FFFFFF;
   --sidebar: #FFFFFF;
   --card: #FFFFFF;
-  --fill: #F1F5F9;
-  --border: #E2E8F0;
+  --fill: #F4F6FA;
+  --border: #E5E7EB;
   --text: #0F172A;
   --quiet: #64748B;
   --faint: #94A3B8;
@@ -30,6 +31,7 @@
   --radius-inner: 10px;
 }
 html.dark {
+  color-scheme: dark;
   --ground: #101114;
   --sidebar: #16181D;
   --card: #1B1D22;
@@ -768,6 +770,6 @@ button:active { transform: scale(0.97); }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=16"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>

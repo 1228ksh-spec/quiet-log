@@ -25,7 +25,7 @@ let trips = [];
 let board = [];
 let bucket = [];
 let seenTabs = {};
-let darkMode = loadLS('ql_dark', false);
+let darkMode = loadLS('dark', false);
 let boardFilter = '전체';
 let bucketFilter = '전체';
 let bucketSort = 'latest'; // 'latest' = 최신순, 'desc' = 하트 많은순, 'asc' = 하트 적은순
