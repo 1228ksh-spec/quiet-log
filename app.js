@@ -550,7 +550,11 @@ function buildCommentsUI(item, kind) {
   comments.forEach((c, idx) => {
     const row = document.createElement('div');
     row.className = 'comment-item';
-    row.innerHTML = `<div class="comment-bubble" style="flex:1"><span class="comment-author" style="color:var(--accent);font-weight:700;margin-right:6px">${esc(c.author)}</span><span>${esc(c.text)}</span></div>`;
+    row.innerHTML = `<div class="comment-bubble" style="flex:1"><span class="comment-author" style="color:var(--accent);font-weight:700;margin-right:6px">${esc(c.author)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:180px;max-height:140px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
+    const pImg = row.querySelector('.comment-photo-img');
+    if (pImg) {
+      pImg.onclick = () => openSheet(`<div class="sheet-head"><h3 class="sheet-title">${esc(c.author)}님의 사진</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div><img src="${esc(c.photo)}" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">`);
+    }
     if (canManage(c.author, c.author_id)) {
       const del = document.createElement('button');
       del.className = 'mini-btn danger';
@@ -564,21 +568,64 @@ function buildCommentsUI(item, kind) {
     }
     box.appendChild(row);
   });
+  let pendingPhoto = null;
+  const prevRow = document.createElement('div');
+  prevRow.style.cssText = 'display:none;align-items:center;gap:8px;margin-top:4px';
   const form = document.createElement('div');
   form.className = 'comment-form';
-  form.innerHTML = `<input class="comment-input" placeholder="${esc(me.name)}로 댓글 달기..."><button class="comment-send">등록</button>`;
+  form.innerHTML = `<label class="icon-pill" style="min-width:34px;height:34px;cursor:pointer;flex-shrink:0" title="사진 첨부"><svg class="glyph" style="width:16px;height:16px"><use href="#glyph-image"></use></svg><input type="file" accept="image/*" style="display:none"></label><input class="comment-input" placeholder="${esc(me.name)}로 댓글 달기..."><button class="comment-send">등록</button>`;
+  const fileInp = form.querySelector('input[type="file"]');
   const inp = form.querySelector('.comment-input');
+  const sendBtn = form.querySelector('.comment-send');
+  const drawPrev = () => {
+    prevRow.innerHTML = '';
+    if (!pendingPhoto) { prevRow.style.display = 'none'; return; }
+    prevRow.style.display = 'flex';
+    prevRow.innerHTML = `<div class="photo-preview-wrap" style="width:54px;height:54px"><img src="${pendingPhoto.preview}"><button type="button">×</button></div><span style="font-size:11px;color:var(--quiet)">사진 첨부됨</span>`;
+    prevRow.querySelector('button').onclick = () => {
+      URL.revokeObjectURL(pendingPhoto.preview);
+      pendingPhoto = null;
+      drawPrev();
+    };
+  };
+  fileInp.onchange = async () => {
+    const f = fileInp.files && fileInp.files[0];
+    fileInp.value = '';
+    if (!f) return;
+    try {
+      const blob = await compressImageBlob(f, 720, 0.65);
+      if (pendingPhoto) URL.revokeObjectURL(pendingPhoto.preview);
+      pendingPhoto = { blob, preview: URL.createObjectURL(blob) };
+      drawPrev();
+    } catch (e) { showToast('사진을 처리하지 못했어요'); }
+  };
   let sending = false;
   const send = async () => {
     const txt = inp.value.trim();
-    if (!txt || sending) return;
+    if ((!txt && !pendingPhoto) || sending) return;
     sending = true;
-    const next = (item.comments || []).concat([{ author: me.name, author_id: me.id, text: txt }]);
-    await patchItem(kind, item.id, { comments: next });
-    sending = false;
+    sendBtn.disabled = true;
+    try {
+      let photoUrl = '';
+      if (pendingPhoto) {
+        photoUrl = await uploadPhotoBlob(pendingPhoto.blob);
+        URL.revokeObjectURL(pendingPhoto.preview);
+        pendingPhoto = null;
+      }
+      const next = (item.comments || []).concat([{
+        author: me.name, author_id: me.id, text: txt, ...(photoUrl ? { photo: photoUrl } : {})
+      }]);
+      await patchItem(kind, item.id, { comments: next });
+    } catch (e) {
+      showToast(e.message || '댓글 등록에 실패했어요');
+    } finally {
+      sending = false;
+      sendBtn.disabled = false;
+    }
   };
-  form.querySelector('.comment-send').onclick = send;
+  sendBtn.onclick = send;
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+  box.appendChild(prevRow);
   box.appendChild(form);
   return box;
 }
@@ -1253,7 +1300,7 @@ function maybeBackgroundRefresh() {
 }
 
 /* ---------- photos ---------- */
-function compressImageBlob(file, maxW = 1000) {
+function compressImageBlob(file, maxW = 1000, quality = 0.78) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('파일을 읽지 못했어요'));
@@ -1266,7 +1313,7 @@ function compressImageBlob(file, maxW = 1000) {
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
         canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(b => b ? resolve(b) : reject(new Error('이미지 변환에 실패했어요')), 'image/jpeg', 0.78);
+        canvas.toBlob(b => b ? resolve(b) : reject(new Error('이미지 변환에 실패했어요')), 'image/jpeg', quality);
       };
       img.src = ev.target.result;
     };
