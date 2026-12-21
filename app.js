@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.107 (Beta)';
+const APP_VERSION = 'v0.9.0.108 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -1711,10 +1711,29 @@ function renderTrips(root) {
     const valid = (t.members || []).filter(n => activeNamesTop.has(n));
     return !valid.includes(me.name);
   });
-  const tripLeftPill = unansweredTrips.length
-    ? makeUnansweredPill(unansweredTrips.length, '미선택', () => focusCardById(unansweredTrips[0].id))
-    : null;
-  root.appendChild(buildTabActionBtn('여행 기록 남기기', openAddTripSheet, tripLeftPill));
+  const unratedTrips = sortedTrips.filter(t => {
+    const valid = (t.members || []).filter(n => activeNamesTop.has(n));
+    if (!valid.includes(me.name)) return false;
+    const myVal = Number((t.ratings || {})[me.name] || 0);
+    return !(myVal >= 1 && myVal <= 5);
+  });
+  let tripLeftBox = null;
+  if (unansweredTrips.length || unratedTrips.length) {
+    tripLeftBox = document.createElement('div');
+    tripLeftBox.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0';
+    if (unansweredTrips.length) {
+      tripLeftBox.appendChild(makeUnansweredPill(unansweredTrips.length, '미선택', () => focusCardById(unansweredTrips[0].id)));
+    }
+    if (unratedTrips.length) {
+      const rp = document.createElement('button');
+      rp.type = 'button';
+      rp.style.cssText = 'display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:0 11px;border-radius:999px;border:1.5px solid #F59E0B;background:#FFFBEB;color:#92400E;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap';
+      rp.textContent = `⭐ 미평가 ${unratedTrips.length}건`;
+      rp.onclick = () => focusCardById(unratedTrips[0].id);
+      tripLeftBox.appendChild(rp);
+    }
+  }
+  root.appendChild(buildTabActionBtn('여행 기록 남기기', openAddTripSheet, tripLeftBox));
   if (!trips.length) {
     root.appendChild(emptyCard('아직 기록된 여행이 없어요. 다녀온 여행을 사진과 함께 남겨 보세요!'));
     return;
@@ -1726,12 +1745,14 @@ function renderTrips(root) {
     const validTripMembers = (t.members || []).filter(n => activeNames.has(n));
     const tripPast = isTripPast(t);
     const needsTripChoice = !tripPast && !validTripMembers.includes(me.name);
+    const myRatingVal = Number((t.ratings || {})[me.name] || 0);
+    const needsMyRating = validTripMembers.includes(me.name) && !(myRatingVal >= 1 && myRatingVal <= 5);
     const tRatings = Object.entries(t.ratings || {}).filter(([, v]) => Number(v) >= 1 && Number(v) <= 5);
     const tAvg = tRatings.length ? (tRatings.reduce((s, [, v]) => s + Number(v), 0) / tRatings.length).toFixed(1) : null;
     const card = document.createElement('article');
     card.className = 'card';
     card.dataset.itemId = t.id;
-    if (needsTripChoice) card.style.borderColor = '#F59E0B';
+    if (needsTripChoice || needsMyRating) card.style.borderColor = '#F59E0B';
     card.innerHTML = `
       <div class="item-head">
         <div>
@@ -1748,6 +1769,7 @@ function renderTrips(root) {
       </div>
       ${t.body ? `<p class="item-body">${esc(t.body)}</p>` : ''}
       ${needsTripChoice ? `<div style="display:inline-flex;align-items:center;gap:5px;align-self:flex-start;margin-bottom:6px;padding:3px 9px;border-radius:999px;background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;font-size:11.5px;font-weight:700">⏳ 아래 이름을 눌러 참여 여부를 선택해 주세요</div>` : ''}
+      ${needsMyRating ? `<div style="display:inline-flex;align-items:center;gap:5px;align-self:flex-start;margin-bottom:6px;padding:3px 9px;border-radius:999px;background:#FFFBEB;border:1px solid #FCD34D;color:#92400E;font-size:11.5px;font-weight:700">⭐ 아직 평점을 남기지 않았어요</div>` : ''}
     `;
     const attRow = document.createElement('div');
     attRow.className = 'attendees';
