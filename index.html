@@ -96,8 +96,7 @@ button:active { transform: scale(0.97); }
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px; }
 .brand-mark {
-  width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: var(--on-accent);
-  display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; flex-shrink: 0;
+  width: 34px; height: 34px; border-radius: 10px; object-fit: cover; display: block; flex-shrink: 0;
 }
 .brand-name { font-size: 15px; font-weight: 700; line-height: 1.2; }
 .brand-sub { font-size: 12px; color: var(--quiet); }
@@ -125,8 +124,7 @@ button:active { transform: scale(0.97); }
 }
 .top-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .mobile-brand-mark {
-  width: 30px; height: 30px; border-radius: 8px; background: var(--accent); color: var(--on-accent);
-  display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; flex-shrink: 0;
+  width: 32px; height: 32px; border-radius: 9px; object-fit: cover; display: block; flex-shrink: 0;
 }
 @media (min-width: 768px) { .mobile-brand-mark { display: none; } }
 .top-title { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -711,7 +709,7 @@ html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
 <div class="auth-screen" id="authScreen" hidden>
   <div class="auth-card">
     <div class="auth-brand">
-      <div class="brand-mark">Q</div>
+      <img class="brand-mark" src="icon-512.png?v=2" alt="Quiet Log">
       <div>
         <h1 class="auth-title" id="authTitle">Quiet Log</h1>
         <div class="brand-sub">우리들만의 작은 기록장</div>
@@ -763,7 +761,7 @@ html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
 <div class="app-shell" id="appShell" hidden>
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-mark" id="sideMark">Q</div>
+      <img class="brand-mark" id="sideMark" src="icon-512.png?v=2" alt="Quiet Log">
       <div>
         <div class="brand-name" id="sideTitle">Quiet Log</div>
         <div class="brand-sub" id="sideSub">멤버 6명</div>
@@ -787,7 +785,7 @@ html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
   <div class="main-col">
     <header class="topbar">
       <div class="top-left">
-        <div class="mobile-brand-mark" id="mobMark">Q</div>
+        <img class="mobile-brand-mark" id="mobMark" src="icon-512.png?v=2" alt="Quiet Log">
         <h1 class="top-title" id="topTitle">Quiet Log · 모임 & 참석</h1>
       </div>
       <div class="top-actions">
@@ -821,6 +819,6 @@ html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=79"></script>
+<script src="app.js?v=80"></script>
 </body>
 </html>

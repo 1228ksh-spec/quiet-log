@@ -916,9 +916,6 @@ function renderNotice() {
 function renderHeaderAndNav() {
   document.getElementById('sideTitle').textContent = groupName;
   document.getElementById('sideSub').textContent = `멤버 ${members.length}명`;
-  const fc = groupName.trim().charAt(0) || '우';
-  document.getElementById('sideMark').textContent = fc;
-  document.getElementById('mobMark').textContent = fc;
   document.getElementById('topTitle').textContent = `${groupName} · ${TAB_LABELS[currentTab]}`;
 
   document.querySelectorAll('[data-tab]').forEach(btn => {
