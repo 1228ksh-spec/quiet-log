@@ -997,7 +997,7 @@ function renderBoard(root) {
     tools.appendChild(copyBtn);
 
     const isTravel = p.tag === '여행 조율';
-    const showPacking = isTravel || packingOpen.has(p.id) || (p.packing && p.packing.length > 0);
+    const showPacking = isTravel || packingOpen.has(p.id) || (Array.isArray(p.packing) && p.packing.length > 0);
     if (!isTravel && !showPacking) {
       const pkBtn = document.createElement('button');
       pkBtn.className = 'mini-btn';
