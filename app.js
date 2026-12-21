@@ -683,12 +683,27 @@ function displayAuthor(authorName, authorId) {
   return authorName || '';
 }
 
+const expandedComments = {};
+
 function buildCommentsUI(item, kind) {
   const itemKey = `${kind}:${item.id}`;
   const box = document.createElement('div');
   box.className = 'comments-box';
   const comments = item.comments || [];
-  comments.forEach((c, idx) => {
+  const hasOverflow = comments.length > 4;
+  const isExpanded = !!expandedComments[itemKey];
+  if (hasOverflow) {
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'mini-btn';
+    toggleBtn.style.cssText = 'align-self:flex-start;font-size:11.5px;padding:3px 10px;margin-bottom:2px;color:var(--muted)';
+    toggleBtn.textContent = isExpanded ? '이전 댓글 접기 ▲' : `이전 댓글 ${comments.length - 4}개 더 보기 ▼`;
+    toggleBtn.onclick = () => { expandedComments[itemKey] = !isExpanded; renderAll(); };
+    box.appendChild(toggleBtn);
+  }
+  const startIdx = (hasOverflow && !isExpanded) ? comments.length - 4 : 0;
+  comments.slice(startIdx).forEach((c, offset) => {
+    const idx = startIdx + offset;
     const row = document.createElement('div');
     row.className = 'comment-item';
     const cName = displayAuthor(c.author, c.author_id);
