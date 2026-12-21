@@ -1102,7 +1102,7 @@ function renderCalendar(root) {
       <button class="icon-pill" id="nextMon"><svg class="glyph"><use href="#glyph-chevron-right"></use></svg></button>
     </div>
     <div class="cal-grid" id="calGrid">
-      ${['일', '월', '화', '수', '목', '금', '토'].map(d => `<div class="cal-dow">${d}</div>`).join('')}
+      ${['일', '월', '화', '수', '목', '금', '토'].map((d, i) => `<div class="cal-dow" style="${i === 0 ? 'color:#EF4444' : i === 6 ? 'color:#2563EB' : ''}">${d}</div>`).join('')}
     </div>
   `;
   const grid = card.querySelector('#calGrid');
@@ -1127,12 +1127,14 @@ function renderCalendar(root) {
     const dayBdays = filteredBirthdays.filter(([, md]) => md === mmdd).map(([name]) => name);
     if (dayMeetups.length || dayTrips.length || dayBdays.length) monthEvents.push({ ds, dayMeetups, dayTrips, dayBdays });
 
+    const dow = (firstDay + d - 1) % 7;
+    const dayColor = dow === 0 ? 'color:#EF4444' : dow === 6 ? 'color:#2563EB' : '';
     const cell = document.createElement('div');
     cell.className = 'cal-cell'
       + ((dayMeetups.length || dayTrips.length) ? ' has-event' : '')
       + (dayBdays.length ? ' birthday' : '')
       + (ds === today ? ' today' : '');
-    cell.innerHTML = `<span class="cal-day">${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span><div class="cal-dot-row">${dayMeetups.map(() => '<span class="cal-dot"></span>').join('')}${dayTrips.map(() => '<span class="cal-dot trip"></span>').join('')}</div>`;
+    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span><div class="cal-dot-row">${dayMeetups.map(() => '<span class="cal-dot"></span>').join('')}${dayTrips.map(() => '<span class="cal-dot trip"></span>').join('')}</div>`;
     grid.appendChild(cell);
   }
   root.appendChild(card);
