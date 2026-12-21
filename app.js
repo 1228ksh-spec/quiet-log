@@ -293,7 +293,7 @@ const normalizeBoard = r => ({
   comments: r.comments || [], createdAt: Number(r.created_at)
 });
 const normalizeBucket = r => ({
-  id: r.id, title: r.title, category: r.category, author: r.author_name, author_id: r.author_id,
+  id: r.id, title: r.title, category: r.category, body: r.body || '', author: r.author_name, author_id: r.author_id,
   votes: r.votes || [], done: !!r.done, comments: r.comments || [], createdAt: Number(r.created_at)
 });
 
@@ -1081,6 +1081,7 @@ function renderBucket(root) {
         <div class="bucket-main">
           <p class="bucket-title ${b.done ? 'done' : ''}">${esc(b.title)}</p>
           <div class="item-meta"><span>${esc(b.category || '')}</span><span>제안 · ${esc(b.author)}</span></div>
+          ${b.body ? `<div class="item-body" style="margin-top:6px">${esc(b.body)}</div>` : ''}
         </div>
         <button class="vote-btn ${voted ? 'voted' : ''}"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-heart"></use></svg>${votes.length}</button>
       `;
@@ -1477,6 +1478,7 @@ function openAddBucketSheet() {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">버킷리스트 추가</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>하고 싶은 것 / 가고 싶은 곳</label><input id="bT" placeholder="예: 삿포로 눈축제 가기"></div>
+    <div class="field"><label>내용 (선택)</label><textarea id="bB" placeholder="왜 가고 싶은지, 참고할 내용 등"></textarea></div>
     <div class="field"><label>카테고리</label><select id="bC"><option value="여행">여행</option><option value="모임">모임</option><option value="맛집">맛집</option><option value="액티비티">액티비티</option></select></div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="bS">등록</button></div>
   `, () => {
@@ -1484,7 +1486,7 @@ function openAddBucketSheet() {
       const title = document.getElementById('bT').value.trim();
       if (!title) { showToast('내용을 입력해 주세요'); return; }
       const ok = await insertRow('bucket', {
-        id: uid(), title, category: document.getElementById('bC').value,
+        id: uid(), title, body: document.getElementById('bB').value.trim(), category: document.getElementById('bC').value,
         author_id: me.id, author_name: me.name, votes: [me.name], done: false,
         comments: [], created_at: Date.now()
       });
@@ -1637,6 +1639,7 @@ function openEditBucketSheet(b) {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">버킷리스트 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>하고 싶은 것 / 가고 싶은 곳</label><input id="ebT" value="${esc(b.title)}"></div>
+    <div class="field"><label>내용 (선택)</label><textarea id="ebB">${esc(b.body || '')}</textarea></div>
     <div class="field"><label>카테고리</label><select id="ebC"><option value="여행">여행</option><option value="모임">모임</option><option value="맛집">맛집</option><option value="액티비티">액티비티</option></select></div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="ebS">저장</button></div>
   `, () => {
@@ -1645,7 +1648,7 @@ function openEditBucketSheet(b) {
     document.getElementById('ebS').onclick = async () => {
       const title = document.getElementById('ebT').value.trim();
       if (!title) { showToast('내용을 입력해 주세요'); return; }
-      const ok = await patchItem('bucket', b.id, { title, category: sel.value });
+      const ok = await patchItem('bucket', b.id, { title, body: document.getElementById('ebB').value.trim(), category: sel.value });
       if (ok) { closeSheet(); showToast('버킷리스트를 수정했어요'); }
     };
   });
