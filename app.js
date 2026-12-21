@@ -3,6 +3,7 @@ const SUPABASE_URL = 'https://trfuisdwiegeklfsdvfc.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행 조율', '일정 조율', '장소 조율', '자유'];
+const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행 아카이브', board: '게시판', bucket: '버킷리스트' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -26,6 +27,7 @@ let bucket = [];
 let seenTabs = {};
 let darkMode = loadLS('ql_dark', false);
 let boardFilter = '전체';
+let bucketFilter = '전체';
 let calMemberFilter = '전체';
 let currentTab = 'meetups';
 let calYear = new Date().getFullYear();
@@ -1049,15 +1051,41 @@ function renderBoard(root) {
 
 /* ---------- render: bucket ---------- */
 function renderBucket(root) {
-  root.appendChild(buildTabActionBtn('버킷 등록하기', openAddBucketSheet));
+  const topRow = document.createElement('div');
+  topRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap';
+  const filterRow = document.createElement('div');
+  filterRow.className = 'cat-chips';
+  filterRow.style.cssText = 'flex:1;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch';
+  ['전체', ...BUCKET_CATEGORIES].forEach(cat => {
+    const b = document.createElement('button');
+    b.className = 'cat-chip' + (bucketFilter === cat ? ' on' : '');
+    b.style.cssText = 'flex-shrink:0;white-space:nowrap;padding:0 10px;font-size:12px;min-height:32px';
+    b.textContent = cat;
+    b.onclick = () => { bucketFilter = cat; renderAll(); };
+    filterRow.appendChild(b);
+  });
+  topRow.appendChild(filterRow);
+  const wBtn = document.createElement('button');
+  wBtn.className = 'tab-write-btn';
+  wBtn.style.cssText = 'flex-shrink:0;white-space:nowrap;min-height:32px;padding:0 11px;font-size:12px';
+  wBtn.innerHTML = `<svg class="glyph" style="width:14px;height:14px"><use href="#glyph-plus"></use></svg><span>등록하기</span>`;
+  wBtn.onclick = openAddBucketSheet;
+  topRow.appendChild(wBtn);
+  root.appendChild(topRow);
+
   if (!bucket.length) {
     root.appendChild(emptyCard('아직 버킷리스트가 없어요. 함께 하고 싶은 일을 적어 보세요!'));
     return;
   }
+  const filtered = bucketFilter === '전체' ? bucket : bucket.filter(b => b.category === bucketFilter);
+  if (!filtered.length) {
+    root.appendChild(emptyCard(`'${bucketFilter}' 카테고리에 아직 항목이 없어요.`));
+    return;
+  }
   const boardEl = document.createElement('div');
   boardEl.className = 'grid-two';
-  const todo = bucket.filter(b => !b.done).sort((a, b) => (b.votes || []).length - (a.votes || []).length);
-  const done = bucket.filter(b => b.done);
+  const todo = filtered.filter(b => !b.done).sort((a, b) => (b.votes || []).length - (a.votes || []).length);
+  const done = filtered.filter(b => b.done);
 
   [
     { label: '하고 싶은 것 · 가고 싶은 곳', items: todo, dotClass: 'dot' },
@@ -1079,8 +1107,11 @@ function renderBucket(root) {
           ${b.done ? '<svg class="glyph" style="width:14px;height:14px"><use href="#glyph-check"></use></svg>' : ''}
         </button>
         <div class="bucket-main">
-          <p class="bucket-title ${b.done ? 'done' : ''}">${esc(b.title)}</p>
-          <div class="item-meta"><span>${esc(b.category || '')}</span><span>제안 · ${esc(b.author)}</span></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <p class="bucket-title ${b.done ? 'done' : ''}" style="margin:0">${esc(b.title)}</p>
+            ${b.category ? `<span class="badge blue" style="flex-shrink:0">${esc(b.category)}</span>` : ''}
+          </div>
+          <div class="item-meta"><span>제안 · ${esc(b.author)}</span></div>
           ${b.body ? `<div class="item-body" style="margin-top:6px">${esc(b.body)}</div>` : ''}
         </div>
         <button class="vote-btn ${voted ? 'voted' : ''}"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-heart"></use></svg>${votes.length}</button>
@@ -1475,18 +1506,32 @@ function openAddBoardSheet() {
 }
 
 function openAddBucketSheet() {
+  let pickedCat = (bucketFilter !== '전체' && BUCKET_CATEGORIES.includes(bucketFilter)) ? bucketFilter : '여행';
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">버킷리스트 추가</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><label>카테고리 선택</label><div class="cat-chips" id="bCatChips"></div></div>
     <div class="field"><label>하고 싶은 것 / 가고 싶은 곳</label><input id="bT" placeholder="예: 삿포로 눈축제 가기"></div>
     <div class="field"><label>내용 (선택)</label><textarea id="bB" placeholder="왜 가고 싶은지, 참고할 내용 등"></textarea></div>
-    <div class="field"><label>카테고리</label><select id="bC"><option value="여행">여행</option><option value="모임">모임</option><option value="맛집">맛집</option><option value="액티비티">액티비티</option></select></div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="bS">등록</button></div>
   `, () => {
+    const chipsBox = document.getElementById('bCatChips');
+    function drawCatChips() {
+      chipsBox.innerHTML = '';
+      BUCKET_CATEGORIES.forEach(cat => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cat-chip' + (pickedCat === cat ? ' on' : '');
+        b.textContent = cat;
+        b.onclick = () => { pickedCat = cat; drawCatChips(); };
+        chipsBox.appendChild(b);
+      });
+    }
+    drawCatChips();
     document.getElementById('bS').onclick = async () => {
       const title = document.getElementById('bT').value.trim();
       if (!title) { showToast('내용을 입력해 주세요'); return; }
       const ok = await insertRow('bucket', {
-        id: uid(), title, body: document.getElementById('bB').value.trim(), category: document.getElementById('bC').value,
+        id: uid(), title, body: document.getElementById('bB').value.trim(), category: pickedCat,
         author_id: me.id, author_name: me.name, votes: [me.name], done: false,
         comments: [], created_at: Date.now()
       });
@@ -1636,19 +1681,31 @@ function openEditBoardSheet(p) {
 }
 
 function openEditBucketSheet(b) {
+  let pickedCat = BUCKET_CATEGORIES.includes(b.category) ? b.category : '여행';
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">버킷리스트 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><label>카테고리 선택</label><div class="cat-chips" id="ebCatChips"></div></div>
     <div class="field"><label>하고 싶은 것 / 가고 싶은 곳</label><input id="ebT" value="${esc(b.title)}"></div>
     <div class="field"><label>내용 (선택)</label><textarea id="ebB">${esc(b.body || '')}</textarea></div>
-    <div class="field"><label>카테고리</label><select id="ebC"><option value="여행">여행</option><option value="모임">모임</option><option value="맛집">맛집</option><option value="액티비티">액티비티</option></select></div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="ebS">저장</button></div>
   `, () => {
-    const sel = document.getElementById('ebC');
-    if (sel && b.category) sel.value = b.category;
+    const chipsBox = document.getElementById('ebCatChips');
+    function drawCatChips() {
+      chipsBox.innerHTML = '';
+      BUCKET_CATEGORIES.forEach(cat => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cat-chip' + (pickedCat === cat ? ' on' : '');
+        btn.textContent = cat;
+        btn.onclick = () => { pickedCat = cat; drawCatChips(); };
+        chipsBox.appendChild(btn);
+      });
+    }
+    drawCatChips();
     document.getElementById('ebS').onclick = async () => {
       const title = document.getElementById('ebT').value.trim();
       if (!title) { showToast('내용을 입력해 주세요'); return; }
-      const ok = await patchItem('bucket', b.id, { title, body: document.getElementById('ebB').value.trim(), category: sel.value });
+      const ok = await patchItem('bucket', b.id, { title, body: document.getElementById('ebB').value.trim(), category: pickedCat });
       if (ok) { closeSheet(); showToast('버킷리스트를 수정했어요'); }
     };
   });
