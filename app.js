@@ -818,10 +818,25 @@ function buildPhotoStrip(photos) {
 /* ---------- render: header / nav / notice ---------- */
 function renderNotice() {
   const box = document.getElementById('noticeBanner');
+  const txt = (notice.text || '').trim();
+  if (!txt && !isAdmin()) {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  box.hidden = false;
+  if (!txt && isAdmin()) {
+    box.innerHTML = `
+      <div class="notice-text" style="color:var(--muted);font-weight:500">등록된 한 줄 공지가 없어요</div>
+      <button class="icon-pill" id="editNoticeBtn" style="min-height:28px;padding:0 10px;font-size:12px">+ 공지 등록</button>
+    `;
+    document.getElementById('editNoticeBtn').onclick = openEditNoticeSheet;
+    return;
+  }
   box.innerHTML = `
     <div class="notice-text">
       <span class="notice-pill">공지</span>
-      <span>${esc(notice.text || '아직 공지가 없어요')}</span>
+      <span>${esc(txt)}</span>
     </div>
     ${isAdmin() ? `<button class="icon-pill" id="editNoticeBtn" style="min-height:30px;padding:0 10px;font-size:12px">수정</button>` : ''}
   `;
