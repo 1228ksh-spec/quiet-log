@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.117 (Beta)';
+const APP_VERSION = 'v0.9.0.118 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -1889,6 +1889,13 @@ function renderBoard(root) {
     const bStrip = buildPhotoStrip(p.photos);
     if (bStrip) card.appendChild(bStrip);
     if (p.pollOptions && p.pollOptions.length) {
+      const isAnonPoll = p.pollOptions.some(o => !!o.anonymous);
+      const pMeta = document.createElement('div');
+      pMeta.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:8px;margin-bottom:-2px';
+      pMeta.innerHTML = isAnonPoll
+        ? '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:700">🔒 익명 투표</span>'
+        : '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--fill);color:var(--quiet);font-size:11px;font-weight:700">👁️ 공개 투표</span>';
+      card.appendChild(pMeta);
       const pBox = document.createElement('div');
       pBox.className = 'board-poll';
       p.pollOptions.forEach((opt, idx) => {
@@ -1896,8 +1903,10 @@ function renderBoard(root) {
         const picked = votes.includes(me.name);
         const btn = document.createElement('button');
         btn.className = 'board-poll-btn' + (picked ? ' picked' : '');
-        const names = votes.length ? votes.join(', ') : '투표 없음';
-        btn.innerHTML = `<span>${esc(opt.label)}</span><span style="font-size:12px;color:var(--quiet)">${votes.length}표 · ${esc(names)}</span>`;
+        const rightText = isAnonPoll
+          ? `${votes.length}표`
+          : `${votes.length}표 · ${votes.length ? votes.join(', ') : '투표 없음'}`;
+        btn.innerHTML = `<span>${esc(opt.label)}</span><span style="font-size:12px;color:var(--quiet)">${esc(rightText)}</span>`;
         btn.onclick = async () => {
           const nextOpts = (p.pollOptions || []).map((o, i) => {
             if (i !== idx) return o;
@@ -1916,10 +1925,13 @@ function renderBoard(root) {
     copyBtn.className = 'mini-btn';
     copyBtn.textContent = '📋 카톡 복사';
     copyBtn.onclick = () => {
+      const isAnonPoll = (p.pollOptions || []).some(o => !!o.anonymous);
       const pollTxt = (p.pollOptions && p.pollOptions.length)
-        ? '\n' + p.pollOptions.map(o => `- ${o.label}: ${(o.votes || []).length}표(${(o.votes || []).join(', ') || '없음'})`).join('\n')
+        ? '\n' + p.pollOptions.map(o => isAnonPoll
+            ? `- ${o.label}: ${(o.votes || []).length}표`
+            : `- ${o.label}: ${(o.votes || []).length}표(${(o.votes || []).join(', ') || '없음'})`).join('\n')
         : '';
-      copySummary(`🗳️ [${p.title}]${pollTxt}`);
+      copySummary(`🗳️ [${p.title}]${isAnonPoll ? ' (익명)' : ''}${pollTxt}`);
     };
     tools.appendChild(copyBtn);
 
@@ -2900,15 +2912,28 @@ function openAddBoardSheet() {
       <div id="pPollWrap" style="display:none;margin-top:8px">
         <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px">투표 항목 (쉼표로 구분)</label>
         <input id="pPoll" placeholder="예: 강릉, 속초, 양양" style="width:100%;box-sizing:border-box">
+        <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
+          <button type="button" class="cat-chip on" id="pPollPublic" style="min-height:30px;padding:0 11px;font-size:12px">👁️ 공개 투표</button>
+          <button type="button" class="cat-chip" id="pPollAnon" style="min-height:30px;padding:0 11px;font-size:12px">🔒 익명 투표</button>
+        </div>
       </div>
     </div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="pS">등록</button></div>
   `, () => {
     bindPhotoPicker('pPh', 'pPrev', photos);
     let usePoll = false;
+    let pollAnonymous = false;
     const pollToggle = document.getElementById('pPollToggle');
     const pollWrap = document.getElementById('pPollWrap');
     const pollInp = document.getElementById('pPoll');
+    const pPubBtn = document.getElementById('pPollPublic');
+    const pAnonBtn = document.getElementById('pPollAnon');
+    const syncPollVis = () => {
+      pPubBtn.classList.toggle('on', !pollAnonymous);
+      pAnonBtn.classList.toggle('on', pollAnonymous);
+    };
+    pPubBtn.onclick = () => { pollAnonymous = false; syncPollVis(); };
+    pAnonBtn.onclick = () => { pollAnonymous = true; syncPollVis(); };
     pollToggle.onclick = () => {
       usePoll = !usePoll;
       pollWrap.style.display = usePoll ? 'block' : 'none';
@@ -2940,7 +2965,7 @@ function openAddBoardSheet() {
       try {
         const photoUrls = await uploadPendingPhotos(photos, btn);
         const pollOptions = usePoll
-          ? pollInp.value.split(',').map(s => s.trim()).filter(Boolean).map(label => ({ label, votes: [] }))
+          ? pollInp.value.split(',').map(s => s.trim()).filter(Boolean).map(label => ({ label, votes: [], anonymous: pollAnonymous }))
           : [];
         const now = new Date();
         const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
