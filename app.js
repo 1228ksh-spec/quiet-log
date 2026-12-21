@@ -554,29 +554,34 @@ function buildCommentsUI(item, kind) {
   comments.forEach((c, idx) => {
     const row = document.createElement('div');
     row.className = 'comment-item';
-    row.innerHTML = `<div class="comment-bubble" style="flex:1"><span class="comment-author" style="color:var(--accent);font-weight:700;margin-right:6px">${esc(c.author)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:180px;max-height:140px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
+    row.style.cssText = 'flex-direction:column;align-items:stretch;gap:3px';
+    row.innerHTML = `<div class="comment-bubble" style="width:100%"><span class="comment-author" style="color:var(--accent);font-weight:700;margin-right:6px">${esc(c.author)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:220px;max-height:160px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
     const pImg = row.querySelector('.comment-photo-img');
     if (pImg) {
       pImg.onclick = () => openSheet(`<div class="sheet-head"><h3 class="sheet-title">${esc(c.author)}님의 사진</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div><img src="${esc(c.photo)}" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">`);
     }
+    const actRow = document.createElement('div');
+    actRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:0 4px';
     const likes = Array.isArray(c.likes) ? c.likes : [];
     const iLiked = likes.includes(me.name);
     const likeBtn = document.createElement('button');
     likeBtn.className = 'mini-btn';
     likeBtn.style.cssText = iLiked
-      ? 'min-height:24px;padding:0 7px;font-size:11px;border-color:#FCA5A5;background:var(--red-bg);color:var(--red);font-weight:700;flex-shrink:0'
-      : 'min-height:24px;padding:0 7px;font-size:11px;border:none;background:transparent;color:var(--quiet);flex-shrink:0';
-    likeBtn.textContent = likes.length ? `${iLiked ? '❤️' : '🤍'} ${likes.length}` : '🤍';
+      ? 'min-height:22px;padding:0 7px;font-size:11px;border-color:#FCA5A5;background:var(--red-bg);color:var(--red);font-weight:700'
+      : 'min-height:22px;padding:0 4px;font-size:11px;border:none;background:transparent;color:var(--quiet)';
+    likeBtn.textContent = likes.length ? `${iLiked ? '❤️' : '🤍'} ${likes.length}` : '🤍 좋아요';
     likeBtn.onclick = async () => {
       const nextLikes = iLiked ? likes.filter(n => n !== me.name) : likes.concat([me.name]);
       const next = (item.comments || []).map((cm, i) => i === idx ? { ...cm, likes: nextLikes } : cm);
       await patchItem(kind, item.id, { comments: next });
     };
-    row.appendChild(likeBtn);
+    actRow.appendChild(likeBtn);
     if (canManage(c.author, c.author_id)) {
+      const rightActs = document.createElement('div');
+      rightActs.style.cssText = 'display:flex;align-items:center;gap:4px';
       const edit = document.createElement('button');
       edit.className = 'mini-btn';
-      edit.style.cssText = 'min-height:24px;padding:0 6px;font-size:11px;border:none;background:transparent;color:var(--quiet);flex-shrink:0';
+      edit.style.cssText = 'min-height:22px;padding:0 6px;font-size:11px;border:none;background:transparent;color:var(--quiet)';
       edit.textContent = '수정';
       edit.onclick = () => {
         let keepPhoto = !!c.photo;
@@ -608,18 +613,20 @@ function buildCommentsUI(item, kind) {
           };
         });
       };
-      row.appendChild(edit);
+      rightActs.appendChild(edit);
 
       const del = document.createElement('button');
       del.className = 'mini-btn danger';
-      del.style.cssText = 'min-height:24px;padding:0 6px;font-size:11px;border:none;background:transparent;flex-shrink:0';
+      del.style.cssText = 'min-height:22px;padding:0 6px;font-size:11px;border:none;background:transparent';
       del.textContent = '삭제';
       del.onclick = () => { confirmDelete(async () => {
         const next = (item.comments || []).filter((_, i) => i !== idx);
         await patchItem(kind, item.id, { comments: next });
       }); };
-      row.appendChild(del);
+      rightActs.appendChild(del);
+      actRow.appendChild(rightActs);
     }
+    row.appendChild(actRow);
     box.appendChild(row);
   });
   const prevRow = document.createElement('div');
