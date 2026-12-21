@@ -699,8 +699,9 @@ button:active { transform: scale(0.97); }
       <button class="auth-submit" id="authSubmit" type="submit">로그인</button>
     </form>
     <div class="auth-note" id="authNote">처음이면 <b>회원가입</b>에서 초대코드를 입력해요.</div>
-    <div style="display:flex;justify-content:space-between;align-items:center">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
       <button class="ghost-btn" id="authThemeBtn" type="button">다크모드 전환</button>
+      <button class="ghost-btn" id="forgotPwBtn" type="button">비밀번호를 잊으셨나요?</button>
       <button class="ghost-btn" id="authOutBtn" type="button" hidden>다른 계정으로 로그인</button>
     </div>
   </div>
@@ -774,6 +775,6 @@ button:active { transform: scale(0.97); }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

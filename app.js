@@ -120,6 +120,7 @@ function setAuthMode(mode) {
   document.getElementById('fBdayWrap').hidden = isSignin;
   document.getElementById('authSubmit').textContent = isSignup ? '회원가입' : isJoin ? '입장하기' : '로그인';
   document.getElementById('authNote').hidden = isJoin;
+  document.getElementById('forgotPwBtn').hidden = !isSignin;
   document.getElementById('authOutBtn').hidden = !isJoin;
   document.querySelectorAll('.auth-tab').forEach(b => b.classList.toggle('active', b.dataset.auth === mode));
   const pw = document.getElementById('aPw');
@@ -135,6 +136,50 @@ document.getElementById('authOutBtn').onclick = async () => {
   me = null;
   showAuth('signin');
 };
+
+document.getElementById('forgotPwBtn').onclick = () => {
+  const prefill = (document.getElementById('aEmail').value || '').trim();
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">비밀번호 재설정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <p class="item-body" style="margin-top:0">가입할 때 쓴 이메일을 입력하면 비밀번호 변경 링크를 보내 드려요.</p>
+    <div class="field"><label for="fpEmail">이메일</label><input id="fpEmail" type="email" placeholder="name@example.com" value="${esc(prefill)}" autocomplete="email"></div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="fpSend">재설정 메일 보내기</button></div>
+  `, () => {
+    const sendBtn = document.getElementById('fpSend');
+    sendBtn.onclick = async () => {
+      const email = document.getElementById('fpEmail').value.trim();
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showToast('이메일 주소를 확인해 주세요'); return; }
+      sendBtn.disabled = true;
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+      if (error) { showToast('메일 전송 실패: ' + error.message); sendBtn.disabled = false; return; }
+      closeSheet();
+      showToast('재설정 메일을 보냈어요. 메일함을 확인해 주세요');
+    };
+  });
+};
+
+function openResetPasswordSheet() {
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">새 비밀번호 설정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <p class="item-body" style="margin-top:0">사용하실 새 비밀번호를 입력해 주세요.</p>
+    <div class="field"><label for="rpPw1">새 비밀번호</label><input id="rpPw1" type="password" placeholder="6자 이상" autocomplete="new-password"></div>
+    <div class="field"><label for="rpPw2">새 비밀번호 확인</label><input id="rpPw2" type="password" placeholder="한 번 더 입력" autocomplete="new-password"></div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>닫기</button><button class="primary-btn" id="rpSave">비밀번호 변경</button></div>
+  `, () => {
+    const saveBtn = document.getElementById('rpSave');
+    saveBtn.onclick = async () => {
+      const p1 = document.getElementById('rpPw1').value;
+      const p2 = document.getElementById('rpPw2').value;
+      if (!p1 || p1.length < 6) { showToast('비밀번호는 6자 이상으로 정해 주세요'); return; }
+      if (p1 !== p2) { showToast('비밀번호가 서로 일치하지 않아요'); return; }
+      saveBtn.disabled = true;
+      const { error } = await sb.auth.updateUser({ password: p1 });
+      if (error) { showToast('변경 실패: ' + error.message); saveBtn.disabled = false; return; }
+      closeSheet();
+      showToast('새 비밀번호로 변경했어요');
+    };
+  });
+}
 
 function shortName(full) {
   const s = String(full || '').trim();
@@ -1442,7 +1487,9 @@ function openAddBucketSheet() {
     showAuthError('앱을 여는 중 문제가 생겼어요. 새로고침해 주세요.');
   }
   sb.auth.onAuthStateChange((evt) => {
-    if (evt === 'SIGNED_OUT') {
+    if (evt === 'PASSWORD_RECOVERY') {
+      openResetPasswordSheet();
+    } else if (evt === 'SIGNED_OUT') {
       me = null;
       if (document.getElementById('authScreen').hidden) showAuth('signin');
     }
