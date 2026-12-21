@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.124 (Beta)';
+const APP_VERSION = 'v0.9.0.125 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -1967,6 +1967,8 @@ function renderBoard(root) {
 }
 
 /* ---------- render: notices (상시 공지사항) ---------- */
+const expandedNotices = {};
+
 function isPinnedNotice(p) {
   return Array.isArray(p && p.packing) && p.packing.includes('pinned');
 }
@@ -1978,6 +1980,10 @@ function renderNotices(root) {
   if (!items.length) {
     root.appendChild(emptyCard('아직 등록된 공지사항이 없어요. 사진 클라우드 주소나 공통 안내를 올려 보세요!'));
     return;
+  }
+
+  if (pendingFocusItemId && items.some(x => x.id === pendingFocusItemId)) {
+    expandedNotices[pendingFocusItemId] = true;
   }
 
   const pinnedItems = items.filter(isPinnedNotice);
@@ -1996,7 +2002,11 @@ function renderNotices(root) {
         </div>
         <span style="flex-shrink:0;font-size:12px;font-weight:700;color:var(--accent)">보기 →</span>
       `;
-      card.onclick = () => focusCardById(p.id);
+      card.onclick = () => {
+        expandedNotices[p.id] = true;
+        renderAll();
+        setTimeout(() => focusCardById(p.id), 40);
+      };
       pinBox.appendChild(card);
     });
     root.appendChild(pinBox);
@@ -2006,64 +2016,85 @@ function renderNotices(root) {
   list.className = 'stack';
   items.forEach(p => {
     const pinned = isPinnedNotice(p);
+    const isOpen = !!expandedNotices[p.id];
     const card = document.createElement('article');
     card.className = 'card';
     card.dataset.itemId = p.id;
     card.style.borderLeft = '3.5px solid var(--accent)';
-    card.innerHTML = `
-      <div class="item-head">
-        <div>
-          <h3 class="item-title">${esc(p.title)}</h3>
-          <div class="item-meta">
-            <span>작성 · ${esc(displayAuthor(p.author, p.author_id))}</span>
-            <span>${esc(p.date || '')}</span>
-          </div>
-        </div>
-        <span class="badge" style="background:${pinned ? 'var(--accent)' : 'var(--accent-soft)'};color:${pinned ? '#fff' : 'var(--accent)'};font-weight:800">${pinned ? '📌 고정' : '📌 공지'}</span>
-      </div>
-      ${p.body ? `<p class="item-body">${renderLinkedText(p.body)}</p>` : ''}
-    `;
-    const nStrip = buildPhotoStrip(p.photos);
-    if (nStrip) card.appendChild(nStrip);
-    const tools = document.createElement('div');
-    tools.className = 'card-tools';
-    const copyBtn = document.createElement('button');
-    copyBtn.className = 'mini-btn';
-    copyBtn.textContent = '📋 내용 복사';
-    copyBtn.onclick = () => copySummary(`📌 [${p.title}]\n${p.body || ''}`);
-    tools.appendChild(copyBtn);
-    if (isAdmin()) {
-      const pinBtn = document.createElement('button');
-      pinBtn.className = 'mini-btn';
-      pinBtn.textContent = pinned ? '📌 고정 해제' : '📌 상단 고정';
-      if (pinned) {
-        pinBtn.style.background = 'var(--accent-soft)';
-        pinBtn.style.color = 'var(--accent)';
-        pinBtn.style.borderColor = 'var(--accent)';
-      }
-      pinBtn.onclick = async () => {
-        const cur = Array.isArray(p.packing) ? p.packing.filter(x => x !== 'pinned') : [];
-        const next = pinned ? cur : ['pinned', ...cur];
-        const ok = await patchItem('board', p.id, { packing: next });
-        if (ok) showToast(pinned ? '상단 고정을 해제했어요' : '상단에 고정했어요 📌');
-      };
-      tools.appendChild(pinBtn);
-    }
-    if (canManage(p.author, p.author_id) || isAdmin()) {
-      const editBtn = document.createElement('button');
-      editBtn.className = 'mini-btn';
-      editBtn.textContent = '수정';
-      editBtn.onclick = () => openEditBoardSheet(p);
-      tools.appendChild(editBtn);
+    if (!isOpen) card.style.padding = '12px 14px';
 
-      const delBtn = document.createElement('button');
-      delBtn.className = 'mini-btn danger';
-      delBtn.textContent = '삭제';
-      delBtn.onclick = () => { confirmDelete(async () => { await deleteRow('board', p.id); }); };
-      tools.appendChild(delBtn);
+    const head = document.createElement('div');
+    head.className = 'item-head';
+    head.style.cssText = 'cursor:pointer;user-select:none;align-items:center';
+    head.innerHTML = `
+      <div style="min-width:0;flex:1">
+        <h3 class="item-title" style="margin:0">${esc(p.title)}</h3>
+        <div class="item-meta" style="margin-top:4px">
+          <span>작성 · ${esc(displayAuthor(p.author, p.author_id))}</span>
+          <span>${esc(p.date || '')}</span>
+          ${(p.comments && p.comments.length) ? `<span>댓글 ${p.comments.length}</span>` : ''}
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+        <span class="badge" style="background:${pinned ? 'var(--accent)' : 'var(--accent-soft)'};color:${pinned ? '#fff' : 'var(--accent)'};font-weight:800">${pinned ? '📌 고정' : '📌 공지'}</span>
+        <span style="font-size:12px;color:var(--quiet);width:16px;text-align:center">${isOpen ? '▲' : '▼'}</span>
+      </div>
+    `;
+    head.onclick = () => {
+      expandedNotices[p.id] = !isOpen;
+      renderAll();
+    };
+    card.appendChild(head);
+
+    if (isOpen) {
+      if (p.body) {
+        const bodyEl = document.createElement('p');
+        bodyEl.className = 'item-body';
+        bodyEl.innerHTML = renderLinkedText(p.body);
+        card.appendChild(bodyEl);
+      }
+      const nStrip = buildPhotoStrip(p.photos);
+      if (nStrip) card.appendChild(nStrip);
+      const tools = document.createElement('div');
+      tools.className = 'card-tools';
+      const copyBtn = document.createElement('button');
+      copyBtn.className = 'mini-btn';
+      copyBtn.textContent = '📋 내용 복사';
+      copyBtn.onclick = () => copySummary(`📌 [${p.title}]\n${p.body || ''}`);
+      tools.appendChild(copyBtn);
+      if (isAdmin()) {
+        const pinBtn = document.createElement('button');
+        pinBtn.className = 'mini-btn';
+        pinBtn.textContent = pinned ? '📌 고정 해제' : '📌 상단 고정';
+        if (pinned) {
+          pinBtn.style.background = 'var(--accent-soft)';
+          pinBtn.style.color = 'var(--accent)';
+          pinBtn.style.borderColor = 'var(--accent)';
+        }
+        pinBtn.onclick = async () => {
+          const cur = Array.isArray(p.packing) ? p.packing.filter(x => x !== 'pinned') : [];
+          const next = pinned ? cur : ['pinned', ...cur];
+          const ok = await patchItem('board', p.id, { packing: next });
+          if (ok) showToast(pinned ? '상단 고정을 해제했어요' : '상단에 고정했어요 📌');
+        };
+        tools.appendChild(pinBtn);
+      }
+      if (canManage(p.author, p.author_id) || isAdmin()) {
+        const editBtn = document.createElement('button');
+        editBtn.className = 'mini-btn';
+        editBtn.textContent = '수정';
+        editBtn.onclick = () => openEditBoardSheet(p);
+        tools.appendChild(editBtn);
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'mini-btn danger';
+        delBtn.textContent = '삭제';
+        delBtn.onclick = () => { confirmDelete(async () => { await deleteRow('board', p.id); }); };
+        tools.appendChild(delBtn);
+      }
+      card.appendChild(tools);
+      card.appendChild(buildCommentsUI(p, 'board'));
     }
-    card.appendChild(tools);
-    card.appendChild(buildCommentsUI(p, 'board'));
     list.appendChild(card);
   });
   root.appendChild(list);
