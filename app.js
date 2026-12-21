@@ -555,7 +555,9 @@ function buildCommentsUI(item, kind) {
     const row = document.createElement('div');
     row.className = 'comment-item';
     const isMine = (c.author_id && c.author_id === me.id) || (!c.author_id && c.author === me.name);
-    const bubbleStyle = isMine ? 'flex:1;background:var(--accent-soft)' : 'flex:1;background:var(--ground)';
+    const bubbleStyle = isMine
+      ? 'flex:1;background:var(--accent-soft);border:1px solid rgba(59,130,246,0.28)'
+      : 'flex:1;background:var(--fill)';
     const nameColor = isMine ? 'var(--accent)' : 'var(--text)';
     row.style.cssText = 'gap:4px';
     row.innerHTML = `<div class="comment-bubble" style="${bubbleStyle}"><span class="comment-author" style="color:${nameColor};font-weight:700;margin-right:6px">${esc(c.author)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
