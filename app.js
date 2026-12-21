@@ -550,7 +550,7 @@ function buildCommentsUI(item, kind) {
   comments.forEach((c, idx) => {
     const row = document.createElement('div');
     row.className = 'comment-item';
-    row.innerHTML = `<span class="avatar">${esc((c.author || '?').charAt(0))}</span><div class="comment-bubble" style="flex:1"><span class="comment-author">${esc(c.author)}</span><span>${esc(c.text)}</span></div>`;
+    row.innerHTML = `<div class="comment-bubble" style="flex:1"><span class="comment-author" style="color:var(--accent);font-weight:700;margin-right:6px">${esc(c.author)}</span><span>${esc(c.text)}</span></div>`;
     if (canManage(c.author, c.author_id)) {
       const del = document.createElement('button');
       del.className = 'mini-btn danger';
