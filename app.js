@@ -1,0 +1,1457 @@
+/* Quiet Log — Supabase-backed crew workspace */
+const SUPABASE_URL = 'https://trfuisdwiegeklfsdvfc.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
+const PHOTO_BUCKET = 'quiet-log-photos';
+const BOARD_CATEGORIES = ['여행 조율', '일정 조율', '장소 조율', '자유'];
+const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행 아카이브', board: '게시판', bucket: '버킷리스트' };
+const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
+const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+});
+
+/* ---------- state ---------- */
+let me = null;            // profile row { id, name, birthday_mmdd, role, created_at }
+let myEmail = '';
+let members = [];         // profile rows
+let memberBirthdays = {}; // name -> 'MM-DD'
+let groupName = 'Quiet Log';
+let notice = { text: '' };
+let inviteCode = '';
+let meetups = [];
+let trips = [];
+let board = [];
+let bucket = [];
+let seenTabs = {};
+let darkMode = loadLS('ql_dark', false);
+let boardFilter = '전체';
+let calMemberFilter = '전체';
+let currentTab = 'meetups';
+let calYear = new Date().getFullYear();
+let calMonth = new Date().getMonth();
+const packingOpen = new Set();
+
+function loadLS(key, fallback) {
+  try { const raw = localStorage.getItem('ql_' + key); return raw == null ? fallback : JSON.parse(raw); }
+  catch { return fallback; }
+}
+function saveLS(key, val) { try { localStorage.setItem('ql_' + key, JSON.stringify(val)); } catch {} }
+
+const uid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+
+function esc(str) {
+  const div = document.createElement('div');
+  div.textContent = str == null ? '' : String(str);
+  return div.innerHTML;
+}
+
+function applyTheme() {
+  document.documentElement.classList.toggle('dark', !!darkMode);
+  const useEl = document.querySelector('#themeIcon use');
+  if (useEl) useEl.setAttribute('href', darkMode ? '#glyph-sun' : '#glyph-moon');
+  const btn = document.getElementById('authThemeBtn');
+  if (btn) btn.textContent = darkMode ? '라이트모드' : '다크모드';
+}
+document.getElementById('themeBtn').onclick = () => { darkMode = !darkMode; saveLS('dark', darkMode); applyTheme(); };
+const authThemeBtn = document.getElementById('authThemeBtn');
+if (authThemeBtn) authThemeBtn.onclick = () => { darkMode = !darkMode; saveLS('dark', darkMode); applyTheme(); };
+applyTheme();
+
+/* ---------- toast / sheet ---------- */
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toastPill');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
+}
+
+const backdrop = document.getElementById('sheetBackdrop');
+const sheet = document.getElementById('sheetContent');
+function openSheet(html, onBind) {
+  sheet.innerHTML = html;
+  backdrop.classList.add('open');
+  sheet.querySelector('[data-close]')?.addEventListener('click', closeSheet);
+  if (onBind) onBind();
+}
+function closeSheet() { backdrop.classList.remove('open'); }
+backdrop.addEventListener('click', e => { if (e.target === backdrop) closeSheet(); });
+
+/* ---------- auth screens ---------- */
+class AuthError extends Error {}
+let authMode = 'signin';
+
+function hideAuthError() {
+  const el = document.getElementById('authError');
+  el.textContent = '';
+  el.classList.remove('show');
+}
+function showAuthError(msg) {
+  const el = document.getElementById('authError');
+  el.textContent = msg;
+  el.classList.add('show');
+}
+
+function showAuth(mode) {
+  document.getElementById('splash').hidden = true;
+  document.getElementById('appShell').hidden = true;
+  document.getElementById('authScreen').hidden = false;
+  hideAuthError();
+  setAuthMode(mode || 'signin');
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const isSignup = mode === 'signup';
+  const isJoin = mode === 'join';
+  const isSignin = mode === 'signin';
+  document.getElementById('authTabs').hidden = isJoin;
+  document.getElementById('authTitle').textContent = isJoin ? 'Quiet Log 초대코드 입력' : 'Quiet Log';
+  document.getElementById('authSub').textContent = isJoin
+    ? '계정은 만들어졌어요. 마지막으로 초대코드와 이름을 확인해 주세요.'
+    : '초대코드를 받았다면 회원가입으로 들어와요.';
+  document.getElementById('fInviteWrap').hidden = isSignin;
+  document.getElementById('fEmailWrap').hidden = isJoin;
+  document.getElementById('fPwWrap').hidden = isJoin;
+  document.getElementById('fNameWrap').hidden = isSignin;
+  document.getElementById('fBdayWrap').hidden = isSignin;
+  document.getElementById('authSubmit').textContent = isSignup ? '회원가입' : isJoin ? '입장하기' : '로그인';
+  document.getElementById('authNote').hidden = isJoin;
+  document.getElementById('authOutBtn').hidden = !isJoin;
+  document.querySelectorAll('.auth-tab').forEach(b => b.classList.toggle('active', b.dataset.auth === mode));
+  const pw = document.getElementById('aPw');
+  if (pw) pw.autocomplete = isSignup ? 'new-password' : 'current-password';
+  hideAuthError();
+}
+
+document.querySelectorAll('.auth-tab').forEach(b => {
+  b.onclick = () => { if (b.dataset.auth !== authMode) setAuthMode(b.dataset.auth); };
+});
+document.getElementById('authOutBtn').onclick = async () => {
+  await sb.auth.signOut();
+  me = null;
+  showAuth('signin');
+};
+
+function normBday(v) {
+  let s = (v || '').trim().replace(/[./\s]/g, '-');
+  if (/^\d{4}$/.test(s)) s = s.slice(0, 2) + '-' + s.slice(2);
+  return s;
+}
+function validBday(s) {
+  const m = /^(\d{2})-(\d{2})$/.exec(s || '');
+  if (!m) return false;
+  const mm = Number(m[1]), dd = Number(m[2]);
+  return mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31;
+}
+
+function mapAuthError(error) {
+  const msg = (error && (error.message || error.error_description)) || '';
+  const code = error && error.code;
+  if (/Invalid login credentials/i.test(msg)) return new AuthError('이메일 또는 비밀번호가 올바르지 않아요.');
+  if (/Email not confirmed/i.test(msg)) return new AuthError('이메일 인증이 아직 완료되지 않았어요.');
+  if (/already registered|already been registered/i.test(msg) || code === 'user_already_exists') return new AuthError('이미 가입된 이메일이에요. 로그인으로 들어와 주세요.');
+  if (/Password should be at least/i.test(msg)) return new AuthError('비밀번호는 6자 이상으로 정해 주세요.');
+  if (/Unable to validate email|invalid.*email/i.test(msg)) return new AuthError('이메일 주소를 확인해 주세요.');
+  if (/signups not allowed|Signups not allowed/i.test(msg)) return new AuthError('지금은 새 가입을 받지 않고 있어요.');
+  if (/rate limit|too many/i.test(msg)) return new AuthError('잠시 시도가 많았어요. 조금 뒤에 다시 시도해 주세요.');
+  if (/Failed to fetch|NetworkError/i.test(msg)) return new AuthError('네트워크 연결을 확인해 주세요.');
+  return new AuthError(msg || '잠시 후 다시 시도해 주세요.');
+}
+
+async function joinWorkspace(invite, name, bday) {
+  const { data, error } = await sb.rpc('join_workspace', {
+    p_invite: invite, p_name: name, p_birthday: bday || null
+  });
+  if (error) throw new AuthError('가입 처리 중 문제가 생겼어요: ' + error.message);
+  return data; // { ok: true, role } | { ok: false, error }
+}
+
+document.getElementById('authForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  hideAuthError();
+  const email = document.getElementById('aEmail').value.trim();
+  const pw = document.getElementById('aPw').value;
+  const invite = document.getElementById('aInvite').value.trim();
+  const name = document.getElementById('aName').value.trim();
+  const bday = normBday(document.getElementById('aBday').value);
+  const btn = document.getElementById('authSubmit');
+  btn.disabled = true;
+  try {
+    if (authMode === 'signup') {
+      if (!invite) throw new AuthError('초대코드를 입력해 주세요.');
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AuthError('이메일 주소를 확인해 주세요.');
+      if (!pw || pw.length < 6) throw new AuthError('비밀번호는 6자 이상으로 정해 주세요.');
+      if (!name) throw new AuthError('이름을 입력해 주세요.');
+      if (bday && !validBday(bday)) throw new AuthError('생일은 MM-DD 형식으로 입력해 주세요. 예: 12-28');
+      const { data, error } = await sb.auth.signUp({ email, password: pw, options: { data: { name } } });
+      if (error) throw mapAuthError(error);
+      if (!data.session) {
+        showAuthError('가입 확인 메일이 발송됐어요. 메일함에서 링크를 누른 뒤 로그인해 주세요.');
+        return;
+      }
+      const res = await joinWorkspace(invite, name, bday);
+      if (!res || !res.ok) {
+        await sb.auth.signOut();
+        throw new AuthError(res && res.error === 'invite'
+          ? '초대코드가 일치하지 않아요. 코드를 확인해 주세요.'
+          : '가입에 실패했어요. 다시 시도해 주세요.');
+      }
+      await enterApp(data.user);
+    } else if (authMode === 'signin') {
+      if (!email || !pw) throw new AuthError('이메일과 비밀번호를 입력해 주세요.');
+      const { data, error } = await sb.auth.signInWithPassword({ email, password: pw });
+      if (error) throw mapAuthError(error);
+      await enterApp(data.user);
+    } else if (authMode === 'join') {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) { showAuth('signin'); return; }
+      if (!invite) throw new AuthError('초대코드를 입력해 주세요.');
+      if (!name) throw new AuthError('이름을 입력해 주세요.');
+      if (bday && !validBday(bday)) throw new AuthError('생일은 MM-DD 형식으로 입력해 주세요. 예: 12-28');
+      const res = await joinWorkspace(invite, name, bday);
+      if (!res || !res.ok) throw new AuthError('초대코드가 일치하지 않아요. 코드를 확인해 주세요.');
+      await enterApp(session.user);
+    }
+  } catch (err) {
+    showAuthError(err && err.message ? err.message : '잠시 후 다시 시도해 주세요.');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ---------- data ---------- */
+const normalizeMeetup = r => ({
+  id: r.id, title: r.title, date: r.date, time: r.time, place: r.place, note: r.note,
+  author: r.author_name, author_id: r.author_id, rsvp: r.rsvp || {},
+  settle: r.settle || {}, comments: r.comments || [], createdAt: Number(r.created_at)
+});
+const normalizeTrip = r => ({
+  id: r.id, title: r.title, date: r.date, duration: r.duration, place: r.place, budget: r.budget, body: r.body,
+  author: r.author_name, author_id: r.author_id, members: r.members || [], photos: r.photos || [],
+  settle: r.settle || {}, comments: r.comments || [], createdAt: Number(r.created_at)
+});
+const normalizeBoard = r => ({
+  id: r.id, title: r.title, tag: r.tag, body: r.body, author: r.author_name, author_id: r.author_id,
+  date: r.date, pollOptions: r.poll_options || [], packing: r.packing || [],
+  comments: r.comments || [], createdAt: Number(r.created_at)
+});
+const normalizeBucket = r => ({
+  id: r.id, title: r.title, category: r.category, author: r.author_name, author_id: r.author_id,
+  votes: r.votes || [], done: !!r.done, comments: r.comments || [], createdAt: Number(r.created_at)
+});
+
+let refreshSeq = 0;
+async function refreshAll(silent) {
+  const seq = ++refreshSeq;
+  const [ws, pr, mt, tr, bp, bi] = await Promise.all([
+    sb.from('workspace_settings').select('*').eq('id', 1).maybeSingle(),
+    sb.from('profiles').select('*').order('created_at', { ascending: true }),
+    sb.from('meetups').select('*').order('created_at', { ascending: true }),
+    sb.from('trips').select('*').order('created_at', { ascending: false }),
+    sb.from('board_posts').select('*').order('created_at', { ascending: false }),
+    sb.from('bucket_items').select('*').order('created_at', { ascending: false })
+  ]);
+  if (seq !== refreshSeq) return; // a newer refresh is in flight
+  const firstErr = [ws, pr, mt, tr, bp, bi].find(r => r.error);
+  if (firstErr) {
+    console.error('refreshAll', firstErr.error);
+    if (!silent) showToast('불러오기 실패: ' + firstErr.error.message);
+  }
+  if (ws.data) {
+    groupName = ws.data.group_name || 'Quiet Log';
+    notice.text = ws.data.notice_text || '';
+    inviteCode = ws.data.invite_code || '';
+  }
+  if (pr.data) {
+    members = pr.data;
+    memberBirthdays = {};
+    members.forEach(p => { if (p.birthday_mmdd) memberBirthdays[p.name] = p.birthday_mmdd; });
+    const mine = members.find(p => p.id === me.id);
+    if (mine) me = mine;
+  }
+  if (mt.data) meetups = mt.data.map(normalizeMeetup);
+  if (tr.data) trips = tr.data.map(normalizeTrip);
+  if (bp.data) board = bp.data.map(normalizeBoard);
+  if (bi.data) bucket = bi.data.map(normalizeBucket);
+  if (!document.getElementById('appShell').hidden) renderAll();
+}
+
+async function patchItem(kind, id, patch) {
+  const { error } = await sb.from(TABLE_OF[kind]).update(patch).eq('id', id);
+  if (error) { showToast('저장 실패: ' + error.message); return false; }
+  await refreshAll(true);
+  return true;
+}
+
+async function insertRow(kind, row) {
+  const { error } = await sb.from(TABLE_OF[kind]).insert(row);
+  if (error) { showToast('저장 실패: ' + error.message); return false; }
+  await refreshAll(true);
+  return true;
+}
+
+async function deleteRow(kind, id) {
+  const { error } = await sb.from(TABLE_OF[kind]).delete().eq('id', id);
+  if (error) { showToast('삭제 실패: ' + error.message); return false; }
+  await refreshAll(true);
+  return true;
+}
+
+async function enterApp(user) {
+  document.getElementById('splash').hidden = true;
+  const { data: prof, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
+  if (error) {
+    document.getElementById('splash').hidden = true;
+    document.getElementById('appShell').hidden = true;
+    document.getElementById('authScreen').hidden = false;
+    setAuthMode('signin');
+    showAuthError('프로필을 불러오지 못했어요: ' + error.message);
+    return;
+  }
+  if (!prof) {
+    showAuth('join');
+    drawAuthEmail(user.email || '');
+    return;
+  }
+  me = prof;
+  myEmail = user.email || '';
+  document.getElementById('authScreen').hidden = true;
+  document.getElementById('appShell').hidden = false;
+  // NEW badge baseline: first visit starts "seen now" so nothing shows as NEW
+  const { data: reads } = await sb.from('tab_reads').select('*').eq('user_id', me.id);
+  const now = Date.now();
+  if (!reads || !reads.length) {
+    await sb.from('tab_reads').upsert(ALL_TABS.map(t => ({ user_id: me.id, tab: t, last_seen: now })));
+    seenTabs = Object.fromEntries(ALL_TABS.map(t => [t, now]));
+  } else {
+    seenTabs = Object.fromEntries(reads.map(r => [r.tab, Number(r.last_seen)]));
+  }
+  await refreshAll(false);
+  renderAll();
+}
+
+function drawAuthEmail(email) {
+  // join screen is for an already signed-in user without a profile
+  const note = document.getElementById('authNote');
+  if (note) note.textContent = '';
+  document.getElementById('authSub').textContent = (email ? email + ' · ' : '') + '마지막으로 초대코드와 이름을 확인해 주세요.';
+}
+
+async function markTabSeen(tab) {
+  if (!me) return;
+  const now = Date.now();
+  if ((seenTabs[tab] || 0) >= now - 300) return; // avoid redundant writes
+  seenTabs[tab] = now;
+  await sb.from('tab_reads').upsert({ user_id: me.id, tab, last_seen: now });
+}
+
+function isAdmin() { return !!(me && me.role === 'admin'); }
+function canManage(author, authorId) {
+  if (!me) return false;
+  if (authorId && authorId === me.id) return true;
+  if (!authorId && author && author === me.name) return true;
+  return isAdmin();
+}
+
+function hasNewInTab(tab) {
+  if (!me) return false;
+  const lastSeen = seenTabs[tab] || 0;
+  const isNew = (it) => (it.createdAt || 0) > lastSeen && it.author_id !== me.id;
+  if (tab === 'meetups' || tab === 'calendar') return meetups.some(isNew);
+  if (tab === 'trips') return trips.some(isNew);
+  if (tab === 'board') return board.some(isNew);
+  if (tab === 'bucket') return bucket.some(isNew);
+  return false;
+}
+
+/* ---------- copy ---------- */
+function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(() => true).catch(() => false);
+  return Promise.resolve(false);
+}
+
+function legacyCopy(textarea) {
+  try {
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    return document.execCommand('copy');
+  } catch { return false; }
+}
+
+function copySummary(text) {
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">단톡방 공유용 요약</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><textarea id="copyTa" rows="4" readonly style="user-select:text;-webkit-user-select:text">${esc(text)}</textarea></div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>닫기</button><button class="primary-btn" id="doCopyBtn">복사하기</button></div>
+  `, () => {
+    const ta = document.getElementById('copyTa');
+    const btn = document.getElementById('doCopyBtn');
+    if (ta) { ta.focus(); ta.select(); }
+    if (btn && ta) {
+      btn.onclick = async () => {
+        let ok = await copyText(ta.value);
+        if (!ok) ok = legacyCopy(ta);
+        showToast(ok ? '복사됐어요!' : '텍스트가 선택됐어요 · 꾹 눌러 복사해 주세요');
+        if (ok) closeSheet();
+      };
+    }
+  });
+}
+
+/* ---------- shared UI builders ---------- */
+function formatMeetupDate(dateStr, timeStr) {
+  const days = ['일', '월', '화', '수', '목', '금', '토'];
+  const parts = (dateStr || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return { label: `${dateStr || ''} ${timeStr || ''}`.trim(), dday: '' };
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diff = Math.round((d - today) / 86400000);
+  const dday = diff === 0 ? 'D-DAY' : diff > 0 ? `D-${diff}` : `D+${Math.abs(diff)}`;
+  const label = `${parts[1]}월 ${parts[2]}일 (${days[d.getDay()]})${timeStr ? ' · ' + timeStr : ''}`;
+  return { label, dday };
+}
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function buildTabActionBtn(label, onClick) {
+  const bar = document.createElement('div');
+  bar.className = 'tab-action-bar';
+  const btn = document.createElement('button');
+  btn.className = 'tab-write-btn';
+  btn.innerHTML = `<svg class="glyph" style="width:15px;height:15px"><use href="#glyph-plus"></use></svg><span>${esc(label)}</span>`;
+  btn.onclick = onClick;
+  bar.appendChild(btn);
+  return bar;
+}
+
+function emptyCard(text) {
+  const d = document.createElement('div');
+  d.className = 'card empty-card';
+  d.textContent = text;
+  return d;
+}
+
+/* 삭제 확인 시트 (네이티브 confirm 금지) */
+function confirmDelete(onConfirm) {
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">정말 삭제할까요?</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <p class="item-body" style="margin-top:0">삭제 후에는 되돌릴 수 없어요.</p>
+    <div class="sheet-actions"><button class="ghost-btn" id="delCancel">취소</button><button class="primary-btn" id="delConfirm" style="background:#DC2626;color:#fff">삭제하기</button></div>
+  `, () => {
+    document.getElementById('delCancel').onclick = closeSheet;
+    const btn = document.getElementById('delConfirm');
+    btn.onclick = async () => {
+      btn.disabled = true;
+      await onConfirm();
+      closeSheet();
+    };
+  });
+}
+
+/* 정산: 한 명만 체크하는 단일 토글 */
+function buildSettleToggle(item, kind) {
+  const s = item.settle || {};
+  const done = !!s.done;
+  const btn = document.createElement('button');
+  btn.className = 'mini-btn' + (done ? ' green-on' : '');
+  btn.textContent = done ? `💸 정산 완료 ✓${s.by ? ` (${s.by})` : ''}` : '💸 정산 전';
+  btn.title = done ? '눌러서 정산 전으로 되돌리기' : '정산했으면 눌러서 체크';
+  btn.onclick = async () => {
+    btn.disabled = true;
+    const next = done ? { done: false, by: '' } : { done: true, by: me.name };
+    await patchItem(kind, item.id, { settle: next });
+  };
+  return btn;
+}
+
+/* 준비물 체크 (게시판 글에 붙음) */
+function buildPackingUI(post) {
+  const box = document.createElement('div');
+  box.className = 'mini-section';
+  const items = post.packing || [];
+  const head = document.createElement('div');
+  head.className = 'mini-head';
+  head.innerHTML = `<span>🎒 준비물 · 역할 체크 (${items.filter(i => i.done).length}/${items.length})</span>`;
+  const addBtn = document.createElement('button');
+  addBtn.className = 'mini-btn';
+  addBtn.textContent = '+ 항목';
+  addBtn.onclick = () => {
+    const names = members.length ? members.map(p => p.name) : [me.name];
+    openSheet(`
+      <div class="sheet-head"><h3 class="sheet-title">준비물 · 역할 추가</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+      <div class="field"><label>항목</label><input id="pkTxt" placeholder="예: 상비약, 보드게임, 차량 운전"></div>
+      <div class="field"><label>담당자</label><select id="pkWho">${names.map(n => `<option value="${esc(n)}" ${n === me.name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+      <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="pkSave">추가</button></div>
+    `, () => {
+      document.getElementById('pkSave').onclick = async () => {
+        const txt = document.getElementById('pkTxt').value.trim();
+        if (!txt) { showToast('항목 이름을 입력해 주세요'); return; }
+        const who = document.getElementById('pkWho').value;
+        const next = (post.packing || []).concat([{ text: txt, who, done: false }]);
+        if (await patchItem('board', post.id, { packing: next })) closeSheet();
+      };
+    });
+  };
+  head.appendChild(addBtn);
+  box.appendChild(head);
+
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'item-meta';
+    empty.style.marginTop = '0';
+    empty.textContent = '아직 준비물 항목이 없어요. + 항목으로 추가해 보세요.';
+    box.appendChild(empty);
+  }
+  items.forEach((pk, idx) => {
+    const row = document.createElement('div');
+    row.className = 'pack-item' + (pk.done ? ' done' : '');
+    const label = document.createElement('label');
+    label.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer;flex:1;min-width:0';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!pk.done;
+    const span = document.createElement('span');
+    span.innerHTML = `${esc(pk.text)} · <b>${esc(pk.who)}</b>`;
+    label.appendChild(cb);
+    label.appendChild(span);
+    cb.onchange = async () => {
+      const next = (post.packing || []).map((x, i) => i === idx ? { ...x, done: !x.done } : x);
+      await patchItem('board', post.id, { packing: next });
+    };
+    const rm = document.createElement('button');
+    rm.className = 'mini-btn pack-remove';
+    rm.textContent = '×';
+    rm.title = '항목 삭제';
+    rm.onclick = async () => {
+      const next = (post.packing || []).filter((_, i) => i !== idx);
+      await patchItem('board', post.id, { packing: next });
+    };
+    row.appendChild(label);
+    row.appendChild(rm);
+    box.appendChild(row);
+  });
+  return box;
+}
+
+function buildCommentsUI(item, kind) {
+  const box = document.createElement('div');
+  box.className = 'comments-box';
+  const comments = item.comments || [];
+  comments.forEach((c, idx) => {
+    const row = document.createElement('div');
+    row.className = 'comment-item';
+    row.innerHTML = `<span class="avatar">${esc((c.author || '?').charAt(0))}</span><div class="comment-bubble" style="flex:1"><span class="comment-author">${esc(c.author)}</span><span>${esc(c.text)}</span></div>`;
+    if (canManage(c.author, c.author_id)) {
+      const del = document.createElement('button');
+      del.className = 'mini-btn danger';
+      del.style.cssText = 'min-height:24px;padding:0 6px;font-size:11px;border:none;background:transparent';
+      del.textContent = '삭제';
+      del.onclick = () => { confirmDelete(async () => {
+        const next = (item.comments || []).filter((_, i) => i !== idx);
+        await patchItem(kind, item.id, { comments: next });
+      }); };
+      row.appendChild(del);
+    }
+    box.appendChild(row);
+  });
+  const form = document.createElement('div');
+  form.className = 'comment-form';
+  form.innerHTML = `<input class="comment-input" placeholder="${esc(me.name)}로 댓글 달기..."><button class="comment-send">등록</button>`;
+  const inp = form.querySelector('.comment-input');
+  let sending = false;
+  const send = async () => {
+    const txt = inp.value.trim();
+    if (!txt || sending) return;
+    sending = true;
+    const next = (item.comments || []).concat([{ author: me.name, author_id: me.id, text: txt }]);
+    await patchItem(kind, item.id, { comments: next });
+    sending = false;
+  };
+  form.querySelector('.comment-send').onclick = send;
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+  box.appendChild(form);
+  return box;
+}
+
+function buildPhotoStrip(photos) {
+  if (!photos || !photos.length) return null;
+  const strip = document.createElement('div');
+  strip.className = 'photo-strip';
+  photos.forEach(src => {
+    const img = document.createElement('img');
+    img.className = 'photo-thumb';
+    img.src = src;
+    img.alt = '여행 사진';
+    img.loading = 'lazy';
+    img.onclick = () => {
+      openSheet(`<div class="sheet-head"><h3 class="sheet-title">사진 보기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div><img src="${esc(src)}" alt="" style="width:100%;border-radius:12px;max-height:70vh;object-fit:contain">`);
+    };
+    strip.appendChild(img);
+  });
+  return strip;
+}
+
+/* ---------- render: header / nav / notice ---------- */
+function renderNotice() {
+  const box = document.getElementById('noticeBanner');
+  box.innerHTML = `
+    <div class="notice-text">
+      <span class="notice-pill">공지</span>
+      <span>${esc(notice.text || '아직 공지가 없어요')}</span>
+    </div>
+    ${isAdmin() ? `<button class="icon-pill" id="editNoticeBtn" style="min-height:30px;padding:0 10px;font-size:12px">수정</button>` : ''}
+  `;
+  if (isAdmin()) document.getElementById('editNoticeBtn').onclick = openEditNoticeSheet;
+}
+
+function renderHeaderAndNav() {
+  document.getElementById('sideTitle').textContent = groupName;
+  document.getElementById('sideSub').textContent = `멤버 ${members.length}명`;
+  const fc = groupName.trim().charAt(0) || '우';
+  document.getElementById('sideMark').textContent = fc;
+  document.getElementById('mobMark').textContent = fc;
+  document.getElementById('topTitle').textContent = `${groupName} · ${TAB_LABELS[currentTab]}`;
+
+  document.getElementById('kpiMeetups').textContent = meetups.length;
+  document.getElementById('kpiTrips').textContent = trips.length;
+  document.getElementById('kpiBoard').textContent = board.length;
+  document.getElementById('kpiBucket').textContent = bucket.filter(b => !b.done).length;
+
+  document.querySelectorAll('[data-tab]').forEach(btn => {
+    const tab = btn.dataset.tab;
+    btn.classList.toggle('active', tab === currentTab);
+    const oldDot = btn.querySelector('.new-dot');
+    if (oldDot) oldDot.remove();
+    if (tab !== currentTab && hasNewInTab(tab)) {
+      const dot = document.createElement('span');
+      dot.className = 'new-dot';
+      dot.textContent = 'NEW';
+      btn.appendChild(dot);
+    }
+  });
+
+  const myLbl = document.getElementById('myProfileLabel');
+  if (myLbl) myLbl.textContent = me.name;
+
+  const editGroupBtn = document.getElementById('editGroupBtn');
+  if (editGroupBtn) editGroupBtn.hidden = !isAdmin();
+
+  const sideM = document.getElementById('sideMembers');
+  sideM.innerHTML = '';
+  members.forEach(p => {
+    const el = document.createElement('div');
+    el.className = 'side-member-btn' + (p.id === me.id ? ' active' : '');
+    el.innerHTML = `<span style="display:flex;align-items:center;gap:8px"><span class="avatar">${esc(p.name.charAt(0))}</span>${esc(p.name)}${p.role === 'admin' ? ' <span class="badge" style="padding:1px 6px;font-size:10px">관리자</span>' : ''}</span>${p.id === me.id ? '<span class="badge blue">나</span>' : ''}`;
+    sideM.appendChild(el);
+  });
+}
+
+/* ---------- render: meetups ---------- */
+function renderMeetups(root) {
+  root.appendChild(buildTabActionBtn('새 모임 만들기', openAddMeetupSheet));
+  if (!meetups.length) {
+    root.appendChild(emptyCard('아직 예정된 모임이 없어요. 첫 모임을 만들어 친구들을 불러 보세요!'));
+    return;
+  }
+  const list = document.createElement('div');
+  list.className = 'grid-two';
+  const sorted = meetups.slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  sorted.forEach(m => {
+    const card = document.createElement('article');
+    card.className = 'card';
+    const rsvp = m.rsvp || {};
+    const yesCount = members.filter(p => rsvp[p.name] === 'yes').length;
+    const myStatus = rsvp[me.name] || '';
+    const dInfo = formatMeetupDate(m.date, m.time);
+
+    card.innerHTML = `
+      <div class="item-head">
+        <div>
+          <div class="meetup-date-bar">
+            <svg class="glyph" style="width:15px;height:15px"><use href="#glyph-calendar"></use></svg>
+            <span>${esc(dInfo.label)}</span>
+            ${dInfo.dday ? `<span class="meetup-dday">${esc(dInfo.dday)}</span>` : ''}
+          </div>
+          <h3 class="item-title">${esc(m.title)}</h3>
+          <div class="item-meta">
+            <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-map-pin"></use></svg>${esc(m.place || '장소 미정')}</span>
+            <span class="meta-piece">작성 · ${esc(m.author || '')}</span>
+          </div>
+        </div>
+        <span class="badge green">참석 ${yesCount}/${members.length}</span>
+      </div>
+      ${m.note ? `<p class="item-body">${esc(m.note)}</p>` : ''}
+      <div class="rsvp-row">
+        <button class="rsvp-btn ${myStatus === 'yes' ? 'yes' : ''}" data-status="yes">참석</button>
+        <button class="rsvp-btn ${myStatus === 'maybe' ? 'maybe' : ''}" data-status="maybe">미정</button>
+        <button class="rsvp-btn ${myStatus === 'no' ? 'no' : ''}" data-status="no">불참</button>
+      </div>
+      <div class="attendees"></div>
+    `;
+    card.querySelectorAll('.rsvp-btn').forEach(btn => {
+      btn.onclick = async () => {
+        const next = { ...(m.rsvp || {}) };
+        if (next[me.name] === btn.dataset.status) delete next[me.name]; // tap again to clear
+        else next[me.name] = btn.dataset.status;
+        await patchItem('meetups', m.id, { rsvp: next });
+      };
+    });
+    const attBox = card.querySelector('.attendees');
+    const names = members.length ? members.map(p => p.name) : [me.name];
+    names.forEach(n => {
+      const st = rsvp[n];
+      const pill = document.createElement('span');
+      pill.className = 'att-pill' + (st === 'yes' ? ' yes' : st === 'maybe' ? ' maybe' : '');
+      pill.textContent = `${n} · ${st === 'yes' ? '참석' : st === 'maybe' ? '미정' : st === 'no' ? '불참' : '대기'}`;
+      attBox.appendChild(pill);
+    });
+    const yesNames = names.filter(n => rsvp[n] === 'yes');
+    const maybeNames = names.filter(n => rsvp[n] === 'maybe');
+    const tools = document.createElement('div');
+    tools.className = 'card-tools';
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'mini-btn';
+    copyBtn.textContent = '📋 카톡 복사';
+    copyBtn.onclick = () => {
+      const txt = `📌 [${m.title}] ${dInfo.label} · ${m.place || '장소 미정'}\n참석 ${yesNames.length}명(${yesNames.join(', ') || '없음'})${maybeNames.length ? ` / 미정 ${maybeNames.length}명(${maybeNames.join(', ')})` : ''}`;
+      copySummary(txt);
+    };
+    tools.appendChild(copyBtn);
+    tools.appendChild(buildSettleToggle(m, 'meetups'));
+    if (canManage(m.author, m.author_id)) {
+      const delBtn = document.createElement('button');
+      delBtn.className = 'mini-btn danger';
+      delBtn.textContent = '삭제';
+      delBtn.onclick = () => { confirmDelete(async () => { await deleteRow('meetups', m.id); }); };
+      tools.appendChild(delBtn);
+    }
+    card.appendChild(tools);
+    card.appendChild(buildCommentsUI(m, 'meetups'));
+    list.appendChild(card);
+  });
+  root.appendChild(list);
+}
+
+/* ---------- render: calendar ---------- */
+function getTripDates(t) {
+  const base = (t.date || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) return [];
+  let days = 1;
+  const m = (t.duration || '').match(/(\d+)\s*일/);
+  if (m) days = Math.max(1, Math.min(14, Number(m[1])));
+  const [y, mo, da] = base.split('-').map(Number);
+  const out = [];
+  for (let i = 0; i < days; i++) {
+    const dt = new Date(y, mo - 1, da + i);
+    out.push(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`);
+  }
+  return out;
+}
+
+function renderCalendar(root) {
+  const filterRow = document.createElement('div');
+  filterRow.className = 'cat-chips';
+  ['전체', ...members.map(p => p.name)].forEach(name => {
+    const b = document.createElement('button');
+    b.className = 'cat-chip' + (calMemberFilter === name ? ' on' : '');
+    b.textContent = name;
+    b.onclick = () => { calMemberFilter = name; renderAll(); };
+    filterRow.appendChild(b);
+  });
+  root.appendChild(filterRow);
+
+  const card = document.createElement('section');
+  card.className = 'card';
+  const firstDay = new Date(calYear, calMonth, 1).getDay();
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+  const ymPrefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`;
+  const today = todayStr();
+
+  card.innerHTML = `
+    <div class="cal-head">
+      <button class="icon-pill" id="prevMon"><svg class="glyph"><use href="#glyph-chevron-left"></use></svg></button>
+      <div class="cal-month">${calYear}년 ${calMonth + 1}월${calMemberFilter !== '전체' ? ` · ${esc(calMemberFilter)} 참석` : ''}</div>
+      <button class="icon-pill" id="nextMon"><svg class="glyph"><use href="#glyph-chevron-right"></use></svg></button>
+    </div>
+    <div class="cal-grid" id="calGrid">
+      ${['일', '월', '화', '수', '목', '금', '토'].map(d => `<div class="cal-dow">${d}</div>`).join('')}
+    </div>
+  `;
+  const grid = card.querySelector('#calGrid');
+  for (let i = 0; i < firstDay; i++) grid.appendChild(document.createElement('div'));
+
+  const filteredMeetups = calMemberFilter === '전체'
+    ? meetups
+    : meetups.filter(m => m.rsvp && m.rsvp[calMemberFilter] === 'yes');
+  const filteredTrips = calMemberFilter === '전체'
+    ? trips
+    : trips.filter(t => (t.members || []).includes(calMemberFilter));
+
+  const filteredBirthdays = Object.entries(memberBirthdays)
+    .filter(([name, md]) => md && (calMemberFilter === '전체' || calMemberFilter === name));
+
+  const monthEvents = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const ds = `${ymPrefix}-${String(d).padStart(2, '0')}`;
+    const mmdd = ds.slice(5);
+    const dayMeetups = filteredMeetups.filter(m => (m.date || '').startsWith(ds));
+    const dayTrips = filteredTrips.filter(t => getTripDates(t).includes(ds));
+    const dayBdays = filteredBirthdays.filter(([, md]) => md === mmdd).map(([name]) => name);
+    if (dayMeetups.length || dayTrips.length || dayBdays.length) monthEvents.push({ ds, dayMeetups, dayTrips, dayBdays });
+
+    const cell = document.createElement('div');
+    cell.className = 'cal-cell'
+      + ((dayMeetups.length || dayTrips.length) ? ' has-event' : '')
+      + (dayBdays.length ? ' birthday' : '')
+      + (ds === today ? ' today' : '');
+    cell.innerHTML = `<span class="cal-day">${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span><div class="cal-dot-row">${dayMeetups.map(() => '<span class="cal-dot"></span>').join('')}${dayTrips.map(() => '<span class="cal-dot trip"></span>').join('')}</div>`;
+    grid.appendChild(cell);
+  }
+  root.appendChild(card);
+
+  card.querySelector('#prevMon').onclick = () => { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderAll(); };
+  card.querySelector('#nextMon').onclick = () => { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderAll(); };
+
+  if (monthEvents.length) {
+    const evList = document.createElement('div');
+    evList.className = 'stack';
+    const seenTripIds = new Set();
+    monthEvents.forEach(ev => {
+      (ev.dayBdays || []).forEach(name => {
+        const c = document.createElement('div');
+        c.className = 'card';
+        c.innerHTML = `<div class="item-head"><div><h3 class="item-title">🎂 ${esc(name)} 님 생일</h3><div class="item-meta"><span>${esc(ev.ds)}</span><span>매년 함께 축하해요 🎉</span></div></div><span class="badge pink">생일</span></div>`;
+        evList.appendChild(c);
+      });
+      ev.dayMeetups.forEach(m => {
+        const c = document.createElement('div');
+        c.className = 'card';
+        c.style.cursor = 'pointer';
+        c.innerHTML = `<div class="item-head"><div><h3 class="item-title">${esc(m.title)}</h3><div class="item-meta"><span>${esc(m.date)} ${esc(m.time || '')}</span><span>${esc(m.place || '')}</span></div></div><span class="badge blue">예정 모임</span></div>`;
+        c.onclick = () => { switchTab('meetups'); };
+        evList.appendChild(c);
+      });
+      ev.dayTrips.forEach(t => {
+        if (seenTripIds.has(t.id)) return;
+        seenTripIds.add(t.id);
+        const c = document.createElement('div');
+        c.className = 'card';
+        c.style.cursor = 'pointer';
+        c.innerHTML = `<div class="item-head"><div><h3 class="item-title">${esc(t.title)}</h3><div class="item-meta"><span>${esc(t.date)} · ${esc(t.duration || '당일')}</span><span>${esc(t.place || '')}</span></div></div><span class="badge amber">여행</span></div>`;
+        c.onclick = () => { switchTab('trips'); };
+        evList.appendChild(c);
+      });
+    });
+    root.appendChild(evList);
+  } else if (calMemberFilter !== '전체') {
+    root.appendChild(emptyCard(`${calYear}년 ${calMonth + 1}월에 ${calMemberFilter} 님이 참석한 일정이 아직 없어요.`));
+  }
+}
+
+/* ---------- render: trips (여행 아카이브) ---------- */
+function renderTrips(root) {
+  root.appendChild(buildTabActionBtn('여행 기록 남기기', openAddTripSheet));
+  if (!trips.length) {
+    root.appendChild(emptyCard('아직 기록된 여행이 없어요. 다녀온 여행을 사진과 함께 남겨 보세요!'));
+    return;
+  }
+  const list = document.createElement('div');
+  list.className = 'stack';
+  trips.forEach(t => {
+    const card = document.createElement('article');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="item-head">
+        <div>
+          <h3 class="item-title">${esc(t.title)}</h3>
+          <div class="item-meta">
+            <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-calendar"></use></svg>기간 · ${esc(t.date)} (${esc(t.duration || '당일')})</span>
+            <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-map-pin"></use></svg>장소 · ${esc(t.place || '-')}</span>
+            <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-user"></use></svg>참여 ${(t.members || []).length}명</span>
+            ${t.budget ? `<span class="meta-piece">경비 · ${esc(t.budget)}</span>` : ''}
+            <span class="meta-piece">작성 · ${esc(t.author || '')}</span>
+          </div>
+        </div>
+        <span class="badge amber">여행</span>
+      </div>
+      ${t.body ? `<p class="item-body">${esc(t.body)}</p>` : ''}
+      ${t.members && t.members.length ? `<div class="attendees">${t.members.map(n => `<span class="att-pill yes">${esc(n)}</span>`).join('')}</div>` : ''}
+    `;
+    const strip = buildPhotoStrip(t.photos);
+    if (strip) card.appendChild(strip);
+    const tools = document.createElement('div');
+    tools.className = 'card-tools';
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'mini-btn';
+    copyBtn.textContent = '📋 카톡 복사';
+    copyBtn.onclick = () => copySummary(`✈️ [${t.title}] ${t.date} (${t.duration || '당일'}) · ${t.place || '-'}\n참여: ${(t.members || []).join(', ')}`);
+    tools.appendChild(copyBtn);
+    tools.appendChild(buildSettleToggle(t, 'trips'));
+    if (canManage(t.author, t.author_id)) {
+      const delBtn = document.createElement('button');
+      delBtn.className = 'mini-btn danger';
+      delBtn.textContent = '삭제';
+      delBtn.onclick = () => { confirmDelete(async () => { await deleteRow('trips', t.id); }); };
+      tools.appendChild(delBtn);
+    }
+    card.appendChild(tools);
+    card.appendChild(buildCommentsUI(t, 'trips'));
+    list.appendChild(card);
+  });
+  root.appendChild(list);
+}
+
+/* ---------- render: board (게시판) ---------- */
+function renderBoard(root) {
+  const topRow = document.createElement('div');
+  topRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap';
+  const filterRow = document.createElement('div');
+  filterRow.className = 'cat-chips';
+  filterRow.style.cssText = 'flex:1;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch';
+  ['전체', ...BOARD_CATEGORIES].forEach(cat => {
+    const b = document.createElement('button');
+    b.className = 'cat-chip' + (boardFilter === cat ? ' on' : '');
+    b.style.cssText = 'flex-shrink:0;white-space:nowrap;padding:0 10px;font-size:12px;min-height:32px';
+    b.textContent = cat;
+    b.onclick = () => { boardFilter = cat; renderAll(); };
+    filterRow.appendChild(b);
+  });
+  topRow.appendChild(filterRow);
+  const wBtn = document.createElement('button');
+  wBtn.className = 'tab-write-btn';
+  wBtn.style.cssText = 'flex-shrink:0;white-space:nowrap;min-height:32px;padding:0 11px;font-size:12px';
+  wBtn.innerHTML = `<svg class="glyph" style="width:14px;height:14px"><use href="#glyph-plus"></use></svg><span>글쓰기</span>`;
+  wBtn.onclick = openAddBoardSheet;
+  topRow.appendChild(wBtn);
+  root.appendChild(topRow);
+
+  if (!board.length) {
+    root.appendChild(emptyCard('아직 게시글이 없어요. 여행·일정·장소를 같이 정해 보세요!'));
+    return;
+  }
+  const list = document.createElement('div');
+  list.className = 'stack';
+  const items = boardFilter === '전체' ? board : board.filter(p => p.tag === boardFilter);
+  if (!items.length) {
+    root.appendChild(emptyCard(`'${boardFilter}' 카테고리에 아직 글이 없어요.`));
+    return;
+  }
+  items.forEach(p => {
+    const card = document.createElement('article');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="item-head">
+        <div>
+          <h3 class="item-title">${esc(p.title)}</h3>
+          <div class="item-meta">
+            <span>작성 · ${esc(p.author)}</span>
+            <span>${esc(p.date || '')}</span>
+          </div>
+        </div>
+        <span class="badge blue">${esc(p.tag)}</span>
+      </div>
+      ${p.body ? `<p class="item-body">${esc(p.body)}</p>` : ''}
+    `;
+    if (p.pollOptions && p.pollOptions.length) {
+      const pBox = document.createElement('div');
+      pBox.className = 'board-poll';
+      p.pollOptions.forEach((opt, idx) => {
+        const votes = opt.votes || [];
+        const picked = votes.includes(me.name);
+        const btn = document.createElement('button');
+        btn.className = 'board-poll-btn' + (picked ? ' picked' : '');
+        const names = votes.length ? votes.join(', ') : '투표 없음';
+        btn.innerHTML = `<span>${esc(opt.label)}</span><span style="font-size:12px;color:var(--quiet)">${votes.length}표 · ${esc(names)}</span>`;
+        btn.onclick = async () => {
+          const nextOpts = (p.pollOptions || []).map((o, i) => {
+            if (i !== idx) return o;
+            const v = (o.votes || []);
+            return { ...o, votes: v.includes(me.name) ? v.filter(n => n !== me.name) : v.concat([me.name]) };
+          });
+          await patchItem('board', p.id, { poll_options: nextOpts });
+        };
+        pBox.appendChild(btn);
+      });
+      card.appendChild(pBox);
+    }
+    const tools = document.createElement('div');
+    tools.className = 'card-tools';
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'mini-btn';
+    copyBtn.textContent = '📋 카톡 복사';
+    copyBtn.onclick = () => {
+      const pollTxt = (p.pollOptions && p.pollOptions.length)
+        ? '\n' + p.pollOptions.map(o => `- ${o.label}: ${(o.votes || []).length}표(${(o.votes || []).join(', ') || '없음'})`).join('\n')
+        : '';
+      copySummary(`🗳️ [${p.title}]${pollTxt}`);
+    };
+    tools.appendChild(copyBtn);
+
+    const isTravel = p.tag === '여행 조율';
+    const showPacking = isTravel || packingOpen.has(p.id) || (p.packing && p.packing.length > 0);
+    if (!isTravel && !showPacking) {
+      const pkBtn = document.createElement('button');
+      pkBtn.className = 'mini-btn';
+      pkBtn.textContent = '🎒 준비물 체크 열기';
+      pkBtn.onclick = () => { packingOpen.add(p.id); renderAll(); };
+      tools.appendChild(pkBtn);
+    }
+    if (canManage(p.author, p.author_id)) {
+      const delBtn = document.createElement('button');
+      delBtn.className = 'mini-btn danger';
+      delBtn.textContent = '삭제';
+      delBtn.onclick = () => { confirmDelete(async () => { await deleteRow('board', p.id); }); };
+      tools.appendChild(delBtn);
+    }
+    card.appendChild(tools);
+    if (showPacking) card.appendChild(buildPackingUI(p));
+    card.appendChild(buildCommentsUI(p, 'board'));
+    list.appendChild(card);
+  });
+  root.appendChild(list);
+}
+
+/* ---------- render: bucket ---------- */
+function renderBucket(root) {
+  root.appendChild(buildTabActionBtn('버킷 등록하기', openAddBucketSheet));
+  if (!bucket.length) {
+    root.appendChild(emptyCard('아직 버킷리스트가 없어요. 함께 하고 싶은 일을 적어 보세요!'));
+    return;
+  }
+  const boardEl = document.createElement('div');
+  boardEl.className = 'grid-two';
+  const todo = bucket.filter(b => !b.done).sort((a, b) => (b.votes || []).length - (a.votes || []).length);
+  const done = bucket.filter(b => b.done);
+
+  [
+    { label: '하고 싶은 것 · 가고 싶은 곳', items: todo, dotClass: 'dot' },
+    { label: '달성 완료', items: done, dotClass: 'dot green' }
+  ].forEach(col => {
+    const colBox = document.createElement('div');
+    colBox.className = 'stack';
+    colBox.innerHTML = `<div class="kanban-col-head"><span class="${col.dotClass}"></span><strong style="font-size:14px">${col.label}</strong><span class="badge">${col.items.length}</span></div>`;
+
+    col.items.forEach(b => {
+      const card = document.createElement('article');
+      card.className = 'card';
+      const votes = b.votes || [];
+      const voted = votes.includes(me.name);
+      const top = document.createElement('div');
+      top.className = 'bucket-row';
+      top.innerHTML = `
+        <button class="check-btn ${b.done ? 'done' : ''}" aria-label="완료">
+          ${b.done ? '<svg class="glyph" style="width:14px;height:14px"><use href="#glyph-check"></use></svg>' : ''}
+        </button>
+        <div class="bucket-main">
+          <p class="bucket-title ${b.done ? 'done' : ''}">${esc(b.title)}</p>
+          <div class="item-meta"><span>${esc(b.category || '')}</span><span>제안 · ${esc(b.author)}</span></div>
+        </div>
+        <button class="vote-btn ${voted ? 'voted' : ''}"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-heart"></use></svg>${votes.length}</button>
+      `;
+      top.querySelector('.check-btn').onclick = async () => { await patchItem('bucket', b.id, { done: !b.done }); };
+      top.querySelector('.vote-btn').onclick = async () => {
+        const next = voted ? votes.filter(n => n !== me.name) : votes.concat([me.name]);
+        await patchItem('bucket', b.id, { votes: next });
+      };
+      if (canManage(b.author, b.author_id)) {
+        const delBtn = document.createElement('button');
+        delBtn.className = 'mini-btn danger';
+        delBtn.style.cssText = 'align-self:flex-start;margin-top:8px';
+        delBtn.textContent = '삭제';
+        delBtn.onclick = () => { confirmDelete(async () => { await deleteRow('bucket', b.id); }); };
+        card.appendChild(top);
+        card.appendChild(delBtn);
+      } else {
+        card.appendChild(top);
+      }
+      card.appendChild(buildCommentsUI(b, 'bucket'));
+      colBox.appendChild(card);
+    });
+    boardEl.appendChild(colBox);
+  });
+  root.appendChild(boardEl);
+}
+
+/* ---------- render all / tabs ---------- */
+function renderAll() {
+  if (!me) return;
+  renderHeaderAndNav();
+  renderNotice();
+  const main = document.getElementById('mainArea');
+  main.innerHTML = '';
+  if (currentTab === 'meetups') renderMeetups(main);
+  else if (currentTab === 'calendar') renderCalendar(main);
+  else if (currentTab === 'trips') renderTrips(main);
+  else if (currentTab === 'board') renderBoard(main);
+  else renderBucket(main);
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  renderAll();
+  markTabSeen(tab);
+  refreshAll(true);
+}
+
+document.querySelectorAll('[data-tab]').forEach(btn => {
+  btn.onclick = () => switchTab(btn.dataset.tab);
+});
+
+window.addEventListener('focus', maybeBackgroundRefresh);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybeBackgroundRefresh(); });
+function maybeBackgroundRefresh() {
+  if (!me || document.getElementById('appShell').hidden) return;
+  if (document.getElementById('sheetBackdrop').classList.contains('open')) return;
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+  refreshAll(true);
+}
+
+/* ---------- photos ---------- */
+function compressImageBlob(file, maxW = 1000) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('파일을 읽지 못했어요'));
+    reader.onload = ev => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('이미지를 불러오지 못했어요'));
+      img.onload = () => {
+        const scale = Math.min(1, maxW / img.width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(b => b ? resolve(b) : reject(new Error('이미지 변환에 실패했어요')), 'image/jpeg', 0.78);
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function uploadPhotoBlob(blob) {
+  const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  const { error } = await sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: false });
+  if (error) throw new Error('사진 업로드 실패: ' + error.message);
+  const { data } = sb.storage.from(PHOTO_BUCKET).getPublicUrl(path);
+  return data.publicUrl;
+}
+
+function bindPhotoPicker(inputId, previewId, photosArr) {
+  const inp = document.getElementById(inputId);
+  const prev = document.getElementById(previewId);
+  const draw = () => {
+    prev.innerHTML = '';
+    photosArr.forEach((p, idx) => {
+      const w = document.createElement('div');
+      w.className = 'photo-preview-wrap';
+      const img = document.createElement('img');
+      img.src = p.preview;
+      img.alt = '';
+      const rm = document.createElement('button');
+      rm.className = 'photo-remove';
+      rm.type = 'button';
+      rm.textContent = '×';
+      rm.onclick = () => { URL.revokeObjectURL(p.preview); photosArr.splice(idx, 1); draw(); };
+      w.appendChild(img);
+      w.appendChild(rm);
+      prev.appendChild(w);
+    });
+  };
+  inp.onchange = async () => {
+    for (const f of Array.from(inp.files || [])) {
+      if (photosArr.length >= 4) break;
+      try {
+        const blob = await compressImageBlob(f);
+        photosArr.push({ blob, preview: URL.createObjectURL(blob) });
+      } catch (e) { showToast('사진을 처리하지 못했어요: ' + f.name); }
+    }
+    inp.value = '';
+    draw();
+  };
+}
+
+async function uploadAll(photosArr) {
+  const urls = [];
+  for (const p of photosArr) {
+    if (p.blob) urls.push(await uploadPhotoBlob(p.blob));
+  }
+  return urls;
+}
+
+/* ---------- sheets ---------- */
+document.getElementById('editGroupBtn').onclick = () => {
+  if (!isAdmin()) return;
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">모임 이름 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><label>모임 이름</label><input id="fG" value="${esc(groupName)}"></div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="sG">저장</button></div>
+  `, () => {
+    document.getElementById('sG').onclick = async () => {
+      const v = document.getElementById('fG').value.trim();
+      if (!v) return;
+      const { error } = await sb.from('workspace_settings').update({ group_name: v }).eq('id', 1);
+      if (error) { showToast('저장 실패: ' + error.message); return; }
+      closeSheet();
+      showToast('저장했어요');
+      await refreshAll(true);
+    };
+  });
+};
+
+document.getElementById('membersBtn').onclick = () => {
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">내 정보</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <span class="avatar" style="width:38px;height:38px;font-size:16px">${esc(me.name.charAt(0))}</span>
+      <div>
+        <div style="font-weight:700;font-size:15px">${esc(me.name)} <span class="badge ${isAdmin() ? 'blue' : ''}" style="margin-left:4px">${isAdmin() ? '관리자' : '멤버'}</span></div>
+        <div class="item-meta" style="margin-top:2px"><span>${esc(myEmail)}</span></div>
+      </div>
+    </div>
+    <div class="field"><label>생일 (MM-DD · 캘린더에 🎂로 표시돼요)</label><input id="meBday" maxlength="5" inputmode="numeric" placeholder="예: 12-28" value="${esc(me.birthday_mmdd || '')}"></div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>닫기</button><button class="primary-btn" id="meSaveBday">생일 저장</button></div>
+    <div class="mini-section">
+      <div class="mini-head"><span>🔑 초대코드</span><button class="mini-btn" id="copyInvite">복사</button></div>
+      <div style="font-size:20px;font-weight:800;letter-spacing:.08em">${esc(inviteCode || '-')}</div>
+      <div class="item-meta" style="margin-top:0">친구에게 초대코드와 사이트 주소(${esc(location.origin + location.pathname)})를 보내면 함께 가입할 수 있어요.</div>
+    </div>
+    <div class="sheet-actions"><button class="ghost-btn" id="signOutBtn" style="color:#DC2626">로그아웃</button></div>
+  `, () => {
+    document.getElementById('meSaveBday').onclick = async () => {
+      const v = normBday(document.getElementById('meBday').value);
+      if (v && !validBday(v)) { showToast('생일은 MM-DD 형식으로 입력해 주세요. 예: 12-28'); return; }
+      if (!v) { showToast('생일을 입력해 주세요'); return; }
+      const { error } = await sb.from('profiles').update({ birthday_mmdd: v }).eq('id', me.id);
+      if (error) { showToast('저장 실패: ' + error.message); return; }
+      showToast('저장했어요');
+      closeSheet();
+      await refreshAll(true);
+    };
+    document.getElementById('copyInvite').onclick = async () => {
+      let ok = await copyText(inviteCode || '');
+      if (!ok) {
+        const ta = document.createElement('textarea');
+        ta.value = inviteCode || '';
+        ta.style.cssText = 'position:fixed;opacity:0;left:-9999px';
+        document.body.appendChild(ta);
+        ok = legacyCopy(ta);
+        ta.remove();
+      }
+      showToast(ok ? '초대코드를 복사했어요!' : `초대코드: ${inviteCode}`);
+    };
+    document.getElementById('signOutBtn').onclick = async () => {
+      closeSheet();
+      await sb.auth.signOut();
+      me = null;
+      showAuth('signin');
+    };
+  });
+};
+
+function openAddMeetupSheet() {
+  const d = new Date(); d.setDate(d.getDate() + 7);
+  const defDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">새 모임 잡기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><label>제목</label><input id="mT" placeholder="예: 2월 스키장 1박 2일"></div>
+    <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="mD" value="${defDate}"></div>
+    <div class="field"><label>시간</label><input id="mTm" placeholder="예: 18:30"></div>
+    <div class="field"><label>장소</label><input id="mP" placeholder="예: 홍천 비발디파크"></div>
+    <div class="field"><label>메모</label><textarea id="mN" placeholder="하고 싶은 말"></textarea></div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="mS">등록</button></div>
+  `, () => {
+    document.getElementById('mS').onclick = async () => {
+      const title = document.getElementById('mT').value.trim();
+      if (!title) { showToast('제목을 입력해 주세요'); return; }
+      const date = document.getElementById('mD').value.trim() || defDate;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜는 YYYY-MM-DD 형식으로 입력해 주세요'); return; }
+      const ok = await insertRow('meetups', {
+        id: uid(), title, date, time: document.getElementById('mTm').value.trim(),
+        place: document.getElementById('mP').value.trim() || '장소 미정',
+        note: document.getElementById('mN').value.trim(),
+        author_id: me.id, author_name: me.name,
+        rsvp: { [me.name]: 'yes' }, settle: { done: false, by: '' }, comments: [], created_at: Date.now()
+      });
+      if (ok) { closeSheet(); showToast('모임을 등록했어요'); }
+    };
+  });
+}
+
+function openAddTripSheet() {
+  const photos = [];
+  const selectedMembers = new Set([me.name]);
+  const names = members.length ? members.map(p => p.name) : [me.name];
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">여행 아카이브 기록</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><label>여행 제목</label><input id="tT" placeholder="예: 삿포로 3박 4일"></div>
+    <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="tD" value="${todayStr()}"></div>
+    <div class="field"><label>기간</label><input id="tDur" placeholder="예: 1박 2일"></div>
+    <div class="field"><label>장소</label><input id="tP" placeholder="예: 강원도 강릉"></div>
+    <div class="field"><label>참여 인원</label><div class="attendees" id="tMembersPick"></div></div>
+    <div class="field"><label>경비 메모 (선택)</label><input id="tB" placeholder="예: 1인당 12만원"></div>
+    <div class="field"><label>후기</label><textarea id="tBd" placeholder="여행에서 기억에 남는 일"></textarea></div>
+    <div class="field">
+      <label>사진 첨부 (최대 4장)</label>
+      <label class="upload-label"><svg class="glyph"><use href="#glyph-image"></use></svg>사진 고르기<input id="tPh" type="file" accept="image/*" multiple style="display:none"></label>
+      <div class="photo-preview-row" id="tPrev"></div>
+    </div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="tS">저장</button></div>
+  `, () => {
+    const mBox = document.getElementById('tMembersPick');
+    const drawM = () => {
+      mBox.innerHTML = '';
+      names.forEach(n => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip' + (selectedMembers.has(n) ? ' active' : '');
+        b.textContent = n;
+        b.onclick = () => {
+          if (selectedMembers.has(n) && selectedMembers.size > 1) selectedMembers.delete(n);
+          else selectedMembers.add(n);
+          drawM();
+        };
+        mBox.appendChild(b);
+      });
+    };
+    drawM();
+    bindPhotoPicker('tPh', 'tPrev', photos);
+    document.getElementById('tS').onclick = async () => {
+      const title = document.getElementById('tT').value.trim();
+      if (!title) { showToast('여행 제목을 입력해 주세요'); return; }
+      const date = document.getElementById('tD').value.trim() || todayStr();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜는 YYYY-MM-DD 형식으로 입력해 주세요'); return; }
+      const btn = document.getElementById('tS');
+      btn.disabled = true;
+      try {
+        btn.textContent = photos.length ? '사진 올리는 중…' : '저장 중…';
+        const photoUrls = await uploadAll(photos);
+        const ok = await insertRow('trips', {
+          id: uid(), title, date, duration: document.getElementById('tDur').value.trim() || '당일',
+          place: document.getElementById('tP').value.trim() || '-', budget: document.getElementById('tB').value.trim(),
+          body: document.getElementById('tBd').value.trim(),
+          author_id: me.id, author_name: me.name,
+          members: Array.from(selectedMembers), photos: photoUrls,
+          settle: { done: false, by: '' }, comments: [], created_at: Date.now()
+        });
+        if (ok) { closeSheet(); showToast('여행을 기록했어요'); }
+      } catch (e) {
+        showToast(e.message || '사진 업로드에 실패했어요');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '저장';
+      }
+    };
+  });
+}
+
+function openEditNoticeSheet() {
+  if (!isAdmin()) return;
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">관리자 한 줄 공지 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><label>한 줄 공지</label><input id="nTxt" value="${esc(notice.text)}"></div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="nSave">저장</button></div>
+  `, () => {
+    document.getElementById('nSave').onclick = async () => {
+      const txt = document.getElementById('nTxt').value.trim();
+      if (!txt) return;
+      const { error } = await sb.from('workspace_settings').update({ notice_text: txt }).eq('id', 1);
+      if (error) { showToast('저장 실패: ' + error.message); return; }
+      closeSheet();
+      await refreshAll(true);
+    };
+  });
+}
+
+function openAddBoardSheet() {
+  let pickedTag = (boardFilter !== '전체' && BOARD_CATEGORIES.includes(boardFilter)) ? boardFilter : '여행 조율';
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">게시판 글쓰기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field">
+      <label>카테고리 선택</label>
+      <div class="cat-chips" id="pCatChips"></div>
+    </div>
+    <div class="field"><label>제목</label><input id="pT" placeholder="예: 1월 여행 날짜 고르자"></div>
+    <div class="field"><label>내용</label><textarea id="pB" placeholder="의견이나 후보를 적어 주세요"></textarea></div>
+    <div class="field"><label>투표 항목 (선택, 쉼표로 구분)</label><input id="pPoll" placeholder="예: 강릉, 속초, 양양"></div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="pS">등록</button></div>
+  `, () => {
+    const chipsBox = document.getElementById('pCatChips');
+    function drawCatChips() {
+      chipsBox.innerHTML = '';
+      BOARD_CATEGORIES.forEach(cat => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cat-chip' + (pickedTag === cat ? ' on' : '');
+        b.textContent = cat;
+        b.onclick = () => { pickedTag = cat; drawCatChips(); };
+        chipsBox.appendChild(b);
+      });
+    }
+    drawCatChips();
+    document.getElementById('pS').onclick = async () => {
+      const title = document.getElementById('pT').value.trim();
+      if (!title) { showToast('제목을 입력해 주세요'); return; }
+      const pollOptions = document.getElementById('pPoll').value.split(',').map(s => s.trim()).filter(Boolean).map(label => ({ label, votes: [] }));
+      const now = new Date();
+      const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const ok = await insertRow('board', {
+        id: uid(), title, tag: pickedTag, body: document.getElementById('pB').value.trim(),
+        author_id: me.id, author_name: me.name, date: dateStr,
+        poll_options: pollOptions, packing: [], comments: [], created_at: Date.now()
+      });
+      if (ok) { closeSheet(); showToast('게시글을 등록했어요'); }
+    };
+  });
+}
+
+function openAddBucketSheet() {
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">버킷리스트 추가</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><label>하고 싶은 것 / 가고 싶은 곳</label><input id="bT" placeholder="예: 삿포로 눈축제 가기"></div>
+    <div class="field"><label>카테고리</label><select id="bC"><option value="여행">여행</option><option value="모임">모임</option><option value="맛집">맛집</option><option value="액티비티">액티비티</option></select></div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="bS">등록</button></div>
+  `, () => {
+    document.getElementById('bS').onclick = async () => {
+      const title = document.getElementById('bT').value.trim();
+      if (!title) { showToast('내용을 입력해 주세요'); return; }
+      const ok = await insertRow('bucket', {
+        id: uid(), title, category: document.getElementById('bC').value,
+        author_id: me.id, author_name: me.name, votes: [me.name], done: false,
+        comments: [], created_at: Date.now()
+      });
+      if (ok) { closeSheet(); showToast('버킷리스트에 추가했어요'); }
+    };
+  });
+}
+
+/* ---------- boot ---------- */
+(async function boot() {
+  try {
+    const { data } = await sb.auth.getSession();
+    if (data && data.session && data.session.user) {
+      await enterApp(data.session.user);
+    } else {
+      showAuth('signin');
+    }
+  } catch (e) {
+    console.error(e);
+    showAuth('signin');
+    showAuthError('앱을 여는 중 문제가 생겼어요. 새로고침해 주세요.');
+  }
+  sb.auth.onAuthStateChange((evt) => {
+    if (evt === 'SIGNED_OUT') {
+      me = null;
+      if (document.getElementById('authScreen').hidden) showAuth('signin');
+    }
+  });
+})();
