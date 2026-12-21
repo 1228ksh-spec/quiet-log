@@ -830,6 +830,19 @@ function buildPhotoStrip(photos) {
 }
 
 /* ---------- render: header / nav / notice ---------- */
+function todayLocalYMD() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function isNoticeCollapsed(txt) {
+  const c = loadLS('notice_collapse', null);
+  if (!c || !c.collapsed) return false;
+  return c.date === todayLocalYMD() && c.text === txt;
+}
+function setNoticeCollapsed(txt, collapsed) {
+  saveLS('notice_collapse', { date: todayLocalYMD(), text: txt, collapsed: !!collapsed });
+  renderNotice();
+}
 function renderNotice() {
   const box = document.getElementById('noticeBanner');
   const txt = (notice.text || '').trim();
@@ -839,13 +852,30 @@ function renderNotice() {
     return;
   }
   box.hidden = false;
+  if (isNoticeCollapsed(txt)) {
+    box.style.cursor = 'pointer';
+    box.innerHTML = `
+      <div class="notice-text" style="color:var(--muted);font-size:12.5px">
+        <span class="notice-pill">공지</span>
+        <span>확인한 공지 · 눌러서 펼치기 ▼</span>
+      </div>
+    `;
+    box.onclick = () => setNoticeCollapsed(txt, false);
+    return;
+  }
+  box.style.cursor = 'default';
+  box.onclick = null;
   box.innerHTML = `
     <div class="notice-text">
       <span class="notice-pill">공지</span>
       <span>${esc(txt)}</span>
     </div>
-    ${isAdmin() ? `<div style="display:flex;gap:6px;flex-shrink:0"><button class="icon-pill" id="editNoticeBtn" style="min-height:28px;padding:0 9px;font-size:12px">수정</button><button class="icon-pill" id="delNoticeBtn" style="min-height:28px;padding:0 9px;font-size:12px;color:#DC2626">삭제</button></div>` : ''}
+    <div style="display:flex;gap:5px;flex-shrink:0;align-items:center">
+      ${isAdmin() ? `<button class="icon-pill" id="editNoticeBtn" style="min-height:28px;padding:0 9px;font-size:12px">수정</button><button class="icon-pill" id="delNoticeBtn" style="min-height:28px;padding:0 9px;font-size:12px;color:#DC2626">삭제</button>` : ''}
+      <button class="icon-pill" id="foldNoticeBtn" style="min-height:28px;padding:0 8px;font-size:11.5px;color:var(--muted)">접기 ▲</button>
+    </div>
   `;
+  document.getElementById('foldNoticeBtn').onclick = (e) => { e.stopPropagation(); setNoticeCollapsed(txt, true); };
   if (isAdmin()) {
     document.getElementById('editNoticeBtn').onclick = openEditNoticeSheet;
     document.getElementById('delNoticeBtn').onclick = () => {
