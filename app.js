@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.134 (Beta)';
+const APP_VERSION = 'v0.9.0.135 (Beta)';
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -1066,18 +1066,29 @@ function buildCommentsUI(item, kind) {
     row.className = 'comment-item';
     const cName = displayAuthor(c.author, c.author_id);
     const cHex = memberColorOf(cName, c.author_id);
-    const bubbleStyle = `flex:1;background:${hexToRgba(cHex, 0.08)};border:1px solid ${hexToRgba(cHex, 0.24)}`;
+    const bubbleStyle = `width:100%;background:${hexToRgba(cHex, 0.08)};border:1px solid ${hexToRgba(cHex, 0.24)}`;
     const nameColor = cHex;
-    row.style.cssText = 'gap:4px';
-    row.innerHTML = `<div class="comment-bubble" style="${bubbleStyle}"><span class="comment-author" style="color:${nameColor};font-weight:700;margin-right:6px">${esc(cName)}</span>${c.text ? `<span>${renderLinkedText(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
-    const pImg = row.querySelector('.comment-photo-img');
+    row.style.cssText = 'display:flex;flex-direction:column;align-items:stretch;gap:3px';
+    const metaRow = document.createElement('div');
+    metaRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px';
+    metaRow.innerHTML = `<span class="comment-author" style="color:${nameColor};font-weight:700;font-size:12px">${esc(cName)}</span>`;
+    const actionsWrap = document.createElement('div');
+    actionsWrap.style.cssText = 'display:flex;align-items:center;gap:6px;flex-shrink:0';
+    metaRow.appendChild(actionsWrap);
+    row.appendChild(metaRow);
+    const bubble = document.createElement('div');
+    bubble.className = 'comment-bubble';
+    bubble.style.cssText = bubbleStyle;
+    bubble.innerHTML = `${c.text ? `<span>${renderLinkedText(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}`;
+    row.appendChild(bubble);
+    const pImg = bubble.querySelector('.comment-photo-img');
     if (pImg) {
       pImg.onclick = () => openSheet(`<div class="sheet-head"><h3 class="sheet-title">${esc(cName)}님의 사진</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div><img src="${esc(c.photo)}" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">`);
     }
     if (canManage(c.author, c.author_id)) {
       const edit = document.createElement('button');
       edit.className = 'mini-btn';
-      edit.style.cssText = 'min-height:24px;padding:0 4px;font-size:11px;border:none;background:transparent;color:var(--quiet);flex-shrink:0';
+      edit.style.cssText = 'min-height:20px;padding:0 2px;font-size:11px;border:none;background:transparent;color:var(--quiet);flex-shrink:0';
       edit.textContent = '수정';
       edit.onclick = () => {
         let keepPhoto = !!c.photo;
@@ -1109,17 +1120,17 @@ function buildCommentsUI(item, kind) {
           };
         });
       };
-      row.appendChild(edit);
+      actionsWrap.appendChild(edit);
 
       const del = document.createElement('button');
       del.className = 'mini-btn danger';
-      del.style.cssText = 'min-height:24px;padding:0 4px;font-size:11px;border:none;background:transparent;flex-shrink:0';
+      del.style.cssText = 'min-height:20px;padding:0 2px;font-size:11px;border:none;background:transparent;flex-shrink:0';
       del.textContent = '삭제';
       del.onclick = () => { confirmDelete(async () => {
         const next = (item.comments || []).filter((_, i) => i !== idx);
         await patchItem(kind, item.id, { comments: next });
       }); };
-      row.appendChild(del);
+      actionsWrap.appendChild(del);
     }
     box.appendChild(row);
   });
