@@ -547,13 +547,17 @@ let pickingFile = false;
 const pendingCommentPhotos = {};
 
 const MEMBER_COLORS = [
+  { hex: '#9333EA', label: '퍼플' },
   { hex: '#4F46E5', label: '인디고' },
+  { hex: '#2563EB', label: '블루' },
   { hex: '#0284C7', label: '스카이' },
-  { hex: '#059669', label: '에메랄드' },
   { hex: '#0D9488', label: '틸' },
-  { hex: '#7C3AED', label: '바이올렛' },
-  { hex: '#E11D48', label: '로즈' },
+  { hex: '#059669', label: '에메랄드' },
+  { hex: '#65A30D', label: '라임' },
   { hex: '#D97706', label: '앰버' },
+  { hex: '#EA580C', label: '오렌지' },
+  { hex: '#E11D48', label: '로즈' },
+  { hex: '#DB2777', label: '핑크' },
   { hex: '#475569', label: '슬레이트' }
 ];
 function hexToRgba(hex, a) {
@@ -763,7 +767,16 @@ function renderHeaderAndNav() {
   });
 
   const myLbl = document.getElementById('myProfileLabel');
-  if (myLbl) myLbl.textContent = me.name;
+  if (myLbl) {
+    myLbl.textContent = me.name;
+    const myHex = me.color || '#9333EA';
+    const myBtn = myLbl.closest('button');
+    if (myBtn) {
+      myBtn.style.background = hexToRgba(myHex, 0.12);
+      myBtn.style.color = myHex;
+      myBtn.style.borderColor = hexToRgba(myHex, 0.3);
+    }
+  }
 
   const editGroupBtn = document.getElementById('editGroupBtn');
   if (editGroupBtn) editGroupBtn.hidden = !isAdmin();
@@ -1476,7 +1489,7 @@ document.getElementById('membersBtn').onclick = () => {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">내 정보</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div style="display:flex;align-items:center;gap:10px">
-      <span class="avatar" style="width:38px;height:38px;font-size:16px">${esc(me.name.charAt(0))}</span>
+      <span class="avatar" style="width:38px;height:38px;font-size:16px;background:${hexToRgba(me.color || '#9333EA', 0.14)};color:${esc(me.color || '#9333EA')}">${esc(me.name.charAt(0))}</span>
       <div>
         <div style="font-weight:700;font-size:15px">${esc(me.name)} <span class="badge ${isAdmin() ? 'blue' : ''}" style="margin-left:4px">${isAdmin() ? '관리자' : '멤버'}</span></div>
         <div class="item-meta" style="margin-top:2px"><span>${esc(myEmail)}</span></div>
@@ -1519,17 +1532,23 @@ document.getElementById('membersBtn').onclick = () => {
         });
       }
     }
-    let pickedColor = me.color || '#4F46E5';
+    let pickedColor = me.color || '#9333EA';
     const cpBox = document.getElementById('meColorPick');
     const drawColors = () => {
       cpBox.innerHTML = '';
       MEMBER_COLORS.forEach(c => {
+        const owner = members.find(p => p.id !== me.id && p.color === c.hex);
         const b = document.createElement('button');
         b.type = 'button';
-        b.title = c.label;
+        b.title = owner ? `${c.label} (${owner.name} 사용 중)` : c.label;
         const active = pickedColor === c.hex;
-        b.style.cssText = `width:32px;height:32px;border-radius:999px;background:${c.hex};border:2px solid ${active ? 'var(--text)' : 'transparent'};box-shadow:${active ? '0 0 0 2px var(--card) inset' : 'none'};cursor:pointer`;
-        b.onclick = () => { pickedColor = c.hex; drawColors(); };
+        b.style.cssText = `width:32px;height:32px;border-radius:999px;background:${c.hex};color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;border:2px solid ${active ? 'var(--text)' : 'transparent'};box-shadow:${active ? '0 0 0 2px var(--card) inset' : 'none'};opacity:${owner ? '0.32' : '1'};cursor:${owner ? 'not-allowed' : 'pointer'}`;
+        if (owner) b.textContent = owner.name.charAt(0);
+        b.onclick = () => {
+          if (owner) { showToast(`이미 ${owner.name}님이 사용 중인 색이에요`); return; }
+          pickedColor = c.hex;
+          drawColors();
+        };
         cpBox.appendChild(b);
       });
     };
@@ -1539,7 +1558,11 @@ document.getElementById('membersBtn').onclick = () => {
       if (v && !validBday(v)) { showToast('생일은 MM-DD 형식으로 입력해 주세요. 예: 12-28'); return; }
       if (!v) { showToast('생일을 입력해 주세요'); return; }
       const { error } = await sb.from('profiles').update({ birthday_mmdd: v, color: pickedColor }).eq('id', me.id);
-      if (error) { showToast('저장 실패: ' + error.message); return; }
+      if (error) {
+        if (error.code === '23505') showToast('방금 다른 멤버가 먼저 선택한 색이에요. 다른 색을 골라 주세요');
+        else showToast('저장 실패: ' + error.message);
+        return;
+      }
       showToast('저장했어요');
       closeSheet();
       await refreshAll(true);
