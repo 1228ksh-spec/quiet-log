@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.125 (Beta)';
+const APP_VERSION = 'v0.9.0.126 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -2036,7 +2036,7 @@ function renderNotices(root) {
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-        <span class="badge" style="background:${pinned ? 'var(--accent)' : 'var(--accent-soft)'};color:${pinned ? '#fff' : 'var(--accent)'};font-weight:800">${pinned ? '📌 고정' : '📌 공지'}</span>
+        ${pinned ? '<span class="badge" style="background:var(--accent);color:#fff;font-weight:800">📌 고정</span>' : ''}
         <span style="font-size:12px;color:var(--quiet);width:16px;text-align:center">${isOpen ? '▲' : '▼'}</span>
       </div>
     `;
