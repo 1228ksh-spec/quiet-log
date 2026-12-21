@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.109 (Beta)';
+const APP_VERSION = 'v0.9.0.110 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -347,7 +347,7 @@ const normalizeTrip = r => ({
 });
 const normalizeBoard = r => ({
   id: r.id, title: r.title, tag: r.tag, body: r.body, author: r.author_name, author_id: r.author_id,
-  date: r.date, pollOptions: r.poll_options || [], packing: r.packing || [],
+  date: r.date, photos: r.photos || [], pollOptions: r.poll_options || [], packing: r.packing || [],
   comments: r.comments || [], createdAt: Number(r.created_at)
 });
 const normalizeBucket = r => ({
@@ -1876,6 +1876,8 @@ function renderBoard(root) {
       </div>
       ${p.body ? `<p class="item-body">${esc(p.body)}</p>` : ''}
     `;
+    const bStrip = buildPhotoStrip(p.photos);
+    if (bStrip) card.appendChild(bStrip);
     if (p.pollOptions && p.pollOptions.length) {
       const pBox = document.createElement('div');
       pBox.className = 'board-poll';
@@ -2765,6 +2767,7 @@ function openEditNoticeSheet() {
 }
 
 function openAddBoardSheet() {
+  const photos = [];
   let pickedTag = (boardFilter !== '전체' && BOARD_CATEGORIES.includes(boardFilter)) ? boardFilter : '여행';
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">게시판 글쓰기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
@@ -2774,6 +2777,11 @@ function openAddBoardSheet() {
     </div>
     <div class="field"><label>제목</label><input id="pT" placeholder="예: 1월 여행 날짜 고르자"></div>
     <div class="field"><label>내용</label><textarea id="pB" placeholder="의견이나 후보를 적어 주세요"></textarea></div>
+    <div class="field">
+      <label>사진 첨부 (선택, 최대 4장)</label>
+      <label class="upload-label"><svg class="glyph"><use href="#glyph-image"></use></svg>사진 고르기<input id="pPh" type="file" accept="image/*" multiple style="display:none"></label>
+      <div class="photo-preview-row" id="pPrev"></div>
+    </div>
     <div style="border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--fill)">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
         <span style="font-size:13px;font-weight:700">🗳️ 투표 기능 (선택)</span>
@@ -2786,6 +2794,7 @@ function openAddBoardSheet() {
     </div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="pS">등록</button></div>
   `, () => {
+    bindPhotoPicker('pPh', 'pPrev', photos);
     let usePoll = false;
     const pollToggle = document.getElementById('pPollToggle');
     const pollWrap = document.getElementById('pPollWrap');
@@ -2815,17 +2824,28 @@ function openAddBoardSheet() {
     document.getElementById('pS').onclick = async () => {
       const title = document.getElementById('pT').value.trim();
       if (!title) { showToast('제목을 입력해 주세요'); return; }
-      const pollOptions = usePoll
-        ? pollInp.value.split(',').map(s => s.trim()).filter(Boolean).map(label => ({ label, votes: [] }))
-        : [];
-      const now = new Date();
-      const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      const ok = await insertRow('board', {
-        id: uid(), title, tag: pickedTag, body: document.getElementById('pB').value.trim(),
-        author_id: me.id, author_name: me.name, date: dateStr,
-        poll_options: pollOptions, comments: [], created_at: Date.now()
-      });
-      if (ok) { closeSheet(); showToast('게시글을 등록했어요'); }
+      const btn = document.getElementById('pS');
+      btn.disabled = true;
+      btn.textContent = photos.length ? '사진 올리는 중…' : '등록 중…';
+      try {
+        const photoUrls = await uploadPendingPhotos(photos, btn);
+        const pollOptions = usePoll
+          ? pollInp.value.split(',').map(s => s.trim()).filter(Boolean).map(label => ({ label, votes: [] }))
+          : [];
+        const now = new Date();
+        const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const ok = await insertRow('board', {
+          id: uid(), title, tag: pickedTag, body: document.getElementById('pB').value.trim(),
+          author_id: me.id, author_name: me.name, date: dateStr,
+          photos: photoUrls, poll_options: pollOptions, comments: [], created_at: Date.now()
+        });
+        if (ok) { closeSheet(); showToast('게시글을 등록했어요'); }
+      } catch (e) {
+        showToast(e.message || '사진 업로드에 실패했어요');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '등록';
+      }
     };
   });
 }
@@ -2989,14 +3009,36 @@ function openEditTripSheet(t) {
 }
 
 function openEditBoardSheet(p) {
+  const keptUrls = [...(p.photos || [])];
+  const newPhotos = [];
   let pickedTag = BOARD_CATEGORIES.includes(p.tag) ? p.tag : '자유';
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">게시글 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>카테고리 선택</label><div class="cat-chips" id="epCatChips"></div></div>
     <div class="field"><label>제목</label><input id="epT" value="${esc(p.title)}"></div>
     <div class="field"><label>내용</label><textarea id="epB">${esc(p.body || '')}</textarea></div>
+    <div class="field">
+      <label>기존 사진</label>
+      <div class="photo-preview-row" id="epOldPrev"></div>
+      <label class="upload-label" style="margin-top:6px"><svg class="glyph"><use href="#glyph-image"></use></svg>사진 추가 (합쳐서 최대 4장)<input id="epPh" type="file" accept="image/*" multiple style="display:none"></label>
+      <div class="photo-preview-row" id="epPrev"></div>
+    </div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="epS">저장</button></div>
   `, () => {
+    const oldBox = document.getElementById('epOldPrev');
+    const drawOld = () => {
+      oldBox.innerHTML = '';
+      if (!keptUrls.length) { oldBox.innerHTML = '<span style="font-size:12px;color:var(--muted)">없음</span>'; return; }
+      keptUrls.forEach((u, idx) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'photo-preview-wrap';
+        wrap.innerHTML = `<img src="${esc(u)}"><button type="button" title="제거">×</button>`;
+        wrap.querySelector('button').onclick = () => { keptUrls.splice(idx, 1); drawOld(); };
+        oldBox.appendChild(wrap);
+      });
+    };
+    drawOld();
+    bindPhotoPicker('epPh', 'epPrev', newPhotos);
     const chipsBox = document.getElementById('epCatChips');
     function drawCatChips() {
       chipsBox.innerHTML = '';
@@ -3013,10 +3055,23 @@ function openEditBoardSheet(p) {
     document.getElementById('epS').onclick = async () => {
       const title = document.getElementById('epT').value.trim();
       if (!title) { showToast('제목을 입력해 주세요'); return; }
-      const ok = await patchItem('board', p.id, {
-        title, tag: pickedTag, body: document.getElementById('epB').value.trim()
-      });
-      if (ok) { closeSheet(); showToast('게시글을 수정했어요'); }
+      const btn = document.getElementById('epS');
+      btn.disabled = true;
+      btn.textContent = newPhotos.length ? '사진 올리는 중…' : '저장 중…';
+      try {
+        const uploaded = await uploadPendingPhotos(newPhotos, btn);
+        const allPhotos = keptUrls.concat(uploaded).slice(0, 4);
+        const ok = await patchItem('board', p.id, {
+          title, tag: pickedTag, body: document.getElementById('epB').value.trim(),
+          photos: allPhotos
+        });
+        if (ok) { closeSheet(); showToast('게시글을 수정했어요'); }
+      } catch (e) {
+        showToast(e.message || '사진 업로드에 실패했어요');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '저장';
+      }
     };
   });
 }
