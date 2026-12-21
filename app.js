@@ -1971,6 +1971,39 @@ async function uploadAll(photosArr) {
 }
 
 /* ---------- sheets ---------- */
+function openUserGuideSheet() {
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">📖 Quiet Log 사용 설명서</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.55;color:var(--text)">
+      <div class="mini-section">
+        <div class="mini-head"><span>1. 홈 화면 앱 & 기본 조작</span></div>
+        <div>• <b>홈 화면 추가</b>: 사파리(공유 → 홈 화면에 추가)나 크롬(앱 설치)으로 바탕화면에 두면 앱처럼 열려요.<br>• <b>화면 이동</b>: 상단 메뉴 터치 또는 화면 좌우 스와이프<br>• <b>새로고침</b>: 화면 맨 위에서 아래로 당기기</div>
+      </div>
+      <div class="mini-section">
+        <div class="mini-head"><span>2. 캘린더 활용 (첫 화면)</span></div>
+        <div>• <b>일정 있는 날 터치</b>: 아래 상세 일정으로 바로 이동·강조<br>• <b>빈 날짜 터치</b>: 그 날짜로 새 일정 바로 잡기<br>• <b>오늘 / 다음 일정</b>: 달력 바로 아래 강조 카드 터치 시 해당 탭 이동</div>
+      </div>
+      <div class="mini-section">
+        <div class="mini-head"><span>3. 모임 · 여행 · 게시판 · 버킷</span></div>
+        <div>• <b>모임</b>: 원터치 참석/불참/미정, 정산 체크, 카톡 복사<br>• <b>여행</b>: 참여 멤버만 1~5점 별점 (개인 점수 비공개 · 평균만 표시)<br>• <b>댓글·사진</b>: 사진 첨부 가능, 5개 이상이면 최근 4개만 먼저 표시<br>• <b>버킷</b>: 카테고리 필터 + 하트순/최신순 정렬</div>
+      </div>
+      <div class="mini-section">
+        <div class="mini-head"><span>4. 내 폰 캘린더 자동 연동</span></div>
+        <div>• <b>아이폰</b>: 캘린더 탭 맨 아래 <b>🍎 아이폰 캘린더 바로 추가</b> → 구독<br>• <b>갤럭시·구글</b>: <b>📅 구글 캘린더 바로 추가</b> → 계정 선택<br>• <b>네이버</b>: <b>주소 복사</b> 후 PC 웹(calendar.naver.com) 구독 캘린더 + → URL로 구독하기</div>
+      </div>
+      <div class="mini-section">
+        <div class="mini-head"><span>5. 개인 설정(⚙️) & 내 정보</span></div>
+        <div>• <b>댓글 푸시 알림</b>: 기본 꺼짐 · 원할 때만 ⚙️ → 알림 켜기 (아이폰은 홈 화면 앱에서 가능)<br>• <b>대표 색 · 다크모드</b>: ⚙️에서 언제든 변경<br>• <b>내 정보</b>: 이름·생일(MM-DD, 달력 🎂 표시) 수정</div>
+      </div>
+      <div class="mini-section">
+        <div class="mini-head"><span>6. 비밀번호 보안 & 익명성 보장</span></div>
+        <div>• <b>비밀번호 암호화</b>: 단방향 암호화로 저장돼 <b>관리자도 절대 조회 불가</b> (분실 시 로그인 화면에서 재설정)<br>• <b>여행 평점 익명성</b>: 평균 점수와 참여 인원 수만 표시되며 개인 점수는 관리자 화면에서도 보이지 않아요.<br>• <b>폐쇄형 공간</b>: 초대코드로 가입한 우리 멤버만 열람할 수 있어요.</div>
+      </div>
+    </div>
+    <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">확인</button></div>
+  `);
+}
+
 document.getElementById('settingsBtn').onclick = () => {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">⚙️ 개인 설정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
@@ -1996,8 +2029,11 @@ document.getElementById('settingsBtn').onclick = () => {
       <label>🎨 내 대표 색 (댓글 말풍선에 적용돼요)</label>
       <div id="setColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
     </div>
+    <button class="ghost-btn" id="setGuideBtn" type="button" style="width:100%;justify-content:center">📖 Quiet Log 사용 설명서 보기</button>
     <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
   `, () => {
+    const gBtn = document.getElementById('setGuideBtn');
+    if (gBtn) gBtn.onclick = () => openUserGuideSheet();
     const pBtn = document.getElementById('setPushBtn');
     const pHint = document.getElementById('setPushHint');
     if (pBtn && pHint) {
