@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.130 (Beta)';
+const APP_VERSION = 'v0.9.0.131 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -28,7 +28,7 @@ function highlightMemberMentions(escapedSegment) {
     const rawName = token.startsWith('@') ? token.slice(1) : token;
     const color = nameToColor.get(rawName);
     if (!color) return prefix + token;
-    return `${prefix}<span style="color:${color};font-weight:700">${token}</span>`;
+    return `${prefix}<span style="color:${color};font-weight:700">${rawName}</span>`;
   });
 }
 
