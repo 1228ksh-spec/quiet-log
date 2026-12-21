@@ -566,10 +566,10 @@ button:active { transform: scale(0.97); }
 /* Calendar */
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .cal-month { font-size: 16px; font-weight: 700; }
-.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .cal-dow { text-align: center; font-size: 11.5px; font-weight: 600; color: var(--quiet); padding: 6px 0; }
 .cal-cell {
-  min-height: 52px; border-radius: 10px; padding: 5px; display: flex; flex-direction: column;
+  min-width: 0; min-height: 52px; border-radius: 10px; padding: 5px; display: flex; flex-direction: column;
   align-items: flex-start; gap: 3px; border: 1px solid transparent;
 }
 .cal-cell.today { border-color: var(--accent); background: var(--accent-soft); }
