@@ -56,15 +56,6 @@ function applyTheme() {
   if (btn) btn.textContent = darkMode ? '라이트모드' : '다크모드';
 }
 document.getElementById('themeBtn').onclick = () => { darkMode = !darkMode; saveLS('dark', darkMode); applyTheme(); };
-const refreshBtn = document.getElementById('refreshBtn');
-if (refreshBtn) {
-  refreshBtn.onclick = async () => {
-    if (refreshBtn.classList.contains('spinning')) return;
-    refreshBtn.classList.add('spinning');
-    try { await refreshAll(true); showToast('최신 상태로 새로고침했어요'); }
-    finally { refreshBtn.classList.remove('spinning'); }
-  };
-}
 (function setupPullToRefresh() {
   const ptr = document.getElementById('ptrPill');
   if (!ptr) return;
@@ -96,9 +87,8 @@ if (refreshBtn) {
     ptr.classList.remove('show');
     ptr.style.transform = 'translate(-50%, -60px)';
     if (shouldRefresh) {
-      if (refreshBtn) refreshBtn.classList.add('spinning');
-      try { await refreshAll(true); showToast('최신 상태로 새로고침했어요'); }
-      finally { if (refreshBtn) refreshBtn.classList.remove('spinning'); }
+      await refreshAll(true);
+      showToast('최신 상태로 새로고침했어요');
     }
   }, { passive: true });
 })();
