@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.138 (Beta)';
+const APP_VERSION = 'v0.9.0.139 (Beta)';
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -45,10 +45,36 @@ function renderLinkedText(text) {
   }).join('');
 }
 
+const OVERSEAS_PLACE_RE = /(일본|오사카|교토|도쿄|후쿠오카|삿포로|홋카이도|오키나와|나고야|고베|요코하마|나라|시부야|신주쿠|간사이|큐슈|대만|타이베이|타이중|가오슝|타이난|지우펀|홍콩|마카오|중국|상하이|베이징|칭다오|선전|광저우|장가계|하얼빈|태국|방콕|치앙마이|푸켓|파타야|끄라비|베트남|다낭|나트랑|호치민|하노이|푸꾸옥|달랏|호이안|싱가포르|말레이시아|쿠알라룸푸르|코타키나발루|페낭|인도네시아|발리|자카르타|필리핀|세부|보라카이|마닐라|보홀|클락|라오스|비엔티안|방비엥|캄보디아|씨엠립|괌|사이판|하와이|호놀룰루|미국|뉴욕|로스앤젤레스|샌프란시스코|시애틀|라스베가스|라스베이거스|시카고|보스턴|캐나다|밴쿠버|토론토|호주|시드니|멜버른|브리즈번|뉴질랜드|오클랜드|퀸즈타운|유럽|프랑스|파리|니스|영국|런던|이탈리아|로마|피렌체|베네치아|밀라노|나폴리|스페인|바르셀로나|마드리드|세비야|그라나다|포르투갈|리스본|포르투|스위스|취리히|인터라켄|루체른|제네바|독일|베를린|뮌헨|프랑크푸르트|오스트리아|비엔나|빈|잘츠부르크|할슈타트|체코|프라하|헝가리|부다페스트|네덜란드|암스테르담|벨기에|브뤼셀|크로아티아|두브로브니크|그리스|아테네|산토리니|튀르키예|터키|이스탄불|카파도키아|노르웨이|스웨덴|핀란드|덴마크|아이슬란드|두바이|아부다비|몽골|울란바토르|이집트|카이로|모로코|인도|네팔|스리랑카)/i;
+
+function isOverseasPlace(place) {
+  const p = (place || '').trim();
+  if (!p) return false;
+  if (OVERSEAS_PLACE_RE.test(p)) return true;
+  // Pure non-Hangul text (English/Japanese/etc.) -> treat as overseas
+  if (!/[가-힣]/.test(p) && /[A-Za-z\u3040-\u30ff\u4e00-\u9faf]/.test(p)) return true;
+  return false;
+}
+
+function mapInfoForPlace(place) {
+  const p = (place || '').trim();
+  if (isOverseasPlace(p)) {
+    return {
+      url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p)}`,
+      label: '구글맵',
+    };
+  }
+  return {
+    url: `https://map.naver.com/p/search/${encodeURIComponent(p)}`,
+    label: '네이버지도',
+  };
+}
+
 function renderPlaceLink(place, fallback = '장소 미정') {
   const p = (place || '').trim();
   if (!p || p === '장소 미정' || p === '-') return esc(p || fallback);
-  return `<a href="https://map.naver.com/p/search/${encodeURIComponent(p)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px" title="네이버지도에서 보기">${esc(p)}</a>`;
+  const info = mapInfoForPlace(p);
+  return `<a href="${info.url}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px" title="${info.label}에서 보기">${esc(p)}</a>`;
 }
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -3007,7 +3033,7 @@ function openAddMeetupSheet(prefillDate) {
       <label>장소</label>
       <input id="mP" placeholder="예: 쿠우쿠우 골드 고양점">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;font-size:11.5px;color:var(--muted)">
-        <span>🗺️ 정확한 상호명·주소를 적으면 카드에서 네이버 지도로 바로 열려요.</span>
+        <span>🗺️ 국내는 네이버지도, 해외 지명은 구글맵으로 자동 연결돼요.</span>
         <a id="mPMap" href="https://map.naver.com/p/" target="_blank" rel="noopener" style="flex-shrink:0;color:var(--accent);font-weight:700;text-decoration:none;display:none">지도 확인 ↗</a>
       </div>
     </div>
@@ -3018,7 +3044,7 @@ function openAddMeetupSheet(prefillDate) {
     const mpMap = document.getElementById('mPMap');
     const syncMp = () => {
       const v = mpInp.value.trim();
-      if (v) { mpMap.href = `https://map.naver.com/p/search/${encodeURIComponent(v)}`; mpMap.style.display = 'inline'; }
+      if (v) { const mi = mapInfoForPlace(v); mpMap.href = mi.url; mpMap.textContent = `${mi.label} 확인 ↗`; mpMap.style.display = 'inline'; }
       else mpMap.style.display = 'none';
     };
     mpInp.addEventListener('input', syncMp);
@@ -3267,7 +3293,7 @@ function openEditMeetupSheet(m) {
       <label>장소</label>
       <input id="emP" value="${esc(m.place || '')}" placeholder="예: 쿠우쿠우 골드 고양점">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;font-size:11.5px;color:var(--muted)">
-        <span>🗺️ 정확한 상호명·주소를 적으면 카드에서 네이버 지도로 바로 열려요.</span>
+        <span>🗺️ 국내는 네이버지도, 해외 지명은 구글맵으로 자동 연결돼요.</span>
         <a id="emPMap" href="https://map.naver.com/p/" target="_blank" rel="noopener" style="flex-shrink:0;color:var(--accent);font-weight:700;text-decoration:none;display:none">지도 확인 ↗</a>
       </div>
     </div>
@@ -3278,7 +3304,7 @@ function openEditMeetupSheet(m) {
     const empMap = document.getElementById('emPMap');
     const syncEmp = () => {
       const v = empInp.value.trim();
-      if (v) { empMap.href = `https://map.naver.com/p/search/${encodeURIComponent(v)}`; empMap.style.display = 'inline'; }
+      if (v) { const mi = mapInfoForPlace(v); empMap.href = mi.url; empMap.textContent = `${mi.label} 확인 ↗`; empMap.style.display = 'inline'; }
       else empMap.style.display = 'none';
     };
     empInp.addEventListener('input', syncEmp);
