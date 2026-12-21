@@ -348,10 +348,30 @@ async function refreshAll(silent) {
   if (!document.getElementById('appShell').hidden) renderAll();
 }
 
+function listOfKind(kind) {
+  if (kind === 'meetups') return meetups;
+  if (kind === 'trips') return trips;
+  if (kind === 'board') return board;
+  if (kind === 'bucket') return bucket;
+  return null;
+}
+
 async function patchItem(kind, id, patch) {
+  const arr = listOfKind(kind);
+  const idx = arr ? arr.findIndex(x => x.id === id) : -1;
+  const prev = idx > -1 ? { ...arr[idx] } : null;
+  if (idx > -1) {
+    const mapped = { ...patch };
+    if (mapped.poll_options) mapped.pollOptions = mapped.poll_options;
+    arr[idx] = { ...arr[idx], ...mapped };
+    renderAll();
+  }
   const { error } = await sb.from(TABLE_OF[kind]).update(patch).eq('id', id);
-  if (error) { showToast('저장 실패: ' + error.message); return false; }
-  await refreshAll(true);
+  if (error) {
+    if (prev && idx > -1) { arr[idx] = prev; renderAll(); }
+    showToast('저장 실패: ' + error.message);
+    return false;
+  }
   return true;
 }
 
@@ -363,9 +383,16 @@ async function insertRow(kind, row) {
 }
 
 async function deleteRow(kind, id) {
+  const arr = listOfKind(kind);
+  const idx = arr ? arr.findIndex(x => x.id === id) : -1;
+  const prev = idx > -1 ? arr[idx] : null;
+  if (idx > -1) { arr.splice(idx, 1); renderAll(); }
   const { error } = await sb.from(TABLE_OF[kind]).delete().eq('id', id);
-  if (error) { showToast('삭제 실패: ' + error.message); return false; }
-  await refreshAll(true);
+  if (error) {
+    if (prev && idx > -1) { arr.splice(idx, 0, prev); renderAll(); }
+    showToast('삭제 실패: ' + error.message);
+    return false;
+  }
   return true;
 }
 
