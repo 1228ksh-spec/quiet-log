@@ -56,6 +56,52 @@ function applyTheme() {
   if (btn) btn.textContent = darkMode ? '라이트모드' : '다크모드';
 }
 document.getElementById('themeBtn').onclick = () => { darkMode = !darkMode; saveLS('dark', darkMode); applyTheme(); };
+const refreshBtn = document.getElementById('refreshBtn');
+if (refreshBtn) {
+  refreshBtn.onclick = async () => {
+    if (refreshBtn.classList.contains('spinning')) return;
+    refreshBtn.classList.add('spinning');
+    try { await refreshAll(true); showToast('최신 상태로 새로고침했어요'); }
+    finally { refreshBtn.classList.remove('spinning'); }
+  };
+}
+(function setupPullToRefresh() {
+  const ptr = document.getElementById('ptrPill');
+  if (!ptr) return;
+  let startY = null;
+  let dy = 0;
+  window.addEventListener('touchstart', (e) => {
+    if (window.scrollY > 2) { startY = null; return; }
+    if (document.getElementById('appShell').hidden) { startY = null; return; }
+    if (document.getElementById('sheetBackdrop').classList.contains('open')) { startY = null; return; }
+    startY = e.touches[0].clientY;
+    dy = 0;
+  }, { passive: true });
+  window.addEventListener('touchmove', (e) => {
+    if (startY === null) return;
+    dy = e.touches[0].clientY - startY;
+    if (dy > 16 && window.scrollY <= 0) {
+      const dist = Math.min(dy - 16, 80);
+      ptr.classList.add('show');
+      ptr.style.transform = `translate(-50%, ${Math.round(dist * 0.55 - 10)}px)`;
+      ptr.textContent = dy > 82 ? '↻ 놓으면 새로고침!' : '↻ 당겨서 새로고침';
+    } else if (dy <= 0) {
+      ptr.classList.remove('show');
+    }
+  }, { passive: true });
+  window.addEventListener('touchend', async () => {
+    if (startY === null) return;
+    const shouldRefresh = dy > 82 && window.scrollY <= 0;
+    startY = null; dy = 0;
+    ptr.classList.remove('show');
+    ptr.style.transform = 'translate(-50%, -60px)';
+    if (shouldRefresh) {
+      if (refreshBtn) refreshBtn.classList.add('spinning');
+      try { await refreshAll(true); showToast('최신 상태로 새로고침했어요'); }
+      finally { if (refreshBtn) refreshBtn.classList.remove('spinning'); }
+    }
+  }, { passive: true });
+})();
 const authThemeBtn = document.getElementById('authThemeBtn');
 if (authThemeBtn) authThemeBtn.onclick = () => { darkMode = !darkMode; saveLS('dark', darkMode); applyTheme(); };
 applyTheme();
