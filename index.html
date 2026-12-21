@@ -579,6 +579,19 @@ button:active { transform: scale(0.97); }
 .cal-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--accent); }
 .cal-dot.trip { background: var(--amber); }
 .cal-dot.log { background: var(--green); }
+.cal-span {
+  height: 14px; line-height: 14px; font-size: 9px; font-weight: 700;
+  padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  align-self: stretch;
+}
+.cal-span.hol { background: #FEE2E2; color: #DC2626; }
+.cal-span.trip { background: var(--amber-bg); color: var(--amber); }
+html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
+.cal-span.start { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
+.cal-span.end { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
+.cal-span.mid { margin-left: -7px; margin-right: -7px; border-radius: 0; }
+.cal-span.start:not(.end) { margin-right: -7px; }
+.cal-span.end:not(.start) { margin-left: -7px; }
 
 /* Bucket */
 .kanban-col-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -803,6 +816,6 @@ button:active { transform: scale(0.97); }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=63"></script>
+<script src="app.js?v=64"></script>
 </body>
 </html>

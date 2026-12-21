@@ -1142,9 +1142,17 @@ function renderCalendar(root) {
   const filteredBirthdays = Object.entries(memberBirthdays)
     .filter(([name, md]) => md && (calMemberFilter === '전체' || calMemberFilter === name));
 
+  const shiftDateStr = (ymd, delta) => {
+    const [yy, mm, dd] = ymd.split('-').map(Number);
+    const dt = new Date(yy, mm - 1, dd + delta);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  };
+
   const monthEvents = [];
   for (let d = 1; d <= daysInMonth; d++) {
     const ds = `${ymPrefix}-${String(d).padStart(2, '0')}`;
+    const prevDs = shiftDateStr(ds, -1);
+    const nextDs = shiftDateStr(ds, 1);
     const mmdd = ds.slice(5);
     const dayMeetups = filteredMeetups.filter(m => (m.date || '').startsWith(ds));
     const dayTrips = filteredTrips.filter(t => getTripDates(t).includes(ds));
@@ -1159,7 +1167,26 @@ function renderCalendar(root) {
       + ((dayMeetups.length || dayTrips.length) ? ' has-event' : '')
       + (dayBdays.length ? ' birthday' : '')
       + (ds === today ? ' today' : '');
-    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span>${holName ? `<span style="font-size:8.5px;color:#EF4444;font-weight:600;line-height:1.1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(holName)}</span>` : ''}<div class="cal-dot-row">${dayMeetups.map(() => '<span class="cal-dot"></span>').join('')}${dayTrips.map(() => '<span class="cal-dot trip"></span>').join('')}</div>`;
+
+    let holHtml = '';
+    if (holName) {
+      const hStart = !KR_HOLIDAYS[prevDs] || dow === 0;
+      const hEnd = !KR_HOLIDAYS[nextDs] || dow === 6;
+      const hCls = `cal-span hol${hStart ? ' start' : ''}${hEnd ? ' end' : ''}${!hStart && !hEnd ? ' mid' : ''}`;
+      holHtml = `<div class="${hCls}">${(!KR_HOLIDAYS[prevDs] || dow === 0) ? esc(holName) : ''}</div>`;
+    }
+    const multiTrips = dayTrips.filter(t => getTripDates(t).length >= 2);
+    const singleTrips = dayTrips.filter(t => getTripDates(t).length < 2);
+    const tripBarsHtml = multiTrips.map(t => {
+      const td = getTripDates(t);
+      const tIdx = td.indexOf(ds);
+      const tStart = tIdx === 0 || dow === 0;
+      const tEnd = tIdx === td.length - 1 || dow === 6;
+      const tCls = `cal-span trip${tStart ? ' start' : ''}${tEnd ? ' end' : ''}${!tStart && !tEnd ? ' mid' : ''}`;
+      return `<div class="${tCls}">${(tIdx === 0 || dow === 0) ? esc(t.title) : ''}</div>`;
+    }).join('');
+
+    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span>${holHtml}${tripBarsHtml}<div class="cal-dot-row">${dayMeetups.map(() => '<span class="cal-dot"></span>').join('')}${singleTrips.map(() => '<span class="cal-dot trip"></span>').join('')}</div>`;
     grid.appendChild(cell);
   }
   root.appendChild(card);
