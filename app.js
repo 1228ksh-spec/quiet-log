@@ -649,16 +649,16 @@ const pendingCommentPhotos = {};
 
 const MEMBER_COLORS = [
   { hex: '#9333EA', label: '퍼플' },
-  { hex: '#4F46E5', label: '인디고' },
-  { hex: '#2563EB', label: '블루' },
-  { hex: '#0284C7', label: '스카이' },
-  { hex: '#0D9488', label: '틸' },
   { hex: '#059669', label: '에메랄드' },
-  { hex: '#65A30D', label: '라임' },
-  { hex: '#D97706', label: '앰버' },
   { hex: '#EA580C', label: '오렌지' },
+  { hex: '#2563EB', label: '블루' },
   { hex: '#E11D48', label: '로즈' },
+  { hex: '#D97706', label: '앰버' },
+  { hex: '#0D9488', label: '틸' },
   { hex: '#DB2777', label: '핑크' },
+  { hex: '#65A30D', label: '라임' },
+  { hex: '#0284C7', label: '스카이' },
+  { hex: '#4F46E5', label: '인디고' },
   { hex: '#475569', label: '슬레이트' }
 ];
 function hexToRgba(hex, a) {
