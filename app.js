@@ -4,7 +4,8 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.141 (Beta)';
+const APP_VERSION = 'v0.9.0.142 (Beta)';
+let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -1425,7 +1426,7 @@ function renderHeaderAndNav() {
         dot.className = 'new-dot';
         dot.textContent = 'NEW';
         btn.appendChild(dot);
-      } else if (info.newCommentCount > 0) {
+      } else if (showCommentBadge && info.newCommentCount > 0) {
         const badge = document.createElement('span');
         badge.className = 'new-dot';
         badge.textContent = info.newCommentCount > 99 ? '99+' : String(info.newCommentCount);
@@ -2761,6 +2762,15 @@ document.getElementById('settingsBtn').onclick = () => {
         <button class="mini-btn" id="setThemeBtn" type="button">${darkMode ? '일반모드로 전환' : '다크모드로 전환'}</button>
       </div>
     </div>
+    <div class="mini-section" style="padding:10px 12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div>
+          <div style="font-size:13px;font-weight:700">💬 탭 댓글 숫자 표시</div>
+          <div id="setCmtBadgeHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">${showCommentBadge ? '탭에 안 읽은 댓글 개수를 표시해요' : '탭에 댓글 숫자를 표시하지 않아요'}</div>
+        </div>
+        <button class="mini-btn" id="setCmtBadgeBtn" type="button" style="${showCommentBadge ? 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent)' : ''}">${showCommentBadge ? '켜짐' : '꺼짐'}</button>
+      </div>
+    </div>
     <div class="field">
       <label>🎨 내 대표 색</label>
       <div style="font-size:11.5px;color:var(--muted);line-height:1.45;margin:-2px 0 6px">댓글 말풍선과 내 이름 등 나를 한눈에 구분하는 고유 색이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.</div>
@@ -2790,7 +2800,7 @@ document.getElementById('settingsBtn').onclick = () => {
         pBtn.style.background = pushOn ? 'var(--accent-soft)' : '';
         pBtn.style.color = pushOn ? 'var(--accent)' : '';
         pBtn.style.borderColor = pushOn ? 'var(--accent)' : '';
-        pHint.textContent = pushOn ? '새 댓글이 달리면 알림을 받아요' : '기본은 꺼짐 · 원할 때만 켜서 받아요';
+        pHint.textContent = pushOn ? '새 글 · @멘션 시 알림을 받아요' : '기본은 꺼짐 · 원할 때만 켜서 받아요';
       };
       syncPushUI();
       pBtn.onclick = async () => {
@@ -2808,6 +2818,20 @@ document.getElementById('settingsBtn').onclick = () => {
         applyTheme();
         tBtn.textContent = darkMode ? '일반모드로 전환' : '다크모드로 전환';
         tHint.textContent = darkMode ? '현재 다크모드 사용 중' : '현재 일반(라이트)모드 사용 중';
+      };
+    }
+    const cbBtn = document.getElementById('setCmtBadgeBtn');
+    const cbHint = document.getElementById('setCmtBadgeHint');
+    if (cbBtn && cbHint) {
+      cbBtn.onclick = () => {
+        showCommentBadge = !showCommentBadge;
+        try { localStorage.setItem('ql_show_comment_badge', showCommentBadge ? '1' : '0'); } catch {}
+        cbBtn.textContent = showCommentBadge ? '켜짐' : '꺼짐';
+        cbBtn.style.background = showCommentBadge ? 'var(--accent-soft)' : '';
+        cbBtn.style.color = showCommentBadge ? 'var(--accent)' : '';
+        cbBtn.style.borderColor = showCommentBadge ? 'var(--accent)' : '';
+        cbHint.textContent = showCommentBadge ? '탭에 안 읽은 댓글 개수를 표시해요' : '탭에 댓글 숫자를 표시하지 않아요';
+        renderHeaderAndNav();
       };
     }
     const cpBox = document.getElementById('setColorPick');
