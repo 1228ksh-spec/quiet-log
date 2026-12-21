@@ -2604,10 +2604,26 @@ function openAddMeetupSheet(prefillDate) {
     <div class="field"><label>제목</label><input id="mT" placeholder="예: 2월 스키장 1박 2일"></div>
     <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="mD" value="${defDate}"></div>
     <div class="field"><label>시간</label><input id="mTm" placeholder="예: 18:30"></div>
-    <div class="field"><label>장소</label><input id="mP" placeholder="예: 홍천 비발디파크"></div>
+    <div class="field">
+      <label>장소</label>
+      <input id="mP" placeholder="예: 쿠우쿠우 골드 고양점">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;font-size:11.5px;color:var(--muted)">
+        <span>🗺️ 정확한 상호명·주소를 적으면 카드에서 네이버 지도로 바로 열려요.</span>
+        <a id="mPMap" href="https://map.naver.com/p/" target="_blank" rel="noopener" style="flex-shrink:0;color:var(--accent);font-weight:700;text-decoration:none;display:none">지도 확인 ↗</a>
+      </div>
+    </div>
     <div class="field"><label>메모</label><textarea id="mN" placeholder="하고 싶은 말"></textarea></div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="mS">등록</button></div>
   `, () => {
+    const mpInp = document.getElementById('mP');
+    const mpMap = document.getElementById('mPMap');
+    const syncMp = () => {
+      const v = mpInp.value.trim();
+      if (v) { mpMap.href = `https://map.naver.com/p/search/${encodeURIComponent(v)}`; mpMap.style.display = 'inline'; }
+      else mpMap.style.display = 'none';
+    };
+    mpInp.addEventListener('input', syncMp);
+    syncMp();
     document.getElementById('mS').onclick = async () => {
       const title = document.getElementById('mT').value.trim();
       if (!title) { showToast('제목을 입력해 주세요'); return; }
@@ -2793,10 +2809,26 @@ function openEditMeetupSheet(m) {
     <div class="field"><label>제목</label><input id="emT" value="${esc(m.title)}"></div>
     <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="emD" value="${esc(m.date || '')}"></div>
     <div class="field"><label>시간</label><input id="emTm" value="${esc(m.time || '')}"></div>
-    <div class="field"><label>장소</label><input id="emP" value="${esc(m.place || '')}"></div>
+    <div class="field">
+      <label>장소</label>
+      <input id="emP" value="${esc(m.place || '')}" placeholder="예: 쿠우쿠우 골드 고양점">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;font-size:11.5px;color:var(--muted)">
+        <span>🗺️ 정확한 상호명·주소를 적으면 카드에서 네이버 지도로 바로 열려요.</span>
+        <a id="emPMap" href="https://map.naver.com/p/" target="_blank" rel="noopener" style="flex-shrink:0;color:var(--accent);font-weight:700;text-decoration:none;display:none">지도 확인 ↗</a>
+      </div>
+    </div>
     <div class="field"><label>메모</label><textarea id="emN">${esc(m.note || '')}</textarea></div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="emS">저장</button></div>
   `, () => {
+    const empInp = document.getElementById('emP');
+    const empMap = document.getElementById('emPMap');
+    const syncEmp = () => {
+      const v = empInp.value.trim();
+      if (v) { empMap.href = `https://map.naver.com/p/search/${encodeURIComponent(v)}`; empMap.style.display = 'inline'; }
+      else empMap.style.display = 'none';
+    };
+    empInp.addEventListener('input', syncEmp);
+    syncEmp();
     document.getElementById('emS').onclick = async () => {
       const title = document.getElementById('emT').value.trim();
       if (!title) { showToast('제목을 입력해 주세요'); return; }
