@@ -30,7 +30,13 @@ let boardFilter = '전체';
 let bucketFilter = '전체';
 let bucketSort = 'latest'; // 'latest' = 최신순, 'desc' = 하트 많은순, 'asc' = 하트 적은순
 let calMemberFilter = '전체';
-let currentTab = 'meetups';
+let currentTab = (function () {
+  try {
+    const t = sessionStorage.getItem('ql_last_tab');
+    if (t && ['meetups', 'calendar', 'trips', 'board', 'bucket'].includes(t)) return t;
+  } catch {}
+  return 'meetups';
+})();
 let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth();
 
@@ -87,8 +93,8 @@ document.getElementById('themeBtn').onclick = () => { darkMode = !darkMode; save
     ptr.classList.remove('show');
     ptr.style.transform = 'translate(-50%, -60px)';
     if (shouldRefresh) {
-      await refreshAll(true);
-      showToast('최신 상태로 새로고침했어요');
+      try { sessionStorage.setItem('ql_last_tab', currentTab); } catch {}
+      location.reload();
     }
   }, { passive: true });
 })();
