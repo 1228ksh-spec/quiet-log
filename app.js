@@ -604,7 +604,33 @@ function renderHeaderAndNav() {
     const el = document.createElement('div');
     el.className = 'side-member-btn' + (p.id === me.id ? ' active' : '');
     el.innerHTML = `<span style="display:flex;align-items:center;gap:8px"><span class="avatar">${esc(p.name.charAt(0))}</span>${esc(p.name)}${p.role === 'admin' ? ' <span class="badge" style="padding:1px 6px;font-size:10px">관리자</span>' : ''}</span>${p.id === me.id ? '<span class="badge blue">나</span>' : ''}`;
+    if (isAdmin() && p.id !== me.id) {
+      const delBtn = document.createElement('button');
+      delBtn.className = 'mini-btn danger';
+      delBtn.style.cssText = 'min-height:22px;padding:0 7px;font-size:11px';
+      delBtn.textContent = '삭제';
+      delBtn.onclick = (e) => { e.stopPropagation(); removeMemberWithConfirm(p); };
+      el.appendChild(delBtn);
+    }
     sideM.appendChild(el);
+  });
+}
+
+function removeMemberWithConfirm(p) {
+  if (!isAdmin() || !p || p.id === me.id) return;
+  const label = p.full_name || p.name;
+  confirmDelete(async () => {
+    const { data, error } = await sb.rpc('admin_remove_member', { p_user_id: p.id });
+    if (error || !data || !data.ok) {
+      showToast('멤버 삭제에 실패했어요' + (error ? ': ' + error.message : ''));
+      return;
+    }
+    showToast(`${label} 멤버를 삭제했어요`);
+    await refreshAll(true);
+  }, {
+    requireWord: '삭제',
+    title: `${label} 멤버를 삭제할까요?`,
+    desc: '해당 계정의 멤버 권한과 로그인 계정이 완전히 삭제되며 되돌릴 수 없어요.'
   });
 }
 
@@ -1168,8 +1194,32 @@ document.getElementById('membersBtn').onclick = () => {
       <div style="font-size:20px;font-weight:800;letter-spacing:.08em">${esc(inviteCode || '-')}</div>
       <div class="item-meta" style="margin-top:0">친구에게 초대코드와 사이트 주소(${esc(location.origin + location.pathname)})를 보내면 함께 가입할 수 있어요.</div>
     </div>
+    ${isAdmin() ? `
+    <div class="mini-section">
+      <div class="mini-head"><span>🛡️ 멤버 관리 (관리자 전용)</span></div>
+      <div id="adminMemberList" style="display:flex;flex-direction:column;gap:8px"></div>
+    </div>` : ''}
     <div class="sheet-actions"><button class="ghost-btn" id="signOutBtn" style="color:#DC2626">로그아웃</button></div>
   `, () => {
+    const adminList = document.getElementById('adminMemberList');
+    if (adminList && isAdmin()) {
+      const others = members.filter(p => p.id !== me.id);
+      if (!others.length) {
+        adminList.innerHTML = '<div class="item-meta" style="margin:0">아직 다른 가입 멤버가 없어요.</div>';
+      } else {
+        others.forEach(p => {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:10px;background:var(--card)';
+          row.innerHTML = `<span style="font-size:13px;font-weight:600">${esc(p.full_name || p.name)}${p.birthday_mmdd ? ` <span style="color:var(--muted);font-weight:500">(${esc(p.birthday_mmdd)})</span>` : ''}</span>`;
+          const delBtn = document.createElement('button');
+          delBtn.className = 'mini-btn danger';
+          delBtn.textContent = '삭제';
+          delBtn.onclick = () => removeMemberWithConfirm(p);
+          row.appendChild(delBtn);
+          adminList.appendChild(row);
+        });
+      }
+    }
     document.getElementById('meSaveBday').onclick = async () => {
       const v = normBday(document.getElementById('meBday').value);
       if (v && !validBday(v)) { showToast('생일은 MM-DD 형식으로 입력해 주세요. 예: 12-28'); return; }
