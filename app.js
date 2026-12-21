@@ -654,8 +654,65 @@ function checkPendingAlert() {
       alertModalShowing = false;
       closeSheet();
       await sb.rpc('clear_my_alert');
+      checkBirthdayPopup();
     };
   });
+}
+
+let birthdayModalShowing = false;
+function checkBirthdayPopup() {
+  if (!me || alertModalShowing || birthdayModalShowing) return;
+  if (!members || !members.length) return;
+  const backdrop = document.getElementById('sheetBackdrop');
+  if (backdrop && backdrop.classList.contains('open')) return;
+  const today = todayStr();
+  const mmdd = today.slice(5);
+  const seenKey = `ql_bday_seen_${me.id}`;
+  try {
+    if (localStorage.getItem(seenKey) === today) return;
+  } catch {}
+  const bdayMembers = members.filter(p => String(p.birthday_mmdd || '').trim() === mmdd);
+  if (!bdayMembers.length) return;
+  const isMyBday = bdayMembers.some(p => p.id === me.id);
+  const otherNames = bdayMembers.filter(p => p.id !== me.id).map(p => p.name);
+  birthdayModalShowing = true;
+  try { localStorage.setItem(seenKey, today); } catch {}
+  if (isMyBday) {
+    const alsoNote = otherNames.length
+      ? `<div style="margin-top:8px;font-size:13px;color:var(--accent);font-weight:600">함께 생일인 멤버: ${esc(otherNames.join(', '))}님</div>`
+      : '';
+    openSheet(`
+      <div class="sheet-head"><h3 class="sheet-title" style="color:var(--accent)">🎂 생일 축하해요!</h3><button class="icon-pill" id="bdayClose" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+      <div style="padding:18px 16px;border-radius:14px;background:linear-gradient(135deg,#EEF2FF,#FDF2F8);border:1px solid #E0E7FF;text-align:center">
+        <div style="font-size:36px;line-height:1;margin-bottom:10px">🎉🎂✨</div>
+        <div style="font-size:17px;font-weight:800;color:#1E1B4B;margin-bottom:6px">오늘은 ${esc(me.name)}님의 생일이에요!</div>
+        <div style="font-size:13.5px;color:#475569;line-height:1.55">Quiet Log 멤버 모두가 진심으로 축하해요.<br>행복하고 즐거운 하루 보내세요!</div>
+        ${alsoNote}
+      </div>
+      <div class="sheet-actions"><button class="primary-btn" id="bdayAck" style="width:100%">고마워요! 🎉</button></div>
+    `, () => {
+      const done = () => { birthdayModalShowing = false; closeSheet(); };
+      document.getElementById('bdayAck').onclick = done;
+      const cl = document.getElementById('bdayClose');
+      if (cl) cl.onclick = done;
+    });
+  } else {
+    const namesText = otherNames.join(', ');
+    openSheet(`
+      <div class="sheet-head"><h3 class="sheet-title">🎉 오늘은 생일이에요!</h3><button class="icon-pill" id="bdayClose" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+      <div style="padding:18px 16px;border-radius:14px;background:linear-gradient(135deg,#FFFBEB,#FEF3C7);border:1px solid #FDE68A;text-align:center">
+        <div style="font-size:34px;line-height:1;margin-bottom:10px">🎂🎈</div>
+        <div style="font-size:16.5px;font-weight:800;color:#78350F;margin-bottom:6px">오늘은 ${esc(namesText)}님의 생일이에요!</div>
+        <div style="font-size:13.5px;color:#92400E;line-height:1.55">따뜻한 축하 한마디 건네 보는 건 어떨까요?</div>
+      </div>
+      <div class="sheet-actions"><button class="primary-btn" id="bdayAck" style="width:100%">확인했어요 🎂</button></div>
+    `, () => {
+      const done = () => { birthdayModalShowing = false; closeSheet(); };
+      document.getElementById('bdayAck').onclick = done;
+      const cl = document.getElementById('bdayClose');
+      if (cl) cl.onclick = done;
+    });
+  }
 }
 
 function hasNewInTab(tab) {
@@ -1922,6 +1979,7 @@ function renderAll() {
     }
   }
   checkPendingAlert();
+  checkBirthdayPopup();
 }
 
 function switchTab(tab) {
