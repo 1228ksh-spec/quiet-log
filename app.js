@@ -1192,7 +1192,10 @@ function renderCalendar(root) {
       return `<div class="${tCls}">${(tIdx === 0 || dow === 0) ? esc(t.title) : ''}</div>`;
     }).join('');
 
-    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span>${holHtml}${tripBarsHtml}<div class="cal-dot-row">${dayMeetups.map(() => '<span class="cal-dot"></span>').join('')}${singleTrips.map(() => '<span class="cal-dot trip"></span>').join('')}</div>`;
+    const singleTripsHtml = singleTrips.map(t => `<div class="cal-span trip start end">${esc(t.title)}</div>`).join('');
+    const meetupsHtml = dayMeetups.map(m => `<div class="cal-span meetup">${esc(m.title)}</div>`).join('');
+
+    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span>${holHtml}${tripBarsHtml}${singleTripsHtml}${meetupsHtml}`;
     grid.appendChild(cell);
   }
   root.appendChild(card);
