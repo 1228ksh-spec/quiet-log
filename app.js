@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.133 (Beta)';
+const APP_VERSION = 'v0.9.0.134 (Beta)';
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -477,9 +477,15 @@ async function patchItem(kind, id, patch) {
 }
 
 async function insertRow(kind, row) {
-  const { error } = await sb.from(TABLE_OF[kind]).insert(row);
+  const { data: inserted, error } = await sb.from(TABLE_OF[kind]).insert(row).select('id').maybeSingle();
   if (error) { showToast('저장 실패: ' + error.message); return false; }
   await refreshAll(true);
+  const newId = inserted && inserted.id ? inserted.id : '';
+  const postTitle = row.title || '새 글';
+  const postBody = row.body || row.note || '';
+  const tabKey = (kind === 'board' && row.tag === '공지') ? 'notices' : kind;
+  const mentionedIds = await sendMentionPushes(`${postTitle}\n${postBody}`, postTitle, tabKey, newId);
+  sendNewPostPush(tabKey, postTitle, newId, mentionedIds);
   return true;
 }
 
@@ -700,22 +706,22 @@ async function sendMentionPushes(text, targetTitle, kind, itemId) {
   return ids;
 }
 
-async function sendCommentPush(targetTitle, commentText, kind, itemId, excludeUserIds) {
+async function sendNewPostPush(tabKey, postTitle, itemId, excludeUserIds) {
   try {
     const { data: { session } } = await sb.auth.getSession();
     if (!session || !session.access_token) return;
     const validTabs = ['meetups', 'trips', 'board', 'bucket', 'notices'];
-    const targetTab = (kind === 'board' && itemId && board.some(x => x.id === itemId && x.tag === '공지'))
-      ? 'notices'
-      : (validTabs.includes(kind) ? kind : 'meetups');
+    const targetTab = validTabs.includes(tabKey) ? tabKey : 'board';
+    const tabLabel = TAB_LABELS[targetTab] || 'Quiet Log';
     const url = `/?tab=${encodeURIComponent(targetTab)}${itemId ? `&item=${encodeURIComponent(itemId)}` : ''}`;
     fetch('/api/push', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
       body: JSON.stringify({
+        isNewPost: true,
         authorName: me ? me.name : '멤버',
-        targetTitle: targetTitle || 'Quiet Log',
-        commentText: commentText || '새 댓글을 남겼어요',
+        targetTitle: `새 글 · ${tabLabel}`,
+        commentText: postTitle || '새 글이 올라왔어요',
         url,
         excludeUserIds: Array.isArray(excludeUserIds) ? excludeUserIds : [],
       }),
@@ -1215,8 +1221,7 @@ function buildCommentsUI(item, kind) {
       }
       if (prevPhoto) URL.revokeObjectURL(prevPhoto.preview);
       showToast('댓글을 등록했어요');
-      const mentionedIds = await sendMentionPushes(txt, item.title || 'Quiet Log', kind, item.id);
-      sendCommentPush(item.title || 'Quiet Log', txt || '사진을 남겼어요', kind, item.id, mentionedIds);
+      sendMentionPushes(txt, item.title || 'Quiet Log', kind, item.id);
     } catch (e) {
       showToast(e.message || '댓글 등록에 실패했어요');
     } finally {
@@ -2607,7 +2612,7 @@ function openUserGuideSheet() {
       ${sec('04', '댓글 · 사진 · @멘션', [
         row('확인 창', '등록 버튼이나 엔터를 누르면 <b>“댓글을 등록할까요?”</b> 창이 먼저 떠요. 실수로 올라가는 걸 막아 줘요.'),
         row('@멘션', '글이나 댓글에 <b>@이름</b>(예: <code>@승우</code>)을 쓰면 그 사람의 <b>대표색</b>으로 강조돼요. (그냥 이름은 일반 글씨)'),
-        row('멘션 알림', '댓글에 <b>@이름</b>을 남기면 알림을 켜 둔 그 멤버에게 따로 멘션 알림이 가요(일반 댓글 알림과 중복 없음).'),
+        row('멘션 알림', '일반 댓글에는 알림이 울리지 않아요. <b>@이름</b>으로 지목된 멤버와 <b>새 게시글</b>에만 알림이 가요(중복 없음).'),
         row('사진 첨부', '사진 아이콘으로 첨부하세요. ‘사진 준비 중…’ 표시가 끝나면 등록을 누를 수 있어요.'),
         row('수정·삭제', '글과 댓글은 <b>본인이 작성한 것만</b> 수정·삭제할 수 있어요. 수정해도 알림은 다시 안 가요.'),
         row('접기 보기', '댓글이 5개 이상이면 최근 4개만 먼저 보이고, 위 버튼으로 이전 댓글을 펼쳐요.')
@@ -2654,7 +2659,7 @@ document.getElementById('settingsBtn').onclick = () => {
     <div class="mini-section" style="padding:10px 12px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
         <div>
-          <div style="font-size:13px;font-weight:700">🔔 댓글 푸시 알림</div>
+          <div style="font-size:13px;font-weight:700">🔔 새 글 · 멘션 알림</div>
           <div id="setPushHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">확인 중…</div>
         </div>
         <button class="mini-btn" id="setPushBtn" type="button" disabled>불러오는 중</button>

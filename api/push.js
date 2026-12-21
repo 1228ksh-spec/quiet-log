@@ -33,6 +33,7 @@ module.exports = async (req, res) => {
     const targetUserId = body.targetUserId ? String(body.targetUserId).trim() : '';
     const isAlert = !!body.isAlert;
     const isMention = !!body.isMention;
+    const isNewPost = !!body.isNewPost;
     const excludeUserIds = Array.isArray(body.excludeUserIds)
       ? body.excludeUserIds.map(x => String(x || '').trim()).filter(Boolean)
       : [];
@@ -63,6 +64,10 @@ module.exports = async (req, res) => {
     } : isMention ? {
       title: `🔔 ${authorName}님이 언급했어요 · ${targetTitle}`,
       body: commentText,
+      url: safeUrl,
+    } : isNewPost ? {
+      title: `📝 ${targetTitle}`,
+      body: `${authorName}: ${commentText}`,
       url: safeUrl,
     } : {
       title: `💬 ${targetTitle}`,
