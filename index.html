@@ -140,7 +140,7 @@ button:active { transform: scale(0.97); }
 .content {
   max-width: 980px; width: 100%; margin: 0 auto;
   padding: 16px 16px calc(32px + env(safe-area-inset-bottom));
-  display: flex; flex-direction: column; gap: 14px;
+  display: flex; flex-direction: column; gap: 14px; overflow-x: hidden;
 }
 
 .mobile-only { display: flex; flex-direction: column; gap: 10px; }
@@ -803,6 +803,6 @@ button:active { transform: scale(0.97); }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=61"></script>
+<script src="app.js?v=62"></script>
 </body>
 </html>

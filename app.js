@@ -1550,7 +1550,14 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
 
 (function setupTabSwipe() {
   const TAB_ORDER = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
-  let sx = null, sy = null, st = 0, ignore = false;
+  let sx = null, sy = null, st = 0, ignore = false, trackingH = false;
+  const resetMotion = (animate) => {
+    const main = document.getElementById('mainArea');
+    if (!main) return;
+    main.style.transition = animate ? 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease' : 'none';
+    main.style.transform = 'translateX(0)';
+    main.style.opacity = '1';
+  };
   window.addEventListener('touchstart', (e) => {
     if (document.getElementById('appShell').hidden) { sx = null; return; }
     if (document.getElementById('sheetBackdrop').classList.contains('open')) { sx = null; return; }
@@ -1562,26 +1569,44 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
     sx = e.touches[0].clientX;
     sy = e.touches[0].clientY;
     st = Date.now();
+    trackingH = false;
   }, { passive: true });
   window.addEventListener('touchmove', (e) => {
     if (sx === null || ignore || !e.touches.length) return;
     const dx = e.touches[0].clientX - sx;
     const dy = e.touches[0].clientY - sy;
-    if (Date.now() - st > 800) { sx = null; return; }
-    if (Math.abs(dy) > 36 && Math.abs(dy) > Math.abs(dx)) { sx = null; return; }
+    if (Date.now() - st > 800) { sx = null; resetMotion(true); return; }
+    if (!trackingH && Math.abs(dy) > 32 && Math.abs(dy) > Math.abs(dx)) { sx = null; return; }
+    if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.1) trackingH = true;
+    if (!trackingH) return;
+    const idx = TAB_ORDER.indexOf(currentTab);
+    const atEdge = (idx === 0 && dx > 0) || (idx === TAB_ORDER.length - 1 && dx < 0);
+    const shift = Math.max(-72, Math.min(72, dx * (atEdge ? 0.22 : 0.5)));
+    const main = document.getElementById('mainArea');
+    if (main) {
+      main.style.transition = 'none';
+      main.style.transform = `translateX(${shift}px)`;
+      main.style.opacity = String(Math.max(0.7, 1 - Math.abs(shift) / 220));
+    }
     if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-      sx = null;
-      const idx = TAB_ORDER.indexOf(currentTab);
-      if (idx === -1) return;
+      sx = null; trackingH = false;
       const nextIdx = dx < 0 ? idx + 1 : idx - 1;
       if (nextIdx >= 0 && nextIdx < TAB_ORDER.length) {
         switchTab(TAB_ORDER[nextIdx]);
         window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (main) {
+          main.style.transition = 'none';
+          main.style.transform = `translateX(${dx < 0 ? 52 : -52}px)`;
+          main.style.opacity = '0.65';
+          requestAnimationFrame(() => requestAnimationFrame(() => resetMotion(true)));
+        }
+      } else {
+        resetMotion(true);
       }
     }
   }, { passive: true });
-  window.addEventListener('touchend', () => { sx = null; }, { passive: true });
-  window.addEventListener('touchcancel', () => { sx = null; }, { passive: true });
+  window.addEventListener('touchend', () => { if (trackingH) resetMotion(true); sx = null; trackingH = false; }, { passive: true });
+  window.addEventListener('touchcancel', () => { if (trackingH) resetMotion(true); sx = null; trackingH = false; }, { passive: true });
 })();
 
 window.addEventListener('focus', maybeBackgroundRefresh);
