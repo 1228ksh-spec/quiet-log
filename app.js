@@ -74,7 +74,7 @@ const sheet = document.getElementById('sheetContent');
 function openSheet(html, onBind) {
   sheet.innerHTML = html;
   backdrop.classList.add('open');
-  sheet.querySelector('[data-close]')?.addEventListener('click', closeSheet);
+  sheet.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', closeSheet));
   if (onBind) onBind();
 }
 function closeSheet() { backdrop.classList.remove('open'); }
