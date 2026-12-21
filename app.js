@@ -2,7 +2,7 @@
 const SUPABASE_URL = 'https://trfuisdwiegeklfsdvfc.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
-const BOARD_CATEGORIES = ['여행 조율', '일정 조율', '장소 조율', '자유'];
+const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행 아카이브', board: '게시판', bucket: '버킷리스트' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
@@ -1533,7 +1533,7 @@ function openEditNoticeSheet() {
 }
 
 function openAddBoardSheet() {
-  let pickedTag = (boardFilter !== '전체' && BOARD_CATEGORIES.includes(boardFilter)) ? boardFilter : '여행 조율';
+  let pickedTag = (boardFilter !== '전체' && BOARD_CATEGORIES.includes(boardFilter)) ? boardFilter : '여행';
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">게시판 글쓰기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field">
