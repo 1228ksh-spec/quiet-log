@@ -1515,7 +1515,7 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
     if (document.getElementById('appShell').hidden) { sx = null; return; }
     if (document.getElementById('sheetBackdrop').classList.contains('open')) { sx = null; return; }
     if (e.touches.length !== 1) { sx = null; return; }
-    const hScroll = e.target.closest('.cat-chips, .photo-strip');
+    const hScroll = e.target.closest('.photo-strip');
     const canHScroll = hScroll && (hScroll.scrollWidth > hScroll.clientWidth + 4);
     ignore = canHScroll || !!e.target.closest('.mobile-tabs, input, textarea, select');
     if (ignore) { sx = null; return; }
