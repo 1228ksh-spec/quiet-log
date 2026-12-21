@@ -554,8 +554,11 @@ function buildCommentsUI(item, kind) {
   comments.forEach((c, idx) => {
     const row = document.createElement('div');
     row.className = 'comment-item';
+    const isMine = (c.author_id && c.author_id === me.id) || (!c.author_id && c.author === me.name);
+    const bubbleStyle = isMine ? 'flex:1;background:var(--accent-soft)' : 'flex:1;background:var(--ground)';
+    const nameColor = isMine ? 'var(--accent)' : 'var(--text)';
     row.style.cssText = 'gap:4px';
-    row.innerHTML = `<div class="comment-bubble" style="flex:1"><span class="comment-author" style="color:var(--accent);font-weight:700;margin-right:6px">${esc(c.author)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
+    row.innerHTML = `<div class="comment-bubble" style="${bubbleStyle}"><span class="comment-author" style="color:${nameColor};font-weight:700;margin-right:6px">${esc(c.author)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
     const pImg = row.querySelector('.comment-photo-img');
     if (pImg) {
       pImg.onclick = () => openSheet(`<div class="sheet-head"><h3 class="sheet-title">${esc(c.author)}님의 사진</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div><img src="${esc(c.photo)}" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">`);
