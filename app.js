@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.140 (Beta)';
+const APP_VERSION = 'v0.9.0.141 (Beta)';
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -857,19 +857,32 @@ function pendingMeetupCount() {
   }).length;
 }
 
-function hasNewInTab(tab) {
-  if (!me) return false;
+function tabUnreadInfo(tab) {
+  if (!me) return { hasNewPost: false, newCommentCount: 0 };
   const lastSeen = seenTabs[tab] || 0;
   const isNewPost = (it) => (it.createdAt || 0) > lastSeen && it.author_id !== me.id;
-  const isNew = (it) => isNewPost(it)
-    || (it.comments || []).some(c => (c.createdAt || 0) > lastSeen && c.author_id !== me.id);
-  if (tab === 'calendar') return meetups.some(isNewPost);
-  if (tab === 'meetups') return meetups.some(isNew);
-  if (tab === 'trips') return trips.some(isNew);
-  if (tab === 'board') return board.filter(p => p.tag !== '공지').some(isNew);
-  if (tab === 'bucket') return bucket.some(isNew);
-  if (tab === 'notices') return board.filter(p => p.tag === '공지').some(isNew);
-  return false;
+  const items = tab === 'calendar' ? meetups
+    : tab === 'meetups' ? meetups
+    : tab === 'trips' ? trips
+    : tab === 'board' ? board.filter(p => p.tag !== '공지')
+    : tab === 'bucket' ? bucket
+    : tab === 'notices' ? board.filter(p => p.tag === '공지')
+    : [];
+  const hasNewPost = items.some(isNewPost);
+  let newCommentCount = 0;
+  if (tab !== 'calendar') {
+    items.forEach(it => {
+      (it.comments || []).forEach(c => {
+        if ((c.createdAt || 0) > lastSeen && c.author_id !== me.id) newCommentCount++;
+      });
+    });
+  }
+  return { hasNewPost, newCommentCount };
+}
+
+function hasNewInTab(tab) {
+  const info = tabUnreadInfo(tab);
+  return info.hasNewPost || info.newCommentCount > 0;
 }
 
 /* ---------- copy ---------- */
@@ -1405,11 +1418,20 @@ function renderHeaderAndNav() {
       badge.textContent = String(pendingCnt);
       badge.style.cssText = 'min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#D97706;color:#fff;font-size:10px;font-weight:800;line-height:16px;text-align:center;display:inline-flex;align-items:center;justify-content:center';
       btn.appendChild(badge);
-    } else if (tab !== currentTab && hasNewInTab(tab)) {
-      const dot = document.createElement('span');
-      dot.className = 'new-dot';
-      dot.textContent = 'NEW';
-      btn.appendChild(dot);
+    } else if (tab !== currentTab) {
+      const info = tabUnreadInfo(tab);
+      if (info.hasNewPost) {
+        const dot = document.createElement('span');
+        dot.className = 'new-dot';
+        dot.textContent = 'NEW';
+        btn.appendChild(dot);
+      } else if (info.newCommentCount > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'new-dot';
+        badge.textContent = info.newCommentCount > 99 ? '99+' : String(info.newCommentCount);
+        badge.style.cssText = 'min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--accent);color:#fff;font-size:10px;font-weight:800;line-height:16px;text-align:center;display:inline-flex;align-items:center;justify-content:center';
+        btn.appendChild(badge);
+      }
     }
   });
 
