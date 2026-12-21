@@ -288,7 +288,7 @@ const normalizeMeetup = r => ({
 const normalizeTrip = r => ({
   id: r.id, title: r.title, date: r.date, duration: r.duration, place: r.place, budget: r.budget, body: r.body,
   author: r.author_name, author_id: r.author_id, members: r.members || [], photos: r.photos || [],
-  settle: r.settle || {}, comments: r.comments || [], createdAt: Number(r.created_at)
+  ratings: r.ratings || {}, settle: r.settle || {}, comments: r.comments || [], createdAt: Number(r.created_at)
 });
 const normalizeBoard = r => ({
   id: r.id, title: r.title, tag: r.tag, body: r.body, author: r.author_name, author_id: r.author_id,
@@ -887,6 +887,44 @@ function renderCalendar(root) {
 }
 
 /* ---------- render: trips (여행 아카이브) ---------- */
+function buildTripRatingUI(t) {
+  const ratings = t.ratings || {};
+  const entries = Object.entries(ratings).filter(([, v]) => Number(v) >= 1 && Number(v) <= 5);
+  const avg = entries.length ? (entries.reduce((s, [, v]) => s + Number(v), 0) / entries.length).toFixed(1) : null;
+  const myVal = Number(ratings[me.name] || 0);
+  const box = document.createElement('div');
+  box.className = 'mini-section';
+  box.innerHTML = `<div class="mini-head"><span>⭐ 여행 평점</span><span style="font-weight:800;color:var(--text)">${avg ? `평균 ${avg}점 (${entries.length}명)` : '아직 평점 없음'}</span></div>`;
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap';
+  [1, 2, 3, 4, 5].forEach(n => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mini-btn';
+    const filled = n <= myVal;
+    btn.style.cssText = filled
+      ? 'min-height:30px;padding:0 9px;font-size:13px;background:#FEF3C7;border-color:#F59E0B;color:#B45309;font-weight:800'
+      : 'min-height:30px;padding:0 9px;font-size:13px';
+    btn.textContent = filled ? `★ ${n}` : `☆ ${n}`;
+    btn.onclick = async () => {
+      const next = { ...ratings };
+      if (myVal === n) delete next[me.name];
+      else next[me.name] = n;
+      await patchItem('trips', t.id, { ratings: next });
+    };
+    row.appendChild(btn);
+  });
+  box.appendChild(row);
+  if (entries.length) {
+    const who = document.createElement('div');
+    who.className = 'item-meta';
+    who.style.marginTop = '2px';
+    who.textContent = entries.map(([name, v]) => `${name} ★${v}`).join(' · ');
+    box.appendChild(who);
+  }
+  return box;
+}
+
 function renderTrips(root) {
   root.appendChild(buildTabActionBtn('여행 기록 남기기', openAddTripSheet));
   if (!trips.length) {
@@ -917,6 +955,7 @@ function renderTrips(root) {
     `;
     const strip = buildPhotoStrip(t.photos);
     if (strip) card.appendChild(strip);
+    card.appendChild(buildTripRatingUI(t));
     const tools = document.createElement('div');
     tools.className = 'card-tools';
     const copyBtn = document.createElement('button');
