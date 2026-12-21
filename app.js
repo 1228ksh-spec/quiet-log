@@ -1286,7 +1286,14 @@ function removeMemberWithConfirm(p) {
 
 /* ---------- render: meetups ---------- */
 function renderMeetups(root) {
-  const sorted = meetups.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const sorted = meetups.slice().sort((a, b) => {
+    const aPast = formatMeetupDate(a.date, a.time).isPast;
+    const bPast = formatMeetupDate(b.date, b.time).isPast;
+    if (aPast !== bPast) return aPast ? 1 : -1;
+    const aKey = `${a.date || ''} ${a.time || ''}`;
+    const bKey = `${b.date || ''} ${b.time || ''}`;
+    return aPast ? bKey.localeCompare(aKey) : aKey.localeCompare(bKey);
+  });
   const unansweredMeetups = sorted.filter(m => {
     const di = formatMeetupDate(m.date, m.time);
     return !di.isPast && !(m.rsvp && m.rsvp[me.name]);
