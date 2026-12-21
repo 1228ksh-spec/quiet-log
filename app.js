@@ -1365,7 +1365,7 @@ function renderMeetups(root) {
       const rawSt = rsvp[n];
       const st = rawSt || (dInfo.isPast ? 'no' : '');
       const pill = document.createElement('span');
-      pill.className = 'att-pill' + (st === 'yes' ? ' yes' : st === 'maybe' ? ' maybe' : '');
+      pill.className = 'att-pill' + (st === 'yes' ? ' yes' : st === 'maybe' ? ' maybe' : st === 'no' ? ' no' : '');
       pill.textContent = `${n} · ${st === 'yes' ? '참석' : st === 'maybe' ? '미정' : st === 'no' ? '불참' : '대기'}`;
       if (dInfo.isPast && isAdmin()) {
         pill.style.cursor = 'pointer';
@@ -1756,8 +1756,8 @@ function renderTrips(root) {
       const btn = document.createElement('button');
       btn.type = 'button';
       const joined = joinedSet.has(n);
-      btn.className = joined ? 'att-pill yes' : 'att-pill';
-      btn.style.cssText = joined
+      btn.className = joined ? 'att-pill yes' : tripPast ? 'att-pill no' : 'att-pill';
+      btn.style.cssText = (joined || tripPast)
         ? 'cursor:pointer;border:none'
         : 'cursor:pointer;border:1px solid var(--border);background:var(--ground);color:var(--quiet)';
       btn.textContent = joined ? `✓ ${n} · 참석` : tripPast ? `${n} · 불참` : `${n} · 대기`;
