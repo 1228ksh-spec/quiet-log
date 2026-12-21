@@ -54,7 +54,7 @@ function saveLS(key, val) { try { localStorage.setItem('ql_' + key, JSON.stringi
 
 const uid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 
-const TEMP_MASK_RE = /fuck|nigga|shut|ass|sejong/gi;
+const TEMP_MASK_RE = /fuck|nigga|shut|ass|sejong|shit|hell/gi;
 
 function esc(str) {
   const div = document.createElement('div');
