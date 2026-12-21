@@ -2069,19 +2069,6 @@ document.getElementById('membersBtn').onclick = () => {
     <div class="field"><label>이름 (성 포함 · 앱에는 이름만 표시)</label><input id="meNameInp" placeholder="예: 홍길동" value="${esc(me.full_name || me.name || '')}"></div>
     <div class="field"><label>생일 (MM-DD · 캘린더에 🎂로 표시돼요)</label><input id="meBday" maxlength="5" inputmode="numeric" placeholder="예: 12-28" value="${esc(me.birthday_mmdd || '')}"></div>
     ${(notice.text || '').trim() && isNoticeCollapsed((notice.text || '').trim()) ? `<button class="mini-btn" id="reopenNoticeBtn" type="button" style="align-self:flex-start">📢 오늘 접어둔 공지 다시 보기</button>` : ''}
-    <div class="field">
-      <label>내 대표 색 (댓글 말풍선에 적용돼요)</label>
-      <div id="meColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
-    </div>
-    <div class="mini-section" style="padding:10px 12px">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <div>
-          <div style="font-size:13px;font-weight:700">🔔 댓글 푸시 알림</div>
-          <div id="pushStatusHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">확인 중…</div>
-        </div>
-        <button class="mini-btn" id="pushToggleBtn" type="button" disabled>불러오는 중</button>
-      </div>
-    </div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>닫기</button><button class="primary-btn" id="meSaveBday">내 정보 저장</button></div>
     <div class="mini-section">
       <div class="mini-head"><span>🔑 초대코드</span><button class="mini-btn" id="copyInvite">복사</button></div>
@@ -2116,33 +2103,6 @@ document.getElementById('membersBtn').onclick = () => {
       closeSheet();
       showToast('공지를 다시 펼쳤어요');
     };
-    const pBtn = document.getElementById('pushToggleBtn');
-    const pHint = document.getElementById('pushStatusHint');
-    if (pBtn && pHint) {
-      let pushOn = false;
-      const syncPushUI = async () => {
-        const st = await getMyPushStatus();
-        if (!st.supported) {
-          pBtn.textContent = '미지원';
-          pBtn.disabled = true;
-          pHint.textContent = '아이폰은 홈 화면에 추가한 앱에서 켤 수 있어요';
-          return;
-        }
-        pushOn = st.enabled;
-        pBtn.disabled = false;
-        pBtn.textContent = pushOn ? '알림 끄기' : '알림 켜기';
-        pBtn.style.background = pushOn ? 'var(--accent-soft)' : '';
-        pBtn.style.color = pushOn ? 'var(--accent)' : '';
-        pBtn.style.borderColor = pushOn ? 'var(--accent)' : '';
-        pHint.textContent = pushOn ? '새 댓글이 달리면 알림을 받아요' : '원할 때만 켜서 알림을 받을 수 있어요';
-      };
-      syncPushUI();
-      pBtn.onclick = async () => {
-        pBtn.disabled = true;
-        await toggleMyPush(!pushOn);
-        await syncPushUI();
-      };
-    }
     if (isAdmin()) {
       const gSave = document.getElementById('admGroupSave');
       if (gSave) gSave.onclick = async () => {
@@ -2236,34 +2196,13 @@ document.getElementById('membersBtn').onclick = () => {
         });
       }
     }
-    let pickedColor = me.color || '#9333EA';
-    const cpBox = document.getElementById('meColorPick');
-    const drawColors = () => {
-      cpBox.innerHTML = '';
-      MEMBER_COLORS.forEach(c => {
-        const owner = members.find(p => p.id !== me.id && p.color === c.hex);
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.title = owner ? `${c.label} (${owner.name} 사용 중)` : c.label;
-        const active = pickedColor === c.hex;
-        b.style.cssText = `width:32px;height:32px;border-radius:999px;background:${c.hex};color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;border:2px solid ${active ? 'var(--text)' : 'transparent'};box-shadow:${active ? '0 0 0 2px var(--card) inset' : 'none'};opacity:${owner ? '0.32' : '1'};cursor:${owner ? 'not-allowed' : 'pointer'}`;
-        if (owner) b.textContent = owner.name.charAt(0);
-        b.onclick = () => {
-          if (owner) { showToast(`이미 ${owner.name}님이 사용 중인 색이에요`); return; }
-          pickedColor = c.hex;
-          drawColors();
-        };
-        cpBox.appendChild(b);
-      });
-    };
-    drawColors();
     document.getElementById('meSaveBday').onclick = async () => {
       const nm = document.getElementById('meNameInp').value.trim();
       if (!nm) { showToast('이름을 입력해 주세요'); return; }
       const v = normBday(document.getElementById('meBday').value);
       if (v && !validBday(v)) { showToast('생일은 MM-DD 형식으로 입력해 주세요. 예: 12-28'); return; }
       if (!v) { showToast('생일을 입력해 주세요'); return; }
-      const { error } = await sb.from('profiles').update({ name: nm, birthday_mmdd: v, color: pickedColor }).eq('id', me.id);
+      const { error } = await sb.from('profiles').update({ name: nm, birthday_mmdd: v }).eq('id', me.id);
       if (error) {
         if (error.code === '23505') showToast('방금 다른 멤버가 먼저 선택한 색이에요. 다른 색을 골라 주세요');
         else showToast('저장 실패: ' + error.message);
