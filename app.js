@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.119 (Beta)';
+const APP_VERSION = 'v0.9.0.120 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -2035,7 +2035,7 @@ function openAddNoticePostSheet() {
       btn.disabled = true;
       btn.textContent = photos.length ? '사진 올리는 중…' : '등록 중…';
       try {
-        const photoUrls = await uploadPendingPhotos(photos, btn);
+        const photoUrls = await uploadAll(photos);
         const now = new Date();
         const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
         const ok = await insertRow('board', {
@@ -2963,7 +2963,7 @@ function openAddBoardSheet() {
       btn.disabled = true;
       btn.textContent = photos.length ? '사진 올리는 중…' : '등록 중…';
       try {
-        const photoUrls = await uploadPendingPhotos(photos, btn);
+        const photoUrls = await uploadAll(photos);
         const pollOptions = usePoll
           ? pollInp.value.split(',').map(s => s.trim()).filter(Boolean).map(label => ({ label, votes: [], anonymous: pollAnonymous }))
           : [];
@@ -3241,7 +3241,7 @@ function openEditBoardSheet(p) {
       btn.disabled = true;
       btn.textContent = newPhotos.length ? '사진 올리는 중…' : '저장 중…';
       try {
-        const uploaded = await uploadPendingPhotos(newPhotos, btn);
+        const uploaded = await uploadAll(newPhotos);
         const allPhotos = keptUrls.concat(uploaded).slice(0, 4);
         const patch = {
           title, tag: pickedTag, body: document.getElementById('epB').value.trim(),
