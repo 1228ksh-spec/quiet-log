@@ -718,9 +718,11 @@ function checkBirthdayPopup() {
 function hasNewInTab(tab) {
   if (!me) return false;
   const lastSeen = seenTabs[tab] || 0;
-  const isNew = (it) => ((it.createdAt || 0) > lastSeen && it.author_id !== me.id)
+  const isNewPost = (it) => (it.createdAt || 0) > lastSeen && it.author_id !== me.id;
+  const isNew = (it) => isNewPost(it)
     || (it.comments || []).some(c => (c.createdAt || 0) > lastSeen && c.author_id !== me.id);
-  if (tab === 'meetups' || tab === 'calendar') return meetups.some(isNew);
+  if (tab === 'calendar') return meetups.some(isNewPost);
+  if (tab === 'meetups') return meetups.some(isNew);
   if (tab === 'trips') return trips.some(isNew);
   if (tab === 'board') return board.some(isNew);
   if (tab === 'bucket') return bucket.some(isNew);
