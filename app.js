@@ -946,9 +946,6 @@ function renderHeaderAndNav() {
     }
   }
 
-  const editGroupBtn = document.getElementById('editGroupBtn');
-  if (editGroupBtn) editGroupBtn.hidden = !isAdmin();
-
   const sideM = document.getElementById('sideMembers');
   sideM.innerHTML = '';
   members.forEach(p => {
@@ -1824,25 +1821,6 @@ async function uploadAll(photosArr) {
 }
 
 /* ---------- sheets ---------- */
-document.getElementById('editGroupBtn').onclick = () => {
-  if (!isAdmin()) return;
-  openSheet(`
-    <div class="sheet-head"><h3 class="sheet-title">모임 이름 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-    <div class="field"><label>모임 이름</label><input id="fG" value="${esc(groupName)}"></div>
-    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="sG">저장</button></div>
-  `, () => {
-    document.getElementById('sG').onclick = async () => {
-      const v = document.getElementById('fG').value.trim();
-      if (!v) return;
-      const { error } = await sb.from('workspace_settings').update({ group_name: v }).eq('id', 1);
-      if (error) { showToast('저장 실패: ' + error.message); return; }
-      closeSheet();
-      showToast('저장했어요');
-      await refreshAll(true);
-    };
-  });
-};
-
 document.getElementById('membersBtn').onclick = () => {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">내 정보</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
@@ -1876,6 +1854,13 @@ document.getElementById('membersBtn').onclick = () => {
       </div>
     </div>
     <div class="mini-section">
+      <div class="mini-head"><span>✏️ 모임 이름 (관리자 전용)</span></div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <input id="admGroupInp" style="flex:1;min-width:0;border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:13px;background:var(--ground);color:var(--text)" value="${esc(groupName)}">
+        <button class="mini-btn" id="admGroupSave" type="button" style="background:var(--accent-soft);color:var(--accent);border-color:var(--accent)">저장</button>
+      </div>
+    </div>
+    <div class="mini-section">
       <div class="mini-head"><span>🛡️ 멤버 관리 (관리자 전용)</span></div>
       <div id="adminMemberList" style="display:flex;flex-direction:column;gap:8px"></div>
     </div>` : ''}
@@ -1888,6 +1873,17 @@ document.getElementById('membersBtn').onclick = () => {
       showToast('공지를 다시 펼쳤어요');
     };
     if (isAdmin()) {
+      const gSave = document.getElementById('admGroupSave');
+      if (gSave) gSave.onclick = async () => {
+        const v = document.getElementById('admGroupInp').value.trim();
+        if (!v) return;
+        groupName = v;
+        renderAll();
+        closeSheet();
+        const { error } = await sb.from('workspace_settings').update({ group_name: v }).eq('id', 1);
+        if (error) { showToast('저장 실패: ' + error.message); await refreshAll(true); return; }
+        showToast('모임 이름을 바꿨어요');
+      };
       const nSave = document.getElementById('admNoticeSave');
       if (nSave) nSave.onclick = async () => {
         const txt = document.getElementById('admNoticeInp').value.trim();
