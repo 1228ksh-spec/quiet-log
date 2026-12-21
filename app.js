@@ -1958,6 +1958,103 @@ async function uploadAll(photosArr) {
 }
 
 /* ---------- sheets ---------- */
+document.getElementById('settingsBtn').onclick = () => {
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">⚙️ 개인 설정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="mini-section" style="padding:10px 12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div>
+          <div style="font-size:13px;font-weight:700">🔔 댓글 푸시 알림</div>
+          <div id="setPushHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">확인 중…</div>
+        </div>
+        <button class="mini-btn" id="setPushBtn" type="button" disabled>불러오는 중</button>
+      </div>
+    </div>
+    <div class="mini-section" style="padding:10px 12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div>
+          <div style="font-size:13px;font-weight:700">🌙 화면 테마</div>
+          <div id="setThemeHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">${darkMode ? '현재 다크모드 사용 중' : '현재 일반(라이트)모드 사용 중'}</div>
+        </div>
+        <button class="mini-btn" id="setThemeBtn" type="button">${darkMode ? '일반모드로 전환' : '다크모드로 전환'}</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>🎨 내 대표 색 (댓글 말풍선에 적용돼요)</label>
+      <div id="setColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
+    </div>
+    <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
+  `, () => {
+    const pBtn = document.getElementById('setPushBtn');
+    const pHint = document.getElementById('setPushHint');
+    if (pBtn && pHint) {
+      let pushOn = false;
+      const syncPushUI = async () => {
+        const st = await getMyPushStatus();
+        if (!st.supported) {
+          pBtn.textContent = '미지원';
+          pBtn.disabled = true;
+          pHint.textContent = '아이폰은 홈 화면에 추가한 앱에서 켤 수 있어요';
+          return;
+        }
+        pushOn = st.enabled;
+        pBtn.disabled = false;
+        pBtn.textContent = pushOn ? '알림 끄기' : '알림 켜기';
+        pBtn.style.background = pushOn ? 'var(--accent-soft)' : '';
+        pBtn.style.color = pushOn ? 'var(--accent)' : '';
+        pBtn.style.borderColor = pushOn ? 'var(--accent)' : '';
+        pHint.textContent = pushOn ? '새 댓글이 달리면 알림을 받아요' : '기본은 꺼짐 · 원할 때만 켜서 받아요';
+      };
+      syncPushUI();
+      pBtn.onclick = async () => {
+        pBtn.disabled = true;
+        await toggleMyPush(!pushOn);
+        await syncPushUI();
+      };
+    }
+    const tBtn = document.getElementById('setThemeBtn');
+    const tHint = document.getElementById('setThemeHint');
+    if (tBtn && tHint) {
+      tBtn.onclick = () => {
+        darkMode = !darkMode;
+        saveLS('dark', darkMode);
+        applyTheme();
+        tBtn.textContent = darkMode ? '일반모드로 전환' : '다크모드로 전환';
+        tHint.textContent = darkMode ? '현재 다크모드 사용 중' : '현재 일반(라이트)모드 사용 중';
+      };
+    }
+    const cpBox = document.getElementById('setColorPick');
+    if (cpBox) {
+      let pickedColor = me.color || '#9333EA';
+      const drawColors = () => {
+        cpBox.innerHTML = '';
+        MEMBER_COLORS.forEach(c => {
+          const owner = members.find(p => p.id !== me.id && p.color === c.hex);
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.title = owner ? `${c.label} (${owner.name} 사용 중)` : c.label;
+          const active = pickedColor === c.hex;
+          b.style.cssText = `width:32px;height:32px;border-radius:999px;background:${c.hex};color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;border:2px solid ${active ? 'var(--text)' : 'transparent'};box-shadow:${active ? '0 0 0 2px var(--card) inset' : 'none'};opacity:${owner ? '0.32' : '1'};cursor:${owner ? 'not-allowed' : 'pointer'}`;
+          if (owner) b.textContent = owner.name.charAt(0);
+          else if (active) b.textContent = '✓';
+          b.onclick = async () => {
+            if (owner) { showToast(`${owner.name} 님이 사용 중인 색이에요`); return; }
+            pickedColor = c.hex;
+            drawColors();
+            me.color = c.hex;
+            renderAll();
+            const { error } = await sb.from('profiles').update({ color: c.hex }).eq('id', me.id);
+            if (error) { showToast('색상 저장 실패: ' + error.message); await refreshAll(true); return; }
+            showToast('대표 색을 바꿨어요');
+          };
+          cpBox.appendChild(b);
+        });
+      };
+      drawColors();
+    }
+  });
+};
+
 document.getElementById('membersBtn').onclick = () => {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">내 정보</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
