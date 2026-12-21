@@ -830,7 +830,18 @@ function renderNotice() {
       <span class="notice-pill">공지</span>
       <span>${esc(txt)}</span>
     </div>
+    ${isAdmin() ? `<div style="display:flex;gap:6px;flex-shrink:0"><button class="icon-pill" id="editNoticeBtn" style="min-height:28px;padding:0 9px;font-size:12px">수정</button><button class="icon-pill" id="delNoticeBtn" style="min-height:28px;padding:0 9px;font-size:12px;color:#DC2626">삭제</button></div>` : ''}
   `;
+  if (isAdmin()) {
+    document.getElementById('editNoticeBtn').onclick = openEditNoticeSheet;
+    document.getElementById('delNoticeBtn').onclick = async () => {
+      notice.text = '';
+      renderNotice();
+      const { error } = await sb.from('workspace_settings').update({ notice_text: '' }).eq('id', 1);
+      if (error) { showToast('삭제 실패: ' + error.message); await refreshAll(true); return; }
+      showToast('공지를 삭제했어요');
+    };
+  }
 }
 
 function renderHeaderAndNav() {
