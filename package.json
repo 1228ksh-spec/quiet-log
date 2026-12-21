@@ -1,0 +1,7 @@
+{
+  "name": "quiet-log-web",
+  "private": true,
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}

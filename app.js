@@ -514,10 +514,118 @@ function canManage(author, authorId) {
   return isAdmin();
 }
 
+const VAPID_PUBLIC_KEY = 'BJ-9U8-CnDsEW7suhmDv3dz6nP8JHLMkPGdyzRmHQoF7wohjdGIKX6oA2fMqegAuSfduRh0Ub9SWmLtIfvP5yzU';
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+async function getMyPushStatus() {
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return { supported: false, enabled: false };
+  }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) return { supported: true, enabled: false };
+    const { data } = await sb.from('push_subscriptions').select('enabled').eq('endpoint', sub.endpoint).maybeSingle();
+    return { supported: true, enabled: !!(data && data.enabled && Notification.permission === 'granted') };
+  } catch {
+    return { supported: true, enabled: false };
+  }
+}
+
+async function toggleMyPush(enable) {
+  if (!me) return false;
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    showToast('아이폰은 홈 화면에 추가한 앱에서 알림을 켤 수 있어요');
+    return false;
+  }
+  const reg = await navigator.serviceWorker.ready;
+  if (enable) {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') {
+      showToast('브라우저 알림 허용이 필요해요');
+      return false;
+    }
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+      });
+    }
+    const json = sub.toJSON();
+    const { error } = await sb.from('push_subscriptions').upsert({
+      user_id: me.id,
+      endpoint: json.endpoint,
+      p256dh: json.keys.p256dh,
+      auth: json.keys.auth,
+      enabled: true,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'endpoint' });
+    if (error) { showToast('알림 저장 실패: ' + error.message); return false; }
+    showToast('댓글 푸시 알림을 켰어요 🔔');
+    return true;
+  } else {
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      await sb.from('push_subscriptions').update({ enabled: false, updated_at: new Date().toISOString() }).eq('endpoint', sub.endpoint);
+    }
+    showToast('댓글 푸시 알림을 껐어요');
+    return true;
+  }
+}
+
+async function sendCommentPush(targetTitle, commentText) {
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session || !session.access_token) return;
+    fetch('/api/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({
+        authorName: me ? me.name : '멤버',
+        targetTitle: targetTitle || 'Quiet Log',
+        commentText: commentText || '새 댓글을 남겼어요',
+      }),
+    }).catch(() => {});
+  } catch {}
+}
+
+let alertModalShowing = false;
+function checkPendingAlert() {
+  if (!me || !me.pending_alert || alertModalShowing) return;
+  const msg = String(me.pending_alert).trim();
+  if (!msg) return;
+  alertModalShowing = true;
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title" style="color:#DC2626">⚠️ 관리자 안내</h3></div>
+    <div style="padding:14px;border-radius:12px;background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;font-size:14.5px;font-weight:600;line-height:1.55;white-space:pre-wrap">${esc(msg)}</div>
+    <div class="sheet-actions"><button class="primary-btn" id="ackMemberAlert" style="width:100%">확인했어요</button></div>
+  `, () => {
+    document.getElementById('ackMemberAlert').onclick = async () => {
+      me.pending_alert = null;
+      alertModalShowing = false;
+      closeSheet();
+      await sb.rpc('clear_my_alert');
+    };
+  });
+}
+
 function hasNewInTab(tab) {
   if (!me) return false;
   const lastSeen = seenTabs[tab] || 0;
-  const isNew = (it) => (it.createdAt || 0) > lastSeen && it.author_id !== me.id;
+  const isNew = (it) => ((it.createdAt || 0) > lastSeen && it.author_id !== me.id)
+    || (it.comments || []).some(c => (c.createdAt || 0) > lastSeen && c.author_id !== me.id);
   if (tab === 'meetups' || tab === 'calendar') return meetups.some(isNew);
   if (tab === 'trips') return trips.some(isNew);
   if (tab === 'board') return board.some(isNew);
@@ -820,9 +928,10 @@ function buildCommentsUI(item, kind) {
         delete pendingCommentPhotos[itemKey];
       }
       const next = (item.comments || []).concat([{
-        author: me.name, author_id: me.id, text: txt, ...(photoUrl ? { photo: photoUrl } : {})
+        author: me.name, author_id: me.id, text: txt, createdAt: Date.now(), ...(photoUrl ? { photo: photoUrl } : {})
       }]);
       await patchItem(kind, item.id, { comments: next });
+      sendCommentPush(item.title || 'Quiet Log', txt || '사진을 남겼어요');
     } catch (e) {
       showToast(e.message || '댓글 등록에 실패했어요');
     } finally {
@@ -1690,6 +1799,7 @@ function renderAll() {
   else if (currentTab === 'trips') renderTrips(main);
   else if (currentTab === 'board') renderBoard(main);
   else renderBucket(main);
+  checkPendingAlert();
 }
 
 function switchTab(tab) {
@@ -1865,6 +1975,15 @@ document.getElementById('membersBtn').onclick = () => {
       <label>내 대표 색 (댓글 말풍선에 적용돼요)</label>
       <div id="meColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
     </div>
+    <div class="mini-section" style="padding:10px 12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div>
+          <div style="font-size:13px;font-weight:700">🔔 댓글 푸시 알림</div>
+          <div id="pushStatusHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">확인 중…</div>
+        </div>
+        <button class="mini-btn" id="pushToggleBtn" type="button" disabled>불러오는 중</button>
+      </div>
+    </div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>닫기</button><button class="primary-btn" id="meSaveBday">내 정보 저장</button></div>
     <div class="mini-section">
       <div class="mini-head"><span>🔑 초대코드</span><button class="mini-btn" id="copyInvite">복사</button></div>
@@ -1899,6 +2018,33 @@ document.getElementById('membersBtn').onclick = () => {
       closeSheet();
       showToast('공지를 다시 펼쳤어요');
     };
+    const pBtn = document.getElementById('pushToggleBtn');
+    const pHint = document.getElementById('pushStatusHint');
+    if (pBtn && pHint) {
+      let pushOn = false;
+      const syncPushUI = async () => {
+        const st = await getMyPushStatus();
+        if (!st.supported) {
+          pBtn.textContent = '미지원';
+          pBtn.disabled = true;
+          pHint.textContent = '아이폰은 홈 화면에 추가한 앱에서 켤 수 있어요';
+          return;
+        }
+        pushOn = st.enabled;
+        pBtn.disabled = false;
+        pBtn.textContent = pushOn ? '알림 끄기' : '알림 켜기';
+        pBtn.style.background = pushOn ? 'var(--accent-soft)' : '';
+        pBtn.style.color = pushOn ? 'var(--accent)' : '';
+        pBtn.style.borderColor = pushOn ? 'var(--accent)' : '';
+        pHint.textContent = pushOn ? '새 댓글이 달리면 알림을 받아요' : '원할 때만 켜서 알림을 받을 수 있어요';
+      };
+      syncPushUI();
+      pBtn.onclick = async () => {
+        pBtn.disabled = true;
+        await toggleMyPush(!pushOn);
+        await syncPushUI();
+      };
+    }
     if (isAdmin()) {
       const gSave = document.getElementById('admGroupSave');
       if (gSave) gSave.onclick = async () => {
@@ -1962,6 +2108,27 @@ document.getElementById('membersBtn').onclick = () => {
             });
           };
           row.appendChild(renBtn);
+          const warnBtn = document.createElement('button');
+          warnBtn.className = 'mini-btn';
+          warnBtn.style.cssText = 'color:#B45309;border-color:#FCD34D;background:#FEF3C7';
+          warnBtn.textContent = '경고';
+          warnBtn.onclick = () => {
+            openSheet(`
+              <div class="sheet-head"><h3 class="sheet-title">⚠️ ${esc(p.name)} 님에게 경고 팝업</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+              <div class="field"><label>전달할 안내 문구 (접속 시 화면에 바로 떠요)</label><textarea id="admWarnInp" rows="3" placeholder="예: 욕설 금지! 바르고 고운 말 쓰기 😊"></textarea></div>
+              <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="admWarnSend">보내기</button></div>
+            `, () => {
+              document.getElementById('admWarnSend').onclick = async () => {
+                const msg = document.getElementById('admWarnInp').value.trim();
+                if (!msg) { showToast('문구를 입력해 주세요'); return; }
+                const { error } = await sb.rpc('send_member_alert', { target_id: p.id, msg });
+                if (error) { showToast('전송 실패: ' + error.message); return; }
+                closeSheet();
+                showToast(`${p.name} 님에게 경고 팝업을 보냈어요`);
+              };
+            });
+          };
+          row.appendChild(warnBtn);
           const delBtn = document.createElement('button');
           delBtn.className = 'mini-btn danger';
           delBtn.textContent = '삭제';
