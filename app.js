@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.137 (Beta)';
+const APP_VERSION = 'v0.9.0.138 (Beta)';
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -818,6 +818,16 @@ function checkBirthdayPopup() {
   }
 }
 
+function pendingMeetupCount() {
+  if (!me || !Array.isArray(meetups)) return 0;
+  return meetups.filter(m => {
+    const dInfo = formatMeetupDate(m.date, m.time);
+    if (dInfo && dInfo.isPast) return false;
+    const rsvp = m.rsvp || {};
+    return !rsvp[me.name];
+  }).length;
+}
+
 function hasNewInTab(tab) {
   if (!me) return false;
   const lastSeen = seenTabs[tab] || 0;
@@ -1359,7 +1369,14 @@ function renderHeaderAndNav() {
     btn.classList.toggle('active', tab === currentTab);
     const oldDot = btn.querySelector('.new-dot');
     if (oldDot) oldDot.remove();
-    if (tab !== currentTab && hasNewInTab(tab)) {
+    const pendingCnt = tab === 'meetups' ? pendingMeetupCount() : 0;
+    if (pendingCnt > 0) {
+      const badge = document.createElement('span');
+      badge.className = 'new-dot';
+      badge.textContent = String(pendingCnt);
+      badge.style.cssText = 'min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#D97706;color:#fff;font-size:10px;font-weight:800;line-height:16px;text-align:center;display:inline-flex;align-items:center;justify-content:center';
+      btn.appendChild(badge);
+    } else if (tab !== currentTab && hasNewInTab(tab)) {
       const dot = document.createElement('span');
       dot.className = 'new-dot';
       dot.textContent = 'NEW';
