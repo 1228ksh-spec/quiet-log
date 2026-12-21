@@ -15,7 +15,7 @@ create table if not exists public.workspace_settings (
 );
 
 insert into public.workspace_settings (id, group_name, notice_text, invite_code)
-values (1, 'Quiet Log', '승우 불 127일째 🔥', 'QUIET2026')
+values (1, 'Quiet Log', '승우 불 127일째 🔥', 'CHANGE_ME')
 on conflict (id) do nothing;
 
 create table if not exists public.meetups (
