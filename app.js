@@ -790,7 +790,21 @@ function buildSettleToggle(item, kind) {
 }
 
 let pickingFile = false;
+let pickingFileTimer = null;
+let commentBusyCount = 0;
 const pendingCommentPhotos = {};
+const pendingCommentDrafts = {};
+const pendingCommentCompressing = {};
+
+function startPickingFile() {
+  pickingFile = true;
+  if (pickingFileTimer) clearTimeout(pickingFileTimer);
+  pickingFileTimer = setTimeout(() => { pickingFile = false; pickingFileTimer = null; }, 180000);
+}
+function endPickingFile(delayMs = 1500) {
+  if (pickingFileTimer) clearTimeout(pickingFileTimer);
+  pickingFileTimer = setTimeout(() => { pickingFile = false; pickingFileTimer = null; }, delayMs);
+}
 
 const MEMBER_COLORS = [
   { hex: '#9333EA', label: '퍼플' },
@@ -919,9 +933,19 @@ function buildCommentsUI(item, kind) {
   const fileInp = form.querySelector('input[type="file"]');
   const inp = form.querySelector('.comment-input');
   const sendBtn = form.querySelector('.comment-send');
+  if (pendingCommentDrafts[itemKey]) inp.value = pendingCommentDrafts[itemKey];
+  inp.addEventListener('input', () => { pendingCommentDrafts[itemKey] = inp.value; });
   const drawPrev = () => {
     const p = pendingCommentPhotos[itemKey];
+    const comp = !!pendingCommentCompressing[itemKey];
     prevRow.innerHTML = '';
+    if (comp) {
+      prevRow.style.display = 'flex';
+      prevRow.innerHTML = `<span style="font-size:12px;color:var(--accent)">⏳ 사진 준비 중… 잠시만 기다려 주세요</span>`;
+      sendBtn.disabled = true;
+      return;
+    }
+    sendBtn.disabled = sending;
     if (!p) { prevRow.style.display = 'none'; return; }
     prevRow.style.display = 'flex';
     prevRow.innerHTML = `<div class="photo-preview-wrap" style="width:54px;height:54px"><img src="${p.preview}"><button type="button">×</button></div><span style="font-size:11px;color:var(--quiet)">사진 첨부됨</span>`;
@@ -931,53 +955,77 @@ function buildCommentsUI(item, kind) {
       drawPrev();
     };
   };
+  let sending = false;
   drawPrev();
   fileLabel.addEventListener('click', () => {
-    pickingFile = true;
-    setTimeout(() => { pickingFile = false; }, 10000);
+    startPickingFile();
   });
   fileInp.onchange = async () => {
-    pickingFile = true;
+    startPickingFile();
     const f = fileInp.files && fileInp.files[0];
     fileInp.value = '';
-    if (!f) { pickingFile = false; return; }
+    if (!f) { endPickingFile(800); return; }
+    pendingCommentCompressing[itemKey] = true;
+    commentBusyCount++;
+    drawPrev();
     try {
       const blob = await compressImageBlob(f, 720, 0.65);
       if (pendingCommentPhotos[itemKey]) URL.revokeObjectURL(pendingCommentPhotos[itemKey].preview);
-      pendingCommentPhotos[itemKey] = { blob, preview: URL.createObjectURL(blob) };
+      pendingCommentPhotos[itemKey] = { blob, preview: URL.createObjectURL(blob), url: '' };
+    } catch (e) {
+      showToast('사진을 처리하지 못했어요: ' + (e && e.message ? e.message : '다시 시도해 주세요'));
+    } finally {
+      delete pendingCommentCompressing[itemKey];
+      commentBusyCount = Math.max(0, commentBusyCount - 1);
       drawPrev();
-    } catch (e) { showToast('사진을 처리하지 못했어요'); }
-    finally { setTimeout(() => { pickingFile = false; }, 1000); }
+      endPickingFile(1200);
+    }
   };
-  let sending = false;
   const doSend = async () => {
     const p = pendingCommentPhotos[itemKey];
     const txt = inp.value.trim();
+    if (pendingCommentCompressing[itemKey]) { showToast('사진을 준비하는 중이에요. 잠시 후 다시 눌러 주세요'); return; }
     if ((!txt && !p) || sending) return;
     sending = true;
+    commentBusyCount++;
     sendBtn.disabled = true;
     sendBtn.textContent = p ? '올리는 중…' : '등록 중…';
     try {
-      let photoUrl = '';
-      if (p) {
+      let photoUrl = (p && p.url) ? p.url : '';
+      if (p && !photoUrl) {
         photoUrl = await uploadPhotoBlob(p.blob);
-        URL.revokeObjectURL(p.preview);
-        delete pendingCommentPhotos[itemKey];
+        p.url = photoUrl;
       }
-      const next = (item.comments || []).concat([{
+      // Always fetch latest comments from DB so concurrent commenters never overwrite each other
+      let baseComments = item.comments || [];
+      const { data: latestRow, error: latestErr } = await sb.from(TABLE_OF[kind]).select('comments').eq('id', item.id).maybeSingle();
+      if (!latestErr && latestRow && Array.isArray(latestRow.comments)) {
+        baseComments = latestRow.comments;
+      }
+      const next = baseComments.concat([{
         author: me.name, author_id: me.id, text: txt, createdAt: Date.now(), ...(photoUrl ? { photo: photoUrl } : {})
       }]);
-      await patchItem(kind, item.id, { comments: next });
+      const ok = await patchItem(kind, item.id, { comments: next });
+      if (!ok) return;
+      if (pendingCommentPhotos[itemKey]) {
+        URL.revokeObjectURL(pendingCommentPhotos[itemKey].preview);
+        delete pendingCommentPhotos[itemKey];
+      }
+      delete pendingCommentDrafts[itemKey];
+      inp.value = '';
+      showToast('댓글을 등록했어요');
       sendCommentPush(item.title || 'Quiet Log', txt || '사진을 남겼어요', kind, item.id);
     } catch (e) {
       showToast(e.message || '댓글 등록에 실패했어요');
     } finally {
       sending = false;
-      sendBtn.disabled = false;
+      commentBusyCount = Math.max(0, commentBusyCount - 1);
+      sendBtn.disabled = !!pendingCommentCompressing[itemKey];
       sendBtn.textContent = '등록';
     }
   };
   const send = () => {
+    if (pendingCommentCompressing[itemKey]) { showToast('사진을 준비하는 중이에요. 잠시 후 다시 눌러 주세요'); return; }
     const p = pendingCommentPhotos[itemKey];
     const txt = inp.value.trim();
     if ((!txt && !p) || sending) return;
@@ -1952,7 +2000,8 @@ window.addEventListener('focus', maybeBackgroundRefresh);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybeBackgroundRefresh(); });
 function maybeBackgroundRefresh() {
   if (!me || document.getElementById('appShell').hidden) return;
-  if (pickingFile || Object.keys(pendingCommentPhotos).length) return;
+  if (pickingFile || commentBusyCount > 0 || Object.keys(pendingCommentPhotos).length || Object.keys(pendingCommentCompressing).length) return;
+  if (Object.values(pendingCommentDrafts).some(v => v && v.trim())) return;
   if (document.getElementById('sheetBackdrop').classList.contains('open')) return;
   const ae = document.activeElement;
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
@@ -1960,7 +2009,20 @@ function maybeBackgroundRefresh() {
 }
 
 /* ---------- photos ---------- */
-function compressImageBlob(file, maxW = 1000, quality = 0.78) {
+async function compressImageBlob(file, maxW = 1000, quality = 0.78) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, maxW / bitmap.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      if (bitmap.close) bitmap.close();
+      const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', quality));
+      if (blob) return blob;
+    } catch {}
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('파일을 읽지 못했어요'));
@@ -1970,8 +2032,8 @@ function compressImageBlob(file, maxW = 1000, quality = 0.78) {
       img.onload = () => {
         const scale = Math.min(1, maxW / img.width);
         const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
         canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
         canvas.toBlob(b => b ? resolve(b) : reject(new Error('이미지 변환에 실패했어요')), 'image/jpeg', quality);
       };
