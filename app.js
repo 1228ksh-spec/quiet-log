@@ -67,7 +67,8 @@ function applyTheme() {
   const btn = document.getElementById('authThemeBtn');
   if (btn) btn.textContent = darkMode ? '라이트모드' : '다크모드';
 }
-document.getElementById('themeBtn').onclick = () => { darkMode = !darkMode; saveLS('dark', darkMode); applyTheme(); };
+const _themeBtn = document.getElementById('themeBtn');
+if (_themeBtn) _themeBtn.onclick = () => { darkMode = !darkMode; saveLS('dark', darkMode); applyTheme(); };
 (function setupPullToRefresh() {
   const ptr = document.getElementById('ptrPill');
   if (!ptr) return;
