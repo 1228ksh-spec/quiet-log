@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.112 (Beta)';
+const APP_VERSION = 'v0.9.0.113 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -1947,7 +1947,7 @@ function renderBoard(root) {
 function renderNotices(root) {
   const hint = document.createElement('div');
   hint.style.cssText = 'padding:11px 13px;border-radius:12px;background:var(--accent-soft);border:1px solid var(--border);font-size:12.5px;color:var(--text);line-height:1.55';
-  hint.innerHTML = '📌 <b>상시 공지사항</b> · 사진 클라우드 주소, 공통 규칙 등 우리 모두가 계속 봐야 하는 내용을 모아 두는 공간이에요. (상단 한 줄 공지는 일시적 안내용)<div style="margin-top:5px;color:#B45309;font-weight:700">⚠️ 장난 글·도배는 삼가 주세요. 공지사항은 관리자가 수정·삭제할 수 있어요.</div>';
+  hint.innerHTML = '📌 <b>상시 공지사항</b> · 사진 클라우드 주소, 공통 규칙 등 우리 모두가 계속 봐야 하는 내용을 모아 두는 공간이에요. (상단 한 줄 공지는 일시적 안내용)<div style="margin-top:5px;color:#B45309;font-weight:700">⚠️ 장난 글·도배는 삼가. 공지사항은 관리자가 수정·삭제 가능.</div>';
   root.appendChild(hint);
 
   root.appendChild(buildTabActionBtn('공지 올리기', openAddNoticePostSheet));
@@ -2010,7 +2010,7 @@ function openAddNoticePostSheet() {
   const photos = [];
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">📌 공지사항 올리기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-    <div style="padding:9px 11px;border-radius:10px;background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;font-size:12px;font-weight:700;line-height:1.45;margin-bottom:4px">⚠️ 모두가 계속 참고하는 공간이에요. 장난 글·도배는 삼가 주세요! (관리자가 수정·삭제할 수 있어요)</div>
+    <div style="padding:9px 11px;border-radius:10px;background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;font-size:12px;font-weight:700;line-height:1.45;margin-bottom:4px">⚠️ 장난 글·도배는 삼가. 공지사항은 관리자가 수정·삭제 가능.</div>
     <div class="field"><label>제목</label><input id="npT" placeholder="예: 공유 사진 클라우드 주소"></div>
     <div class="field"><label>내용 (링크를 넣으면 자동으로 눌리는 주소가 돼요)</label><textarea id="npB" placeholder="예: https://...&#10;비밀번호나 사용 방법 등"></textarea></div>
     <div class="field">
