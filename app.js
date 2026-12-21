@@ -28,7 +28,7 @@ let seenTabs = {};
 let darkMode = loadLS('ql_dark', false);
 let boardFilter = '전체';
 let bucketFilter = '전체';
-let bucketSort = 'desc'; // 'desc' = 하트 많은순, 'asc' = 하트 적은순
+let bucketSort = 'desc'; // 'desc' = 하트 많은순, 'asc' = 하트 적은순, 'latest' = 최신순
 let calMemberFilter = '전체';
 let currentTab = 'meetups';
 let calYear = new Date().getFullYear();
@@ -1086,6 +1086,7 @@ function renderBucket(root) {
   const boardEl = document.createElement('div');
   boardEl.className = 'grid-two';
   const todo = filtered.filter(b => !b.done).sort((a, b) => {
+    if (bucketSort === 'latest') return (b.createdAt || 0) - (a.createdAt || 0);
     const diff = (b.votes || []).length - (a.votes || []).length;
     return bucketSort === 'asc' ? -diff : diff;
   });
@@ -1104,8 +1105,11 @@ function renderBucket(root) {
       const sortBtn = document.createElement('button');
       sortBtn.className = 'mini-btn';
       sortBtn.style.cssText = 'margin-left:auto;min-height:26px;padding:0 9px;font-size:11px';
-      sortBtn.textContent = bucketSort === 'desc' ? '❤️ 많은순 ↓' : '❤️ 적은순 ↑';
-      sortBtn.onclick = () => { bucketSort = bucketSort === 'desc' ? 'asc' : 'desc'; renderAll(); };
+      sortBtn.textContent = bucketSort === 'desc' ? '❤️ 많은순' : bucketSort === 'asc' ? '❤️ 적은순' : '🕒 최신순';
+      sortBtn.onclick = () => {
+        bucketSort = bucketSort === 'desc' ? 'asc' : bucketSort === 'asc' ? 'latest' : 'desc';
+        renderAll();
+      };
       head.appendChild(sortBtn);
     }
     colBox.appendChild(head);
