@@ -1312,7 +1312,7 @@ function buildTripRatingUI(t) {
   const canRate = (t.members || []).includes(me.name);
   const box = document.createElement('div');
   box.className = 'mini-section';
-  box.innerHTML = `<div class="mini-head" style="align-items:center"><span>⭐ 여행 평점</span>${avg ? `<span style="display:inline-flex;align-items:baseline;gap:5px;padding:3px 10px;border-radius:999px;background:#FEF3C7;border:1px solid #F59E0B;color:#B45309;font-weight:800;font-size:15px">★ ${avg}<span style="font-size:11px;font-weight:600;color:#92400E">(${entries.length}명)</span></span>` : '<span style="font-size:12px;color:var(--muted)">아직 평점 없음</span>'}</div>`;
+  box.innerHTML = `<div class="mini-head" style="align-items:center"><span>⭐ 여행 평점</span><span style="font-size:12px;color:var(--muted)">${avg ? `${entries.length}명 참여` : '아직 평점 없음'}</span></div>`;
   if (canRate) {
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap';
