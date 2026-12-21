@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.120 (Beta)';
+const APP_VERSION = 'v0.9.0.121 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -2389,7 +2389,7 @@ function openUserGuideSheet() {
       <div style="display:flex;flex-direction:column;gap:7px">${body}</div>
     </div>`;
   openSheet(`
-    <div class="sheet-head"><h3 class="sheet-title">📖 Quiet Log 사용 설명서</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="sheet-head"><h3 class="sheet-title">📖 Quiet Log 이용 가이드</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <p style="margin:0 0 12px;font-size:13px;color:var(--quiet);line-height:1.5">Quiet Log가 처음이신가요? 꼭 필요한 기능만 알기 쉽게 정리했어요.</p>
     <div style="display:flex;flex-direction:column;gap:12px">
       <div style="border:1.5px solid var(--accent);border-radius:14px;padding:14px;background:var(--accent-soft);display:flex;flex-direction:column;gap:8px">
@@ -2478,7 +2478,7 @@ document.getElementById('settingsBtn').onclick = () => {
       <div style="font-size:11.5px;color:var(--muted);line-height:1.45;margin:-2px 0 6px">댓글 말풍선과 내 이름 등 나를 한눈에 구분하는 고유 색이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.</div>
       <div id="setColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
     </div>
-    <button class="ghost-btn" id="setGuideBtn" type="button" style="width:100%;justify-content:center">📖 Quiet Log 사용 설명서 보기</button>
+    <button class="ghost-btn" id="setGuideBtn" type="button" style="width:100%;justify-content:center">📖 Quiet Log 이용 가이드 보기</button>
     <div style="text-align:center;font-size:11.5px;color:var(--faint);padding-top:2px;line-height:1.45">Quiet Log <b>${esc(APP_VERSION)}</b><br>2027.01.01 v1.0.0.0 정식 오픈 예정</div>
     <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
   `, () => {
