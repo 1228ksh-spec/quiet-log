@@ -8,6 +8,12 @@ const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
 
+function renderPlaceLink(place, fallback = '장소 미정') {
+  const p = (place || '').trim();
+  if (!p || p === '장소 미정' || p === '-') return esc(p || fallback);
+  return `<a href="https://map.naver.com/p/search/${encodeURIComponent(p)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px" title="네이버지도에서 보기">${esc(p)}</a>`;
+}
+
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
@@ -991,7 +997,7 @@ function renderMeetups(root) {
           </div>
           <h3 class="item-title">${esc(m.title)}</h3>
           <div class="item-meta">
-            <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-map-pin"></use></svg>${esc(m.place || '장소 미정')}</span>
+            <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-map-pin"></use></svg>${renderPlaceLink(m.place, '장소 미정')}</span>
             <span class="meta-piece">작성 · ${esc(displayAuthor(m.author, m.author_id))}</span>
           </div>
         </div>
@@ -1196,6 +1202,18 @@ function renderCalendar(root) {
     const meetupsHtml = dayMeetups.map(m => `<div class="cal-span meetup">${esc(m.title)}</div>`).join('');
 
     cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span>${holHtml}${tripBarsHtml}${singleTripsHtml}${meetupsHtml}`;
+    cell.style.cursor = 'pointer';
+    cell.onclick = () => {
+      const target = root.querySelector(`[data-ev-date="${ds}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.style.transition = 'box-shadow 0.25s ease';
+        target.style.boxShadow = '0 0 0 2px var(--accent)';
+        setTimeout(() => { target.style.boxShadow = ''; }, 1100);
+      } else {
+        openAddMeetupSheet(ds);
+      }
+    };
     grid.appendChild(cell);
   }
   root.appendChild(card);
@@ -1211,6 +1229,7 @@ function renderCalendar(root) {
       if (ev.holName) {
         const c = document.createElement('div');
         c.className = 'card';
+        c.dataset.evDate = ev.ds;
         c.style.padding = '10px 14px';
         c.innerHTML = `<div class="item-head"><div><h3 class="item-title" style="color:#EF4444;font-size:14px">🗓️ ${esc(ev.holName)}</h3><div class="item-meta"><span>${esc(ev.ds)}</span></div></div><span class="badge" style="background:#FEE2E2;color:#DC2626">공휴일</span></div>`;
         evList.appendChild(c);
@@ -1218,12 +1237,14 @@ function renderCalendar(root) {
       (ev.dayBdays || []).forEach(name => {
         const c = document.createElement('div');
         c.className = 'card';
+        c.dataset.evDate = ev.ds;
         c.innerHTML = `<div class="item-head"><div><h3 class="item-title">🎂 ${esc(name)} 님 생일</h3><div class="item-meta"><span>${esc(ev.ds)}</span><span>매년 함께 축하해요 🎉</span></div></div><span class="badge pink">생일</span></div>`;
         evList.appendChild(c);
       });
       ev.dayMeetups.forEach(m => {
         const c = document.createElement('div');
         c.className = 'card';
+        c.dataset.evDate = ev.ds;
         c.style.cursor = 'pointer';
         c.innerHTML = `<div class="item-head"><div><h3 class="item-title">${esc(m.title)}</h3><div class="item-meta"><span>${esc(m.date)} ${esc(m.time || '')}</span><span>${esc(m.place || '')}</span></div></div><span class="badge blue">예정 모임</span></div>`;
         c.onclick = () => { switchTab('meetups'); };
@@ -1234,6 +1255,7 @@ function renderCalendar(root) {
         seenTripIds.add(t.id);
         const c = document.createElement('div');
         c.className = 'card';
+        c.dataset.evDate = ev.ds;
         c.style.cursor = 'pointer';
         c.innerHTML = `<div class="item-head"><div><h3 class="item-title">${esc(t.title)}</h3><div class="item-meta"><span>${esc(t.date)} · ${esc(t.duration || '당일')}</span><span>${esc(t.place || '')}</span></div></div><span class="badge amber">여행</span></div>`;
         c.onclick = () => { switchTab('trips'); };
@@ -1307,7 +1329,7 @@ function renderTrips(root) {
           <h3 class="item-title">${esc(t.title)}</h3>
           <div class="item-meta">
             <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-calendar"></use></svg>기간 · ${esc(t.date)} (${esc(t.duration || '당일')})</span>
-            <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-map-pin"></use></svg>장소 · ${esc(t.place || '-')}</span>
+            <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-map-pin"></use></svg>장소 · ${renderPlaceLink(t.place, '-')}</span>
             <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-user"></use></svg>참여 ${validTripMembers.length}명</span>
             ${t.budget ? `<span class="meta-piece">경비 · ${esc(t.budget)}</span>` : ''}
             <span class="meta-piece">작성 · ${esc(displayAuthor(t.author, t.author_id))}</span>
@@ -1945,9 +1967,11 @@ document.getElementById('membersBtn').onclick = () => {
   });
 };
 
-function openAddMeetupSheet() {
+function openAddMeetupSheet(prefillDate) {
   const d = new Date(); d.setDate(d.getDate() + 7);
-  const defDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const defDate = (typeof prefillDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(prefillDate))
+    ? prefillDate
+    : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">새 모임 잡기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>제목</label><input id="mT" placeholder="예: 2월 스키장 1박 2일"></div>
