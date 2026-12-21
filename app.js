@@ -781,15 +781,51 @@ function todayStr() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function buildTabActionBtn(label, onClick) {
+function buildTabActionBtn(label, onClick, leftEl) {
   const bar = document.createElement('div');
   bar.className = 'tab-action-bar';
+  if (leftEl) {
+    bar.style.justifyContent = 'space-between';
+    bar.style.gap = '8px';
+    bar.appendChild(leftEl);
+  }
   const btn = document.createElement('button');
   btn.className = 'tab-write-btn';
   btn.innerHTML = `<svg class="glyph" style="width:15px;height:15px"><use href="#glyph-plus"></use></svg><span>${esc(label)}</span>`;
   btn.onclick = onClick;
   bar.appendChild(btn);
   return bar;
+}
+
+function makeUnansweredPill(count, labelText, onClick) {
+  const pill = document.createElement('button');
+  pill.type = 'button';
+  pill.style.cssText = 'display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:0 11px;border-radius:999px;border:1.5px solid #F59E0B;background:#FEF3C7;color:#92400E;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap';
+  pill.textContent = `⚠️ ${labelText} ${count}건`;
+  pill.onclick = onClick;
+  return pill;
+}
+
+function focusCardById(id) {
+  const el = document.querySelector(`[data-item-id="${CSS.escape(String(id))}"]`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.style.transition = 'box-shadow 0.25s ease';
+  el.style.boxShadow = '0 0 0 3px #F59E0B';
+  setTimeout(() => { el.style.boxShadow = ''; }, 1600);
+}
+
+function isTripPast(t) {
+  const dateStr = String((t && t.date) || '').trim();
+  const m = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const start = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const dm = String((t && t.duration) || '').match(/(\d+)\s*일/);
+  const nights = dm ? Math.max(1, Number(dm[1])) : 1;
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + nights - 1);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return end < today;
 }
 
 function emptyCard(text) {
@@ -1248,22 +1284,32 @@ function removeMemberWithConfirm(p) {
 
 /* ---------- render: meetups ---------- */
 function renderMeetups(root) {
-  root.appendChild(buildTabActionBtn('새 모임 만들기', openAddMeetupSheet));
+  const sorted = meetups.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const unansweredMeetups = sorted.filter(m => {
+    const di = formatMeetupDate(m.date, m.time);
+    return !di.isPast && !(m.rsvp && m.rsvp[me.name]);
+  });
+  const leftPill = unansweredMeetups.length
+    ? makeUnansweredPill(unansweredMeetups.length, '미선택', () => focusCardById(unansweredMeetups[0].id))
+    : null;
+  root.appendChild(buildTabActionBtn('새 모임 만들기', openAddMeetupSheet, leftPill));
   if (!meetups.length) {
     root.appendChild(emptyCard('아직 예정된 모임이 없어요. 첫 모임을 만들어 친구들을 불러 보세요!'));
     return;
   }
   const list = document.createElement('div');
   list.className = 'grid-two';
-  const sorted = meetups.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   sorted.forEach(m => {
     const card = document.createElement('article');
     card.dataset.itemId = m.id;
     const rsvp = m.rsvp || {};
     const yesCount = members.filter(p => rsvp[p.name] === 'yes').length;
-    const myStatus = rsvp[me.name] || '';
     const dInfo = formatMeetupDate(m.date, m.time);
+    const rawMyStatus = rsvp[me.name] || '';
+    const myStatus = rawMyStatus || (dInfo.isPast ? 'no' : '');
+    const needsMyChoice = !dInfo.isPast && !rawMyStatus;
     card.className = 'card' + (dInfo.isPast ? ' past-card' : '');
+    if (needsMyChoice) card.style.borderColor = '#F59E0B';
     const barCls = 'meetup-date-bar' + (dInfo.isPast ? ' past' : dInfo.isToday ? ' today' : '');
 
     card.innerHTML = `
@@ -1283,6 +1329,7 @@ function renderMeetups(root) {
         <span class="badge green">참석 ${yesCount}/${members.length}</span>
       </div>
       ${m.note ? `<p class="item-body">${esc(m.note)}</p>` : ''}
+      ${needsMyChoice ? `<div style="display:inline-flex;align-items:center;gap:5px;align-self:flex-start;margin-bottom:6px;padding:3px 9px;border-radius:999px;background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;font-size:11.5px;font-weight:700">⏳ 참석 여부를 선택해 주세요</div>` : ''}
       <div class="rsvp-row">
         <button class="rsvp-btn ${myStatus === 'yes' ? 'yes' : ''}" data-status="yes">참석</button>
         <button class="rsvp-btn ${myStatus === 'maybe' ? 'maybe' : ''}" data-status="maybe">미정</button>
@@ -1301,7 +1348,8 @@ function renderMeetups(root) {
     const attBox = card.querySelector('.attendees');
     const names = members.length ? members.map(p => p.name) : [me.name];
     names.forEach(n => {
-      const st = rsvp[n];
+      const rawSt = rsvp[n];
+      const st = rawSt || (dInfo.isPast ? 'no' : '');
       const pill = document.createElement('span');
       pill.className = 'att-pill' + (st === 'yes' ? ' yes' : st === 'maybe' ? ' maybe' : '');
       pill.textContent = `${n} · ${st === 'yes' ? '참석' : st === 'maybe' ? '미정' : st === 'no' ? '불참' : '대기'}`;
@@ -1641,22 +1689,34 @@ function buildTripRatingUI(t) {
 }
 
 function renderTrips(root) {
-  root.appendChild(buildTabActionBtn('여행 기록 남기기', openAddTripSheet));
+  const sortedTrips = trips.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const activeNamesTop = new Set(members.length ? members.map(p => p.name) : [me.name]);
+  const unansweredTrips = sortedTrips.filter(t => {
+    if (isTripPast(t)) return false;
+    const valid = (t.members || []).filter(n => activeNamesTop.has(n));
+    return !valid.includes(me.name);
+  });
+  const tripLeftPill = unansweredTrips.length
+    ? makeUnansweredPill(unansweredTrips.length, '미선택', () => focusCardById(unansweredTrips[0].id))
+    : null;
+  root.appendChild(buildTabActionBtn('여행 기록 남기기', openAddTripSheet, tripLeftPill));
   if (!trips.length) {
     root.appendChild(emptyCard('아직 기록된 여행이 없어요. 다녀온 여행을 사진과 함께 남겨 보세요!'));
     return;
   }
   const list = document.createElement('div');
   list.className = 'stack';
-  const sortedTrips = trips.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   sortedTrips.forEach(t => {
     const activeNames = new Set(members.length ? members.map(p => p.name) : [me.name]);
     const validTripMembers = (t.members || []).filter(n => activeNames.has(n));
+    const tripPast = isTripPast(t);
+    const needsTripChoice = !tripPast && !validTripMembers.includes(me.name);
     const tRatings = Object.entries(t.ratings || {}).filter(([, v]) => Number(v) >= 1 && Number(v) <= 5);
     const tAvg = tRatings.length ? (tRatings.reduce((s, [, v]) => s + Number(v), 0) / tRatings.length).toFixed(1) : null;
     const card = document.createElement('article');
     card.className = 'card';
     card.dataset.itemId = t.id;
+    if (needsTripChoice) card.style.borderColor = '#F59E0B';
     card.innerHTML = `
       <div class="item-head">
         <div>
@@ -1672,6 +1732,7 @@ function renderTrips(root) {
         <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">${tAvg ? `<span class="badge" style="background:#FEF3C7;color:#B45309;border:1px solid #FCD34D;font-weight:800">★ ${tAvg}</span>` : ''}<span class="badge amber">여행</span></div>
       </div>
       ${t.body ? `<p class="item-body">${esc(t.body)}</p>` : ''}
+      ${needsTripChoice ? `<div style="display:inline-flex;align-items:center;gap:5px;align-self:flex-start;margin-bottom:6px;padding:3px 9px;border-radius:999px;background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;font-size:11.5px;font-weight:700">⏳ 아래 이름을 눌러 참여 여부를 선택해 주세요</div>` : ''}
     `;
     const attRow = document.createElement('div');
     attRow.className = 'attendees';
@@ -1685,7 +1746,7 @@ function renderTrips(root) {
       btn.style.cssText = joined
         ? 'cursor:pointer;border:none'
         : 'cursor:pointer;border:1px solid var(--border);background:var(--ground);color:var(--quiet)';
-      btn.textContent = joined ? `✓ ${n}` : n;
+      btn.textContent = joined ? `✓ ${n} · 참석` : tripPast ? `${n} · 불참` : `${n} · 대기`;
       btn.onclick = async () => {
         const next = joined
           ? validTripMembers.filter(x => x !== n)
