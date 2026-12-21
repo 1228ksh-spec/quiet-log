@@ -834,12 +834,14 @@ function renderNotice() {
   `;
   if (isAdmin()) {
     document.getElementById('editNoticeBtn').onclick = openEditNoticeSheet;
-    document.getElementById('delNoticeBtn').onclick = async () => {
-      notice.text = '';
-      renderNotice();
-      const { error } = await sb.from('workspace_settings').update({ notice_text: '' }).eq('id', 1);
-      if (error) { showToast('삭제 실패: ' + error.message); await refreshAll(true); return; }
-      showToast('공지를 삭제했어요');
+    document.getElementById('delNoticeBtn').onclick = () => {
+      openConfirmDelete('한 줄 공지를 삭제할까요?', async () => {
+        notice.text = '';
+        renderNotice();
+        const { error } = await sb.from('workspace_settings').update({ notice_text: '' }).eq('id', 1);
+        if (error) { showToast('삭제 실패: ' + error.message); await refreshAll(true); return; }
+        showToast('공지를 삭제했어요');
+      });
     };
   }
 }
