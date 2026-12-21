@@ -449,15 +449,29 @@ function emptyCard(text) {
 }
 
 /* 삭제 확인 시트 (네이티브 confirm 금지) */
-function confirmDelete(onConfirm) {
+function confirmDelete(onConfirm, opts) {
+  const o = opts || {};
+  const req = o.requireWord || '';
+  const title = o.title || '정말 삭제할까요?';
+  const desc = o.desc || '삭제 후에는 되돌릴 수 없어요.';
   openSheet(`
-    <div class="sheet-head"><h3 class="sheet-title">정말 삭제할까요?</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-    <p class="item-body" style="margin-top:0">삭제 후에는 되돌릴 수 없어요.</p>
-    <div class="sheet-actions"><button class="ghost-btn" id="delCancel">취소</button><button class="primary-btn" id="delConfirm" style="background:#DC2626;color:#fff">삭제하기</button></div>
+    <div class="sheet-head"><h3 class="sheet-title">${esc(title)}</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <p class="item-body" style="margin-top:0">${esc(desc)}</p>
+    ${req ? `<div class="field" style="margin-top:6px"><label for="delWord">확인을 위해 <b>${esc(req)}</b> 를 입력해 주세요</label><input id="delWord" type="text" placeholder="${esc(req)}" autocomplete="off"></div>` : ''}
+    <div class="sheet-actions"><button class="ghost-btn" id="delCancel">취소</button><button class="primary-btn" id="delConfirm" ${req ? 'disabled style="background:#DC2626;color:#fff;opacity:.4"' : 'style="background:#DC2626;color:#fff"'}>삭제하기</button></div>
   `, () => {
     document.getElementById('delCancel').onclick = closeSheet;
     const btn = document.getElementById('delConfirm');
+    const inp = document.getElementById('delWord');
+    if (inp && req) {
+      inp.addEventListener('input', () => {
+        const ok = inp.value.trim() === req;
+        btn.disabled = !ok;
+        btn.style.opacity = ok ? '1' : '.4';
+      });
+    }
     btn.onclick = async () => {
+      if (req && (!inp || inp.value.trim() !== req)) return;
       btn.disabled = true;
       await onConfirm();
       closeSheet();
@@ -839,7 +853,7 @@ function renderTrips(root) {
       const delBtn = document.createElement('button');
       delBtn.className = 'mini-btn danger';
       delBtn.textContent = '삭제';
-      delBtn.onclick = () => { confirmDelete(async () => { await deleteRow('trips', t.id); }); };
+      delBtn.onclick = () => { confirmDelete(async () => { await deleteRow('trips', t.id); }, { requireWord: '삭제', title: '여행 기록을 정말 삭제할까요?', desc: '사진과 추억 기록이 모두 지워지며 되돌릴 수 없어요.' }); };
       tools.appendChild(delBtn);
     }
     card.appendChild(tools);
