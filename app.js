@@ -1061,6 +1061,30 @@ function renderMeetups(root) {
 }
 
 /* ---------- render: calendar ---------- */
+const KR_HOLIDAYS = {
+  // 2026
+  '2026-01-01': '신정', '2026-02-16': '설날 연휴', '2026-02-17': '설날', '2026-02-18': '설날 연휴',
+  '2026-03-01': '삼일절', '2026-03-02': '대체공휴일', '2026-05-01': '노동절', '2026-05-05': '어린이날',
+  '2026-05-24': '부처님오신날', '2026-05-25': '대체공휴일', '2026-06-06': '현충일', '2026-07-17': '제헌절',
+  '2026-08-15': '광복절', '2026-08-17': '대체공휴일', '2026-09-24': '추석 연휴', '2026-09-25': '추석',
+  '2026-09-26': '추석 연휴', '2026-10-03': '개천절', '2026-10-05': '대체공휴일', '2026-10-09': '한글날',
+  '2026-12-25': '크리스마스',
+  // 2027
+  '2027-01-01': '신정', '2027-02-06': '설날 연휴', '2027-02-07': '설날', '2027-02-08': '설날 연휴',
+  '2027-02-09': '대체공휴일(설날)', '2027-03-01': '삼일절', '2027-05-01': '노동절', '2027-05-03': '대체공휴일(노동절)',
+  '2027-05-05': '어린이날', '2027-05-13': '부처님오신날', '2027-06-06': '현충일', '2027-07-17': '제헌절',
+  '2027-07-19': '대체공휴일(제헌절)', '2027-08-15': '광복절', '2027-08-16': '대체공휴일(광복절)',
+  '2027-09-14': '추석 연휴', '2027-09-15': '추석', '2027-09-16': '추석 연휴',
+  '2027-10-03': '개천절', '2027-10-04': '대체공휴일(개천절)', '2027-10-09': '한글날', '2027-10-11': '대체공휴일(한글날)',
+  '2027-12-25': '크리스마스', '2027-12-27': '대체공휴일(크리스마스)',
+  // 2028
+  '2028-01-01': '신정', '2028-01-26': '설날 연휴', '2028-01-27': '설날', '2028-01-28': '설날 연휴',
+  '2028-03-01': '삼일절', '2028-04-12': '국회의원 선거', '2028-05-01': '노동절', '2028-05-02': '부처님오신날',
+  '2028-05-05': '어린이날', '2028-06-06': '현충일', '2028-07-17': '제헌절', '2028-08-15': '광복절',
+  '2028-10-02': '추석 연휴', '2028-10-03': '추석 · 개천절', '2028-10-04': '추석 연휴',
+  '2028-10-05': '대체공휴일', '2028-10-09': '한글날', '2028-12-25': '크리스마스'
+};
+
 function getTripDates(t) {
   const base = (t.date || '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) return [];
@@ -1125,16 +1149,17 @@ function renderCalendar(root) {
     const dayMeetups = filteredMeetups.filter(m => (m.date || '').startsWith(ds));
     const dayTrips = filteredTrips.filter(t => getTripDates(t).includes(ds));
     const dayBdays = filteredBirthdays.filter(([, md]) => md === mmdd).map(([name]) => name);
-    if (dayMeetups.length || dayTrips.length || dayBdays.length) monthEvents.push({ ds, dayMeetups, dayTrips, dayBdays });
+    const holName = KR_HOLIDAYS[ds] || '';
+    if (dayMeetups.length || dayTrips.length || dayBdays.length || holName) monthEvents.push({ ds, dayMeetups, dayTrips, dayBdays, holName });
 
     const dow = (firstDay + d - 1) % 7;
-    const dayColor = dow === 0 ? 'color:#EF4444' : dow === 6 ? 'color:#2563EB' : '';
+    const dayColor = (holName || dow === 0) ? 'color:#EF4444' : dow === 6 ? 'color:#2563EB' : '';
     const cell = document.createElement('div');
     cell.className = 'cal-cell'
       + ((dayMeetups.length || dayTrips.length) ? ' has-event' : '')
       + (dayBdays.length ? ' birthday' : '')
       + (ds === today ? ' today' : '');
-    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span><div class="cal-dot-row">${dayMeetups.map(() => '<span class="cal-dot"></span>').join('')}${dayTrips.map(() => '<span class="cal-dot trip"></span>').join('')}</div>`;
+    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span>${holName ? `<span style="font-size:8.5px;color:#EF4444;font-weight:600;line-height:1.1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(holName)}</span>` : ''}<div class="cal-dot-row">${dayMeetups.map(() => '<span class="cal-dot"></span>').join('')}${dayTrips.map(() => '<span class="cal-dot trip"></span>').join('')}</div>`;
     grid.appendChild(cell);
   }
   root.appendChild(card);
@@ -1147,6 +1172,13 @@ function renderCalendar(root) {
     evList.className = 'stack';
     const seenTripIds = new Set();
     monthEvents.forEach(ev => {
+      if (ev.holName) {
+        const c = document.createElement('div');
+        c.className = 'card';
+        c.style.padding = '10px 14px';
+        c.innerHTML = `<div class="item-head"><div><h3 class="item-title" style="color:#EF4444;font-size:14px">🗓️ ${esc(ev.holName)}</h3><div class="item-meta"><span>${esc(ev.ds)}</span></div></div><span class="badge" style="background:#FEE2E2;color:#DC2626">공휴일</span></div>`;
+        evList.appendChild(c);
+      }
       (ev.dayBdays || []).forEach(name => {
         const c = document.createElement('div');
         c.className = 'card';
