@@ -1122,13 +1122,6 @@ function buildTripRatingUI(t) {
     note.textContent = '참여한 멤버만 별점을 남길 수 있어요.';
     box.appendChild(note);
   }
-  if (entries.length) {
-    const who = document.createElement('div');
-    who.className = 'item-meta';
-    who.style.marginTop = '2px';
-    who.textContent = entries.map(([name, v]) => `${name} ★${v}`).join(' · ');
-    box.appendChild(who);
-  }
   return box;
 }
 
