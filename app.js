@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.121 (Beta)';
+const APP_VERSION = 'v0.9.0.122 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -1956,10 +1956,19 @@ function renderBoard(root) {
 }
 
 /* ---------- render: notices (상시 공지사항) ---------- */
+function isPinnedNotice(p) {
+  return Array.isArray(p && p.packing) && p.packing.includes('pinned');
+}
+
 function renderNotices(root) {
   root.appendChild(buildTabActionBtn('공지 올리기', openAddNoticePostSheet));
 
-  const items = board.filter(p => p.tag === '공지').slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const items = board.filter(p => p.tag === '공지').slice().sort((a, b) => {
+    const ap = isPinnedNotice(a) ? 1 : 0;
+    const bp = isPinnedNotice(b) ? 1 : 0;
+    if (ap !== bp) return bp - ap;
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
   if (!items.length) {
     root.appendChild(emptyCard('아직 등록된 공지사항이 없어요. 사진 클라우드 주소나 공통 안내를 올려 보세요!'));
     return;
@@ -1967,10 +1976,15 @@ function renderNotices(root) {
   const list = document.createElement('div');
   list.className = 'stack';
   items.forEach(p => {
+    const pinned = isPinnedNotice(p);
     const card = document.createElement('article');
     card.className = 'card';
     card.dataset.itemId = p.id;
-    card.style.borderLeft = '3.5px solid var(--accent)';
+    card.style.borderLeft = pinned ? '4px solid var(--accent)' : '3.5px solid var(--accent)';
+    if (pinned) {
+      card.style.borderColor = 'var(--accent)';
+      card.style.background = 'linear-gradient(180deg, var(--accent-soft) 0%, var(--card) 58px)';
+    }
     card.innerHTML = `
       <div class="item-head">
         <div>
@@ -1980,7 +1994,7 @@ function renderNotices(root) {
             <span>${esc(p.date || '')}</span>
           </div>
         </div>
-        <span class="badge" style="background:var(--accent-soft);color:var(--accent);font-weight:800">📌 공지</span>
+        <span class="badge" style="background:${pinned ? 'var(--accent)' : 'var(--accent-soft)'};color:${pinned ? '#fff' : 'var(--accent)'};font-weight:800">${pinned ? '📌 상단 고정' : '📌 공지'}</span>
       </div>
       ${p.body ? `<p class="item-body">${renderLinkedText(p.body)}</p>` : ''}
     `;
@@ -1993,6 +2007,23 @@ function renderNotices(root) {
     copyBtn.textContent = '📋 내용 복사';
     copyBtn.onclick = () => copySummary(`📌 [${p.title}]\n${p.body || ''}`);
     tools.appendChild(copyBtn);
+    if (isAdmin()) {
+      const pinBtn = document.createElement('button');
+      pinBtn.className = 'mini-btn';
+      pinBtn.textContent = pinned ? '📌 고정 해제' : '📌 상단 고정';
+      if (pinned) {
+        pinBtn.style.background = 'var(--accent-soft)';
+        pinBtn.style.color = 'var(--accent)';
+        pinBtn.style.borderColor = 'var(--accent)';
+      }
+      pinBtn.onclick = async () => {
+        const cur = Array.isArray(p.packing) ? p.packing.filter(x => x !== 'pinned') : [];
+        const next = pinned ? cur : ['pinned', ...cur];
+        const ok = await patchItem('board', p.id, { packing: next });
+        if (ok) showToast(pinned ? '상단 고정을 해제했어요' : '상단에 고정했어요 📌');
+      };
+      tools.appendChild(pinBtn);
+    }
     if (canManage(p.author, p.author_id) || isAdmin()) {
       const editBtn = document.createElement('button');
       editBtn.className = 'mini-btn';
