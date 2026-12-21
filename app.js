@@ -381,7 +381,17 @@ async function refreshAll(silent) {
   if (tr.data) trips = tr.data.map(normalizeTrip);
   if (bp.data) board = bp.data.map(normalizeBoard);
   if (bi.data) bucket = bi.data.map(normalizeBucket);
+  saveBootCache();
   if (!document.getElementById('appShell').hidden) renderAll();
+}
+
+function saveBootCache() {
+  try {
+    if (!me) return;
+    localStorage.setItem('ql_boot_cache_v1', JSON.stringify({
+      me, myEmail, groupName, notice, members, meetups, trips, board, bucket, seenTabs
+    }));
+  } catch {}
 }
 
 function listOfKind(kind) {
@@ -448,20 +458,24 @@ async function enterApp(user) {
     drawAuthEmail(user.email || '');
     return;
   }
-  me = prof;
+  me = { ...prof, full_name: prof.name, name: shortName(prof.name) };
   myEmail = user.email || '';
   document.getElementById('authScreen').hidden = true;
   document.getElementById('appShell').hidden = false;
-  // NEW badge baseline: first visit starts "seen now" so nothing shows as NEW
-  const { data: reads } = await sb.from('tab_reads').select('*').eq('user_id', me.id);
+  // Fetch tab_reads + all workspace tables in parallel
+  const [readsRes] = await Promise.all([
+    sb.from('tab_reads').select('*').eq('user_id', me.id),
+    refreshAll(false)
+  ]);
+  const reads = readsRes && readsRes.data;
   const now = Date.now();
   if (!reads || !reads.length) {
-    await sb.from('tab_reads').upsert(ALL_TABS.map(t => ({ user_id: me.id, tab: t, last_seen: now })));
     seenTabs = Object.fromEntries(ALL_TABS.map(t => [t, now]));
+    sb.from('tab_reads').upsert(ALL_TABS.map(t => ({ user_id: me.id, tab: t, last_seen: now }))).then(() => {});
   } else {
     seenTabs = Object.fromEntries(reads.map(r => [r.tab, Number(r.last_seen)]));
   }
-  await refreshAll(false);
+  saveBootCache();
   renderAll();
 }
 
@@ -2168,21 +2182,46 @@ function openEditBucketSheet(b) {
 /* ---------- boot ---------- */
 (async function boot() {
   try {
+    const raw = localStorage.getItem('ql_boot_cache_v1');
+    if (raw) {
+      const c = JSON.parse(raw);
+      if (c && c.me && Array.isArray(c.meetups)) {
+        me = c.me; myEmail = c.myEmail || '';
+        groupName = c.groupName || 'Quiet Log';
+        notice = c.notice || { text: '' };
+        members = c.members || [];
+        memberBirthdays = {};
+        members.forEach(p => { if (p.birthday_mmdd) memberBirthdays[p.name] = p.birthday_mmdd; });
+        meetups = c.meetups || []; trips = c.trips || [];
+        board = c.board || []; bucket = c.bucket || [];
+        seenTabs = c.seenTabs || {};
+        document.getElementById('splash').hidden = true;
+        document.getElementById('authScreen').hidden = true;
+        document.getElementById('appShell').hidden = false;
+        renderAll();
+      }
+    }
+  } catch {}
+  try {
     const { data } = await sb.auth.getSession();
     if (data && data.session && data.session.user) {
       await enterApp(data.session.user);
     } else {
+      localStorage.removeItem('ql_boot_cache_v1');
       showAuth('signin');
     }
   } catch (e) {
     console.error(e);
-    showAuth('signin');
-    showAuthError('앱을 여는 중 문제가 생겼어요. 새로고침해 주세요.');
+    if (!me) {
+      showAuth('signin');
+      showAuthError('앱을 여는 중 문제가 생겼어요. 새로고침해 주세요.');
+    }
   }
   sb.auth.onAuthStateChange((evt) => {
     if (evt === 'PASSWORD_RECOVERY') {
       openResetPasswordSheet();
     } else if (evt === 'SIGNED_OUT') {
+      localStorage.removeItem('ql_boot_cache_v1');
       me = null;
       if (document.getElementById('authScreen').hidden) showAuth('signin');
     }
