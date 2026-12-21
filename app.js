@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.139 (Beta)';
+const APP_VERSION = 'v0.9.0.140 (Beta)';
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -73,8 +73,11 @@ function mapInfoForPlace(place) {
 function renderPlaceLink(place, fallback = '장소 미정') {
   const p = (place || '').trim();
   if (!p || p === '장소 미정' || p === '-') return esc(p || fallback);
-  const info = mapInfoForPlace(p);
-  return `<a href="${info.url}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px" title="${info.label}에서 보기">${esc(p)}</a>`;
+  const parts = p.split(/\s*,\s*/).filter(Boolean);
+  return parts.map(part => {
+    const info = mapInfoForPlace(part);
+    return `<a href="${info.url}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px" title="${info.label}에서 보기">${esc(part)}</a>`;
+  }).join(', ');
 }
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
