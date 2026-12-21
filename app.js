@@ -41,7 +41,7 @@ let currentTab = (function () {
     const t = sessionStorage.getItem('ql_last_tab');
     if (t && ['meetups', 'calendar', 'trips', 'board', 'bucket'].includes(t)) return t;
   } catch {}
-  return 'meetups';
+  return 'calendar';
 })();
 let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth();
@@ -1674,7 +1674,7 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
 });
 
 (function setupTabSwipe() {
-  const TAB_ORDER = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
+  const TAB_ORDER = ['calendar', 'meetups', 'trips', 'board', 'bucket'];
   let sx = null, sy = null, st = 0, ignore = false, trackingH = false;
   const resetMotion = (animate) => {
     const main = document.getElementById('mainArea');
