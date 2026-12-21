@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.136 (Beta)';
+const APP_VERSION = 'v0.9.0.137 (Beta)';
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -1067,33 +1067,26 @@ function buildCommentsUI(item, kind) {
     const cName = displayAuthor(c.author, c.author_id);
     const cHex = memberColorOf(cName, c.author_id);
     const nameColor = cHex;
-    row.style.cssText = 'display:flex;flex-direction:row;align-items:flex-start;gap:6px';
+    row.style.cssText = 'display:flex;flex-direction:row;align-items:center;gap:6px';
     const nameBadge = document.createElement('span');
     nameBadge.className = 'comment-author';
-    nameBadge.style.cssText = `flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;padding:5px 9px;border-radius:10px;background:${hexToRgba(cHex, 0.14)};border:1px solid ${hexToRgba(cHex, 0.32)};color:${nameColor};font-weight:700;font-size:12px;line-height:1.2;margin-top:1px;white-space:nowrap`;
+    nameBadge.style.cssText = `flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;padding:5px 9px;border-radius:10px;background:${hexToRgba(cHex, 0.14)};border:1px solid ${hexToRgba(cHex, 0.32)};color:${nameColor};font-weight:700;font-size:12px;line-height:1.2;white-space:nowrap`;
     nameBadge.textContent = cName;
     row.appendChild(nameBadge);
     const bodyWrap = document.createElement('div');
-    bodyWrap.style.cssText = 'flex:1;min-width:0;display:flex;align-items:flex-start;gap:5px';
+    bodyWrap.style.cssText = 'flex:1;min-width:0;display:flex;align-items:center;gap:4px';
     const bubble = document.createElement('div');
     bubble.className = 'comment-bubble';
     bubble.style.cssText = `flex:1;min-width:0;background:${hexToRgba(cHex, 0.06)};border:1px solid ${hexToRgba(cHex, 0.22)}`;
     bubble.innerHTML = `${c.text ? `<span>${renderLinkedText(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}`;
     bodyWrap.appendChild(bubble);
-    const actionsWrap = document.createElement('div');
-    actionsWrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:1px;flex-shrink:0;margin-top:2px';
-    bodyWrap.appendChild(actionsWrap);
     row.appendChild(bodyWrap);
     const pImg = bubble.querySelector('.comment-photo-img');
     if (pImg) {
       pImg.onclick = () => openSheet(`<div class="sheet-head"><h3 class="sheet-title">${esc(cName)}님의 사진</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div><img src="${esc(c.photo)}" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">`);
     }
     if (canManage(c.author, c.author_id)) {
-      const edit = document.createElement('button');
-      edit.className = 'mini-btn';
-      edit.style.cssText = 'min-height:20px;padding:0 2px;font-size:11px;border:none;background:transparent;color:var(--quiet);flex-shrink:0';
-      edit.textContent = '수정';
-      edit.onclick = () => {
+      const openEditComment = () => {
         let keepPhoto = !!c.photo;
         openSheet(`
           <div class="sheet-head"><h3 class="sheet-title">댓글 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
@@ -1123,17 +1116,29 @@ function buildCommentsUI(item, kind) {
           };
         });
       };
-      actionsWrap.appendChild(edit);
-
-      const del = document.createElement('button');
-      del.className = 'mini-btn danger';
-      del.style.cssText = 'min-height:20px;padding:0 2px;font-size:11px;border:none;background:transparent;flex-shrink:0';
-      del.textContent = '삭제';
-      del.onclick = () => { confirmDelete(async () => {
-        const next = (item.comments || []).filter((_, i) => i !== idx);
-        await patchItem(kind, item.id, { comments: next });
-      }); };
-      actionsWrap.appendChild(del);
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.setAttribute('aria-label', '댓글 관리');
+      moreBtn.style.cssText = 'flex-shrink:0;width:24px;height:28px;border:none;background:transparent;color:var(--quiet);font-size:16px;font-weight:700;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;border-radius:8px';
+      moreBtn.textContent = '⋯';
+      moreBtn.onclick = () => {
+        openSheet(`
+          <div class="sheet-head"><h3 class="sheet-title">댓글 관리</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <button type="button" class="ghost-btn" id="cmActEdit" style="width:100%;justify-content:center">✏️ 수정하기</button>
+            <button type="button" class="ghost-btn" id="cmActDel" style="width:100%;justify-content:center;color:#DC2626">🗑️ 삭제하기</button>
+          </div>
+        `, () => {
+          document.getElementById('cmActEdit').onclick = () => openEditComment();
+          document.getElementById('cmActDel').onclick = () => {
+            confirmDelete(async () => {
+              const next = (item.comments || []).filter((_, i) => i !== idx);
+              await patchItem(kind, item.id, { comments: next });
+            });
+          };
+        });
+      };
+      bodyWrap.appendChild(moreBtn);
     }
     box.appendChild(row);
   });
