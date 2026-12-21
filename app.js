@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.118 (Beta)';
+const APP_VERSION = 'v0.9.0.119 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -3147,6 +3147,9 @@ function openEditBoardSheet(p) {
   const isNoticePost = p.tag === '공지';
   const keptUrls = [...(p.photos || [])];
   const newPhotos = [];
+  const existingOpts = Array.isArray(p.pollOptions) ? p.pollOptions : [];
+  let usePoll = existingOpts.length > 0;
+  let pollAnonymous = existingOpts.some(o => !!o.anonymous);
   let pickedTag = isNoticePost ? '공지' : (BOARD_CATEGORIES.includes(p.tag) ? p.tag : '자유');
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">${isNoticePost ? '공지사항 수정' : '게시글 수정'}</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
@@ -3159,8 +3162,49 @@ function openEditBoardSheet(p) {
       <label class="upload-label" style="margin-top:6px"><svg class="glyph"><use href="#glyph-image"></use></svg>사진 추가 (합쳐서 최대 4장)<input id="epPh" type="file" accept="image/*" multiple style="display:none"></label>
       <div class="photo-preview-row" id="epPrev"></div>
     </div>
+    ${isNoticePost ? '' : `
+    <div style="border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--fill)">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span style="font-size:13px;font-weight:700">🗳️ 투표 기능 (선택)</span>
+        <button type="button" class="mini-btn" id="epPollToggle">${usePoll ? '투표 빼기' : '투표 추가하기'}</button>
+      </div>
+      <div id="epPollWrap" style="display:${usePoll ? 'block' : 'none'};margin-top:8px">
+        <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px">투표 항목 (쉼표로 구분 · 같은 이름은 기존 표 유지)</label>
+        <input id="epPoll" value="${esc(existingOpts.map(o => o.label).join(', '))}" placeholder="예: 강릉, 속초, 양양" style="width:100%;box-sizing:border-box">
+        <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
+          <button type="button" class="cat-chip ${!pollAnonymous ? 'on' : ''}" id="epPollPublic" style="min-height:30px;padding:0 11px;font-size:12px">👁️ 공개 투표</button>
+          <button type="button" class="cat-chip ${pollAnonymous ? 'on' : ''}" id="epPollAnon" style="min-height:30px;padding:0 11px;font-size:12px">🔒 익명 투표</button>
+        </div>
+      </div>
+    </div>`}
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="epS">저장</button></div>
   `, () => {
+    const epPollToggle = document.getElementById('epPollToggle');
+    const epPollWrap = document.getElementById('epPollWrap');
+    const epPollInp = document.getElementById('epPoll');
+    const epPubBtn = document.getElementById('epPollPublic');
+    const epAnonBtn = document.getElementById('epPollAnon');
+    if (epPollToggle && epPollWrap && epPollInp) {
+      const syncEpPollBtn = () => {
+        epPollWrap.style.display = usePoll ? 'block' : 'none';
+        epPollToggle.textContent = usePoll ? '투표 빼기' : '투표 추가하기';
+        epPollToggle.style.background = usePoll ? 'var(--accent-soft)' : '';
+        epPollToggle.style.color = usePoll ? 'var(--accent)' : '';
+        epPollToggle.style.borderColor = usePoll ? 'var(--accent)' : '';
+      };
+      syncEpPollBtn();
+      epPollToggle.onclick = () => {
+        usePoll = !usePoll;
+        syncEpPollBtn();
+        if (usePoll) epPollInp.focus();
+      };
+      const syncEpVis = () => {
+        if (epPubBtn) epPubBtn.classList.toggle('on', !pollAnonymous);
+        if (epAnonBtn) epAnonBtn.classList.toggle('on', pollAnonymous);
+      };
+      if (epPubBtn) epPubBtn.onclick = () => { pollAnonymous = false; syncEpVis(); };
+      if (epAnonBtn) epAnonBtn.onclick = () => { pollAnonymous = true; syncEpVis(); };
+    }
     const oldBox = document.getElementById('epOldPrev');
     const drawOld = () => {
       oldBox.innerHTML = '';
@@ -3199,10 +3243,23 @@ function openEditBoardSheet(p) {
       try {
         const uploaded = await uploadPendingPhotos(newPhotos, btn);
         const allPhotos = keptUrls.concat(uploaded).slice(0, 4);
-        const ok = await patchItem('board', p.id, {
+        const patch = {
           title, tag: pickedTag, body: document.getElementById('epB').value.trim(),
           photos: allPhotos
-        });
+        };
+        if (!isNoticePost && epPollInp) {
+          if (usePoll) {
+            const prevVotes = new Map(existingOpts.map(o => [o.label, Array.isArray(o.votes) ? o.votes : []]));
+            patch.poll_options = epPollInp.value.split(',').map(s => s.trim()).filter(Boolean).map(label => ({
+              label,
+              votes: prevVotes.get(label) || [],
+              anonymous: pollAnonymous
+            }));
+          } else {
+            patch.poll_options = [];
+          }
+        }
+        const ok = await patchItem('board', p.id, patch);
         if (ok) { closeSheet(); showToast('게시글을 수정했어요'); }
       } catch (e) {
         showToast(e.message || '사진 업로드에 실패했어요');
