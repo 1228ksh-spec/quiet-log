@@ -1528,6 +1528,7 @@ document.getElementById('membersBtn').onclick = () => {
         <div class="item-meta" style="margin-top:2px"><span>${esc(myEmail)}</span></div>
       </div>
     </div>
+    <div class="field"><label>이름 (성 포함 · 앱에는 이름만 표시)</label><input id="meNameInp" placeholder="예: 홍길동" value="${esc(me.full_name || me.name || '')}"></div>
     <div class="field"><label>생일 (MM-DD · 캘린더에 🎂로 표시돼요)</label><input id="meBday" maxlength="5" inputmode="numeric" placeholder="예: 12-28" value="${esc(me.birthday_mmdd || '')}"></div>
     <div class="field">
       <label>내 대표 색 (댓글 말풍선에 적용돼요)</label>
@@ -1554,8 +1555,29 @@ document.getElementById('membersBtn').onclick = () => {
       } else {
         others.forEach(p => {
           const row = document.createElement('div');
-          row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:10px;background:var(--card)';
-          row.innerHTML = `<span style="font-size:13px;font-weight:600">${esc(p.full_name || p.name)}${p.birthday_mmdd ? ` <span style="color:var(--muted);font-weight:500">(${esc(p.birthday_mmdd)})</span>` : ''}</span>`;
+          row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:10px;background:var(--card)';
+          row.innerHTML = `<span style="font-size:13px;font-weight:600;flex:1">${esc(p.full_name || p.name)}${p.birthday_mmdd ? ` <span style="color:var(--muted);font-weight:500">(${esc(p.birthday_mmdd)})</span>` : ''}</span>`;
+          const renBtn = document.createElement('button');
+          renBtn.className = 'mini-btn';
+          renBtn.textContent = '이름 수정';
+          renBtn.onclick = () => {
+            openSheet(`
+              <div class="sheet-head"><h3 class="sheet-title">멤버 이름 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+              <div class="field"><label>새 이름 (성 포함 · 앱에는 이름만 표시)</label><input id="admRenInp" value="${esc(p.full_name || p.name || '')}" placeholder="예: 홍길동"></div>
+              <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="admRenSave">저장</button></div>
+            `, () => {
+              document.getElementById('admRenSave').onclick = async () => {
+                const nm = document.getElementById('admRenInp').value.trim();
+                if (!nm) { showToast('이름을 입력해 주세요'); return; }
+                const { error } = await sb.from('profiles').update({ name: nm }).eq('id', p.id);
+                if (error) { showToast('수정 실패: ' + error.message); return; }
+                showToast('이름을 수정했어요');
+                closeSheet();
+                await refreshAll(true);
+              };
+            });
+          };
+          row.appendChild(renBtn);
           const delBtn = document.createElement('button');
           delBtn.className = 'mini-btn danger';
           delBtn.textContent = '삭제';
@@ -1587,10 +1609,12 @@ document.getElementById('membersBtn').onclick = () => {
     };
     drawColors();
     document.getElementById('meSaveBday').onclick = async () => {
+      const nm = document.getElementById('meNameInp').value.trim();
+      if (!nm) { showToast('이름을 입력해 주세요'); return; }
       const v = normBday(document.getElementById('meBday').value);
       if (v && !validBday(v)) { showToast('생일은 MM-DD 형식으로 입력해 주세요. 예: 12-28'); return; }
       if (!v) { showToast('생일을 입력해 주세요'); return; }
-      const { error } = await sb.from('profiles').update({ birthday_mmdd: v, color: pickedColor }).eq('id', me.id);
+      const { error } = await sb.from('profiles').update({ name: nm, birthday_mmdd: v, color: pickedColor }).eq('id', me.id);
       if (error) {
         if (error.code === '23505') showToast('방금 다른 멤버가 먼저 선택한 색이에요. 다른 색을 골라 주세요');
         else showToast('저장 실패: ' + error.message);
