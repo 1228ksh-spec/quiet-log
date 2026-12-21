@@ -2153,71 +2153,83 @@ document.getElementById('membersBtn').onclick = () => {
       if (!others.length) {
         adminList.innerHTML = '<div class="item-meta" style="margin:0">아직 다른 가입 멤버가 없어요.</div>';
       } else {
-        others.forEach(p => {
-          const row = document.createElement('div');
-          row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:10px;background:var(--card)';
-          row.innerHTML = `<span style="font-size:13px;font-weight:600;flex:1">${esc(p.full_name || p.name)}${p.birthday_mmdd ? ` <span style="color:var(--muted);font-weight:500">(${esc(p.birthday_mmdd)})</span>` : ''}</span>`;
-          const renBtn = document.createElement('button');
-          renBtn.className = 'mini-btn';
-          renBtn.textContent = '이름 수정';
-          renBtn.onclick = () => {
-            openSheet(`
-              <div class="sheet-head"><h3 class="sheet-title">멤버 이름 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-              <div class="field"><label>새 이름 (성 포함 · 앱에는 이름만 표시)</label><input id="admRenInp" value="${esc(p.full_name || p.name || '')}" placeholder="예: 홍길동"></div>
-              <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="admRenSave">저장</button></div>
-            `, () => {
-              document.getElementById('admRenSave').onclick = async () => {
-                const nm = document.getElementById('admRenInp').value.trim();
-                if (!nm) { showToast('이름을 입력해 주세요'); return; }
-                const { error } = await sb.from('profiles').update({ name: nm }).eq('id', p.id);
-                if (error) { showToast('수정 실패: ' + error.message); return; }
-                showToast('이름을 수정했어요');
-                closeSheet();
-                await refreshAll(true);
-              };
-            });
-          };
-          row.appendChild(renBtn);
-          const warnBtn = document.createElement('button');
-          warnBtn.className = 'mini-btn';
-          warnBtn.style.cssText = 'color:#B45309;border-color:#FCD34D;background:#FEF3C7';
-          warnBtn.textContent = '경고';
-          warnBtn.onclick = () => {
-            openSheet(`
-              <div class="sheet-head"><h3 class="sheet-title">⚠️ ${esc(p.name)} 님에게 경고 팝업</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-              <div class="field"><label>전달할 안내 문구 (접속 시 화면에 바로 떠요)</label><textarea id="admWarnInp" rows="3" placeholder="예: 욕설 금지! 바르고 고운 말 쓰기 😊"></textarea></div>
-              <div class="sheet-actions">
-                <button class="ghost-btn" id="admWarnPrev" type="button">미리보기</button>
-                <button class="ghost-btn" data-close>취소</button>
-                <button class="primary-btn" id="admWarnSend">보내기</button>
-              </div>
-            `, () => {
-              document.getElementById('admWarnPrev').onclick = () => {
-                const msg = document.getElementById('admWarnInp').value.trim() || '예시: 욕설 금지! 바르고 고운 말 쓰기 😊';
-                openSheet(`
-                  <div class="sheet-head"><h3 class="sheet-title" style="color:#DC2626">⚠️ 관리자 안내 (미리보기)</h3></div>
-                  <div style="padding:14px;border-radius:12px;background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;font-size:14.5px;font-weight:600;line-height:1.55;white-space:pre-wrap">${esc(msg)}</div>
-                  <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">확인했어요</button></div>
-                `);
-              };
-              document.getElementById('admWarnSend').onclick = async () => {
-                const msg = document.getElementById('admWarnInp').value.trim();
-                if (!msg) { showToast('문구를 입력해 주세요'); return; }
-                const { error } = await sb.rpc('send_member_alert', { target_id: p.id, msg });
-                if (error) { showToast('전송 실패: ' + error.message); return; }
-                sendAlertPush(p.id, msg);
-                closeSheet();
-                showToast(`${p.name} 님에게 경고 팝업과 알림을 보냈어요`);
-              };
-            });
-          };
-          row.appendChild(warnBtn);
-          const delBtn = document.createElement('button');
-          delBtn.className = 'mini-btn danger';
-          delBtn.textContent = '삭제';
-          delBtn.onclick = () => removeMemberWithConfirm(p);
-          row.appendChild(delBtn);
-          adminList.appendChild(row);
+        const renderAdminRows = (pushSet) => {
+          adminList.innerHTML = '';
+          others.forEach(p => {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:10px;background:var(--card)';
+            const pushBadge = pushSet
+              ? (pushSet.has(p.id)
+                ? '<span style="font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:#DCFCE7;color:#15803D;margin-left:4px">🔔</span>'
+                : '<span style="font-size:11px;padding:1px 6px;border-radius:999px;background:var(--fill);color:var(--muted);margin-left:4px">🔕</span>')
+              : '';
+            row.innerHTML = `<span style="font-size:13px;font-weight:600;flex:1">${esc(p.full_name || p.name)}${p.birthday_mmdd ? ` <span style="color:var(--muted);font-weight:500">(${esc(p.birthday_mmdd)})</span>` : ''}${pushBadge}</span>`;
+            const renBtn = document.createElement('button');
+            renBtn.className = 'mini-btn';
+            renBtn.textContent = '이름 수정';
+            renBtn.onclick = () => {
+              openSheet(`
+                <div class="sheet-head"><h3 class="sheet-title">멤버 이름 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+                <div class="field"><label>새 이름 (성 포함 · 앱에는 이름만 표시)</label><input id="admRenInp" value="${esc(p.full_name || p.name || '')}" placeholder="예: 홍길동"></div>
+                <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="admRenSave">저장</button></div>
+              `, () => {
+                document.getElementById('admRenSave').onclick = async () => {
+                  const nm = document.getElementById('admRenInp').value.trim();
+                  if (!nm) { showToast('이름을 입력해 주세요'); return; }
+                  const { error } = await sb.from('profiles').update({ name: nm }).eq('id', p.id);
+                  if (error) { showToast('수정 실패: ' + error.message); return; }
+                  showToast('이름을 수정했어요');
+                  closeSheet();
+                  await refreshAll(true);
+                };
+              });
+            };
+            row.appendChild(renBtn);
+            const warnBtn = document.createElement('button');
+            warnBtn.className = 'mini-btn';
+            warnBtn.style.cssText = 'color:#B45309;border-color:#FCD34D;background:#FEF3C7';
+            warnBtn.textContent = '경고';
+            warnBtn.onclick = () => {
+              openSheet(`
+                <div class="sheet-head"><h3 class="sheet-title">⚠️ ${esc(p.name)} 님에게 경고 팝업</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+                <div class="field"><label>전달할 안내 문구 (접속 시 화면에 바로 떠요)</label><textarea id="admWarnInp" rows="3" placeholder="예: 욕설 금지! 바르고 고운 말 쓰기 😊"></textarea></div>
+                <div class="sheet-actions">
+                  <button class="ghost-btn" id="admWarnPrev" type="button">미리보기</button>
+                  <button class="ghost-btn" data-close>취소</button>
+                  <button class="primary-btn" id="admWarnSend">보내기</button>
+                </div>
+              `, () => {
+                document.getElementById('admWarnPrev').onclick = () => {
+                  const msg = document.getElementById('admWarnInp').value.trim() || '예시: 욕설 금지! 바르고 고운 말 쓰기 😊';
+                  openSheet(`
+                    <div class="sheet-head"><h3 class="sheet-title" style="color:#DC2626">⚠️ 관리자 안내 (미리보기)</h3></div>
+                    <div style="padding:14px;border-radius:12px;background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;font-size:14.5px;font-weight:600;line-height:1.55;white-space:pre-wrap">${esc(msg)}</div>
+                    <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">확인했어요</button></div>
+                  `);
+                };
+                document.getElementById('admWarnSend').onclick = async () => {
+                  const msg = document.getElementById('admWarnInp').value.trim();
+                  if (!msg) { showToast('문구를 입력해 주세요'); return; }
+                  const { error } = await sb.rpc('send_member_alert', { target_id: p.id, msg });
+                  if (error) { showToast('전송 실패: ' + error.message); return; }
+                  sendAlertPush(p.id, msg);
+                  closeSheet();
+                  showToast(`${p.name} 님에게 경고 팝업과 알림을 보냈어요`);
+                };
+              });
+            };
+            row.appendChild(warnBtn);
+            const delBtn = document.createElement('button');
+            delBtn.className = 'mini-btn danger';
+            delBtn.textContent = '삭제';
+            delBtn.onclick = () => removeMemberWithConfirm(p);
+            row.appendChild(delBtn);
+            adminList.appendChild(row);
+          });
+        };
+        renderAdminRows(null);
+        sb.rpc('get_push_enabled_users').then(({ data }) => {
+          if (Array.isArray(data)) renderAdminRows(new Set(data));
         });
       }
     }
