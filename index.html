@@ -2,7 +2,7 @@
 <html lang="ko" data-wide>
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Quiet Log</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/icon-512.png?v=2">
@@ -545,7 +545,7 @@ button:active { transform: scale(0.97); }
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--ground);
-  font-size: 13px;
+  font-size: 16px;
   outline: none;
 }
 .comment-input:focus { border-color: var(--accent); }
@@ -654,8 +654,9 @@ html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
 .field input, .field textarea, .field select {
   appearance: none; width: 100%; min-height: 42px; padding: 9px 12px;
   border-radius: var(--radius-inner); border: 1px solid var(--border); background: var(--ground);
-  font-size: 14px; outline: none;
+  font-size: 16px; outline: none;
 }
+html, body { touch-action: manipulation; }
 .field textarea { min-height: 84px; resize: vertical; }
 .field input:focus, .field textarea:focus { border-color: var(--accent); }
 .sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
@@ -835,6 +836,6 @@ html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=132"></script>
+<script src="app.js?v=133"></script>
 </body>
 </html>
