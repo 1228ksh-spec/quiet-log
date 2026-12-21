@@ -543,7 +543,11 @@ function buildSettleToggle(item, kind) {
   return btn;
 }
 
+let pickingFile = false;
+const pendingCommentPhotos = {};
+
 function buildCommentsUI(item, kind) {
+  const itemKey = `${kind}:${item.id}`;
   const box = document.createElement('div');
   box.className = 'comments-box';
   const comments = item.comments || [];
@@ -568,49 +572,59 @@ function buildCommentsUI(item, kind) {
     }
     box.appendChild(row);
   });
-  let pendingPhoto = null;
   const prevRow = document.createElement('div');
   prevRow.style.cssText = 'display:none;align-items:center;gap:8px;margin-top:4px';
   const form = document.createElement('div');
   form.className = 'comment-form';
   form.innerHTML = `<label class="icon-pill" style="min-width:34px;height:34px;cursor:pointer;flex-shrink:0" title="사진 첨부"><svg class="glyph" style="width:16px;height:16px"><use href="#glyph-image"></use></svg><input type="file" accept="image/*" style="display:none"></label><input class="comment-input" placeholder="${esc(me.name)}로 댓글 달기..."><button class="comment-send">등록</button>`;
+  const fileLabel = form.querySelector('label');
   const fileInp = form.querySelector('input[type="file"]');
   const inp = form.querySelector('.comment-input');
   const sendBtn = form.querySelector('.comment-send');
   const drawPrev = () => {
+    const p = pendingCommentPhotos[itemKey];
     prevRow.innerHTML = '';
-    if (!pendingPhoto) { prevRow.style.display = 'none'; return; }
+    if (!p) { prevRow.style.display = 'none'; return; }
     prevRow.style.display = 'flex';
-    prevRow.innerHTML = `<div class="photo-preview-wrap" style="width:54px;height:54px"><img src="${pendingPhoto.preview}"><button type="button">×</button></div><span style="font-size:11px;color:var(--quiet)">사진 첨부됨</span>`;
+    prevRow.innerHTML = `<div class="photo-preview-wrap" style="width:54px;height:54px"><img src="${p.preview}"><button type="button">×</button></div><span style="font-size:11px;color:var(--quiet)">사진 첨부됨</span>`;
     prevRow.querySelector('button').onclick = () => {
-      URL.revokeObjectURL(pendingPhoto.preview);
-      pendingPhoto = null;
+      URL.revokeObjectURL(p.preview);
+      delete pendingCommentPhotos[itemKey];
       drawPrev();
     };
   };
+  drawPrev();
+  fileLabel.addEventListener('click', () => {
+    pickingFile = true;
+    setTimeout(() => { pickingFile = false; }, 10000);
+  });
   fileInp.onchange = async () => {
+    pickingFile = true;
     const f = fileInp.files && fileInp.files[0];
     fileInp.value = '';
-    if (!f) return;
+    if (!f) { pickingFile = false; return; }
     try {
       const blob = await compressImageBlob(f, 720, 0.65);
-      if (pendingPhoto) URL.revokeObjectURL(pendingPhoto.preview);
-      pendingPhoto = { blob, preview: URL.createObjectURL(blob) };
+      if (pendingCommentPhotos[itemKey]) URL.revokeObjectURL(pendingCommentPhotos[itemKey].preview);
+      pendingCommentPhotos[itemKey] = { blob, preview: URL.createObjectURL(blob) };
       drawPrev();
     } catch (e) { showToast('사진을 처리하지 못했어요'); }
+    finally { setTimeout(() => { pickingFile = false; }, 1000); }
   };
   let sending = false;
   const send = async () => {
+    const p = pendingCommentPhotos[itemKey];
     const txt = inp.value.trim();
-    if ((!txt && !pendingPhoto) || sending) return;
+    if ((!txt && !p) || sending) return;
     sending = true;
     sendBtn.disabled = true;
+    sendBtn.textContent = p ? '올리는 중…' : '등록 중…';
     try {
       let photoUrl = '';
-      if (pendingPhoto) {
-        photoUrl = await uploadPhotoBlob(pendingPhoto.blob);
-        URL.revokeObjectURL(pendingPhoto.preview);
-        pendingPhoto = null;
+      if (p) {
+        photoUrl = await uploadPhotoBlob(p.blob);
+        URL.revokeObjectURL(p.preview);
+        delete pendingCommentPhotos[itemKey];
       }
       const next = (item.comments || []).concat([{
         author: me.name, author_id: me.id, text: txt, ...(photoUrl ? { photo: photoUrl } : {})
@@ -621,6 +635,7 @@ function buildCommentsUI(item, kind) {
     } finally {
       sending = false;
       sendBtn.disabled = false;
+      sendBtn.textContent = '등록';
     }
   };
   sendBtn.onclick = send;
@@ -1293,6 +1308,7 @@ window.addEventListener('focus', maybeBackgroundRefresh);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybeBackgroundRefresh(); });
 function maybeBackgroundRefresh() {
   if (!me || document.getElementById('appShell').hidden) return;
+  if (pickingFile || Object.keys(pendingCommentPhotos).length) return;
   if (document.getElementById('sheetBackdrop').classList.contains('open')) return;
   const ae = document.activeElement;
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
