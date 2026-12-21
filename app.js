@@ -619,11 +619,6 @@ function renderHeaderAndNav() {
   document.getElementById('mobMark').textContent = fc;
   document.getElementById('topTitle').textContent = `${groupName} · ${TAB_LABELS[currentTab]}`;
 
-  document.getElementById('kpiMeetups').textContent = meetups.length;
-  document.getElementById('kpiTrips').textContent = trips.length;
-  document.getElementById('kpiBoard').textContent = board.length;
-  document.getElementById('kpiBucket').textContent = bucket.filter(b => !b.done).length;
-
   document.querySelectorAll('[data-tab]').forEach(btn => {
     const tab = btn.dataset.tab;
     btn.classList.toggle('active', tab === currentTab);
