@@ -688,8 +688,8 @@ button:active { transform: scale(0.97); }
         <input id="aPw2" type="password" placeholder="비밀번호 한 번 더 입력" autocomplete="new-password">
       </div>
       <div class="field" id="fNameWrap" hidden>
-        <label for="aName">이름 (앱에 표시될 이름)</label>
-        <input id="aName" type="text" placeholder="예: 수호" autocomplete="nickname">
+        <label for="aName">이름 (성 포함 · 앱에는 이름만 표시)</label>
+        <input id="aName" type="text" placeholder="예: 김수호" autocomplete="name">
       </div>
       <div class="field" id="fBdayWrap" hidden>
         <label for="aBday">생일 (MM-DD · 캘린더 생일 표시용)</label>
@@ -773,6 +773,6 @@ button:active { transform: scale(0.97); }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

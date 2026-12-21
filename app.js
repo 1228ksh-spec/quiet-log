@@ -136,6 +136,12 @@ document.getElementById('authOutBtn').onclick = async () => {
   showAuth('signin');
 };
 
+function shortName(full) {
+  const s = String(full || '').trim();
+  if (/^[가-힣]{3,4}$/.test(s)) return s.slice(-2);
+  return s;
+}
+
 function normBday(v) {
   let s = (v || '').trim().replace(/[./\s]/g, '-');
   if (/^\d{4}$/.test(s)) s = s.slice(0, 2) + '-' + s.slice(2);
@@ -269,7 +275,7 @@ async function refreshAll(silent) {
     inviteCode = ws.data.invite_code || '';
   }
   if (pr.data) {
-    members = pr.data;
+    members = pr.data.map(p => ({ ...p, full_name: p.name, name: shortName(p.name) }));
     memberBirthdays = {};
     members.forEach(p => { if (p.birthday_mmdd) memberBirthdays[p.name] = p.birthday_mmdd; });
     const mine = members.find(p => p.id === me.id);
