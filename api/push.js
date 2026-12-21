@@ -30,10 +30,16 @@ module.exports = async (req, res) => {
     const authorName = String(body.authorName || '멤버').slice(0, 24);
     const targetTitle = String(body.targetTitle || 'Quiet Log').slice(0, 40);
     const commentText = String(body.commentText || '새 댓글을 남겼어요').slice(0, 80);
+    const targetUserId = body.targetUserId ? String(body.targetUserId).trim() : '';
+    const isAlert = !!body.isAlert;
 
-    // Fetch enabled push subscriptions excluding the caller
+    const filter = targetUserId
+      ? `enabled=eq.true&user_id=eq.${encodeURIComponent(targetUserId)}`
+      : `enabled=eq.true&user_id=neq.${encodeURIComponent(caller.id)}`;
+
+    // Fetch enabled push subscriptions
     const subsResp = await fetch(
-      `${SUPABASE_URL}/rest/v1/push_subscriptions?enabled=eq.true&user_id=neq.${encodeURIComponent(caller.id)}&select=id,endpoint,p256dh,auth`,
+      `${SUPABASE_URL}/rest/v1/push_subscriptions?${filter}&select=id,endpoint,p256dh,auth`,
       { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
     );
     if (!subsResp.ok) return res.status(500).json({ error: 'Failed to load subscriptions' });
@@ -41,7 +47,11 @@ module.exports = async (req, res) => {
     if (!Array.isArray(subs) || !subs.length) return res.status(200).json({ sent: 0 });
 
     webpush.setVapidDetails(vapidSub, vapidPub, vapidPriv);
-    const payload = JSON.stringify({
+    const payload = JSON.stringify(isAlert ? {
+      title: '⚠️ 관리자 안내',
+      body: commentText,
+      url: '/',
+    } : {
       title: `💬 ${targetTitle}`,
       body: `${authorName}: ${commentText}`,
       url: '/',

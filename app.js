@@ -602,6 +602,18 @@ async function sendCommentPush(targetTitle, commentText) {
   } catch {}
 }
 
+async function sendAlertPush(targetUserId, msg) {
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session || !session.access_token) return;
+    fetch('/api/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ targetUserId, isAlert: true, commentText: msg }),
+    }).catch(() => {});
+  } catch {}
+}
+
 let alertModalShowing = false;
 function checkPendingAlert() {
   if (!me || !me.pending_alert || alertModalShowing) return;
@@ -2174,15 +2186,28 @@ document.getElementById('membersBtn').onclick = () => {
             openSheet(`
               <div class="sheet-head"><h3 class="sheet-title">⚠️ ${esc(p.name)} 님에게 경고 팝업</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
               <div class="field"><label>전달할 안내 문구 (접속 시 화면에 바로 떠요)</label><textarea id="admWarnInp" rows="3" placeholder="예: 욕설 금지! 바르고 고운 말 쓰기 😊"></textarea></div>
-              <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="admWarnSend">보내기</button></div>
+              <div class="sheet-actions">
+                <button class="ghost-btn" id="admWarnPrev" type="button">미리보기</button>
+                <button class="ghost-btn" data-close>취소</button>
+                <button class="primary-btn" id="admWarnSend">보내기</button>
+              </div>
             `, () => {
+              document.getElementById('admWarnPrev').onclick = () => {
+                const msg = document.getElementById('admWarnInp').value.trim() || '예시: 욕설 금지! 바르고 고운 말 쓰기 😊';
+                openSheet(`
+                  <div class="sheet-head"><h3 class="sheet-title" style="color:#DC2626">⚠️ 관리자 안내 (미리보기)</h3></div>
+                  <div style="padding:14px;border-radius:12px;background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;font-size:14.5px;font-weight:600;line-height:1.55;white-space:pre-wrap">${esc(msg)}</div>
+                  <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">확인했어요</button></div>
+                `);
+              };
               document.getElementById('admWarnSend').onclick = async () => {
                 const msg = document.getElementById('admWarnInp').value.trim();
                 if (!msg) { showToast('문구를 입력해 주세요'); return; }
                 const { error } = await sb.rpc('send_member_alert', { target_id: p.id, msg });
                 if (error) { showToast('전송 실패: ' + error.message); return; }
+                sendAlertPush(p.id, msg);
                 closeSheet();
-                showToast(`${p.name} 님에게 경고 팝업을 보냈어요`);
+                showToast(`${p.name} 님에게 경고 팝업과 알림을 보냈어요`);
               };
             });
           };
