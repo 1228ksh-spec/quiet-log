@@ -4,12 +4,12 @@
 
 - **사이트**: https://1228ksh-spec.github.io/quiet-log/
 - **백엔드**: Supabase 프로젝트 `quiet-log` (`trfuisdwiegeklfsdvfc`, Seoul 리전 아님 — 기본 리전)
-- **초대코드**: `QUIET2026` (Supabase `workspace_settings.invite_code`)
+- **초대코드**: Supabase `workspace_settings.invite_code`에서 설정/변경 가능
 
 ## 가입 방법
 
 1. 사이트에 접속 → **회원가입** 탭
-2. 초대코드(`QUIET2026`), 이메일, 비밀번호(6자 이상), 이름, 생일(MM-DD) 입력
+2. 관리자에게 받은 초대코드, 이메일, 비밀번호(6자 이상), 이름, 생일(MM-DD) 입력
 3. 이메일 확인 없이 바로 입장 (Supabase Auth `Confirm email = OFF`)
 4. **처음 가입한 사람이 자동으로 관리자(`role = 'admin'`)** — 공지/모임 이름 수정, 전체 삭제 가능
 
