@@ -1113,8 +1113,29 @@ function renderTrips(root) {
         <span class="badge amber">여행</span>
       </div>
       ${t.body ? `<p class="item-body">${esc(t.body)}</p>` : ''}
-      ${t.members && t.members.length ? `<div class="attendees">${t.members.map(n => `<span class="att-pill yes">${esc(n)}</span>`).join('')}</div>` : ''}
     `;
+    const attRow = document.createElement('div');
+    attRow.className = 'attendees';
+    const allNames = members.length ? members.map(p => p.name) : [me.name];
+    const joinedSet = new Set(t.members || []);
+    allNames.forEach(n => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const joined = joinedSet.has(n);
+      btn.className = joined ? 'att-pill yes' : 'att-pill';
+      btn.style.cssText = joined
+        ? 'cursor:pointer;border:none'
+        : 'cursor:pointer;border:1px solid var(--border);background:var(--ground);color:var(--quiet)';
+      btn.textContent = joined ? `✓ ${n}` : n;
+      btn.onclick = async () => {
+        const next = joined
+          ? (t.members || []).filter(x => x !== n)
+          : (t.members || []).concat([n]);
+        await patchItem('trips', t.id, { members: next });
+      };
+      attRow.appendChild(btn);
+    });
+    card.appendChild(attRow);
     const strip = buildPhotoStrip(t.photos);
     if (strip) card.appendChild(strip);
     card.appendChild(buildTripRatingUI(t));
