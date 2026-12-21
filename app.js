@@ -555,10 +555,14 @@ function buildCommentsUI(item, kind) {
     const row = document.createElement('div');
     row.className = 'comment-item';
     const isMine = (c.author_id && c.author_id === me.id) || (!c.author_id && c.author === me.name);
+    const friendPalette = ['#059669', '#0284C7', '#D97706', '#E11D48', '#7C3AED', '#0D9488'];
+    let hash = 0;
+    for (let i = 0; i < (c.author || '').length; i++) hash = (hash * 31 + c.author.charCodeAt(i)) >>> 0;
+    const friendColor = friendPalette[hash % friendPalette.length];
     const bubbleStyle = isMine
-      ? 'flex:1;background:var(--accent-soft);border:1px solid rgba(59,130,246,0.28)'
-      : 'flex:1;background:var(--fill)';
-    const nameColor = isMine ? 'var(--accent)' : 'var(--text)';
+      ? 'flex:1;background:var(--accent-soft);border:1px solid rgba(79,70,229,0.22)'
+      : 'flex:1;background:var(--ground);border:1px solid var(--border)';
+    const nameColor = isMine ? 'var(--accent)' : friendColor;
     row.style.cssText = 'gap:4px';
     row.innerHTML = `<div class="comment-bubble" style="${bubbleStyle}"><span class="comment-author" style="color:${nameColor};font-weight:700;margin-right:6px">${esc(c.author)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
     const pImg = row.querySelector('.comment-photo-img');
