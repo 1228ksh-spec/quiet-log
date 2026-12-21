@@ -1527,8 +1527,8 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
     const dy = e.changedTouches[0].clientY - sy;
     const dt = Date.now() - st;
     sx = null;
-    if (dt > 550) return;
-    if (Math.abs(dx) < 68 || Math.abs(dx) < Math.abs(dy) * 1.65) return;
+    if (dt > 900) return;
+    if (Math.abs(dx) < 42 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
     const idx = TAB_ORDER.indexOf(currentTab);
     if (idx === -1) return;
     const nextIdx = dx < 0 ? idx + 1 : idx - 1;
