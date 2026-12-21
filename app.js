@@ -1266,6 +1266,20 @@ function renderCalendar(root) {
   } else if (calMemberFilter !== '전체') {
     root.appendChild(emptyCard(`${calYear}년 ${calMonth + 1}월에 ${calMemberFilter} 님이 참석한 일정이 아직 없어요.`));
   }
+
+  const subCard = document.createElement('div');
+  subCard.className = 'card';
+  subCard.style.cssText = 'padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap';
+  const feedUrl = `${location.origin}/api/calendar.ics`;
+  subCard.innerHTML = `
+    <div style="min-width:0;flex:1">
+      <div style="font-size:13px;font-weight:700">📅 구글·아이폰 캘린더 구독</div>
+      <div style="font-size:11.5px;color:var(--muted);margin-top:2px">주소를 캘린더 앱에 'URL로 추가'하면 공휴일 제외 모임·여행이 자동 동기화돼요</div>
+    </div>
+    <button class="mini-btn" id="copyCalFeedBtn" type="button">구독 주소 복사</button>
+  `;
+  subCard.querySelector('#copyCalFeedBtn').onclick = () => copySummary(feedUrl);
+  root.appendChild(subCard);
 }
 
 /* ---------- render: trips (여행 아카이브) ---------- */
