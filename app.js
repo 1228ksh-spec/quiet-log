@@ -819,28 +819,18 @@ function buildPhotoStrip(photos) {
 function renderNotice() {
   const box = document.getElementById('noticeBanner');
   const txt = (notice.text || '').trim();
-  if (!txt && !isAdmin()) {
+  if (!txt) {
     box.hidden = true;
     box.innerHTML = '';
     return;
   }
   box.hidden = false;
-  if (!txt && isAdmin()) {
-    box.innerHTML = `
-      <div class="notice-text" style="color:var(--muted);font-weight:500">등록된 한 줄 공지가 없어요</div>
-      <button class="icon-pill" id="editNoticeBtn" style="min-height:28px;padding:0 10px;font-size:12px">+ 공지 등록</button>
-    `;
-    document.getElementById('editNoticeBtn').onclick = openEditNoticeSheet;
-    return;
-  }
   box.innerHTML = `
     <div class="notice-text">
       <span class="notice-pill">공지</span>
       <span>${esc(txt)}</span>
     </div>
-    ${isAdmin() ? `<button class="icon-pill" id="editNoticeBtn" style="min-height:30px;padding:0 10px;font-size:12px">수정</button>` : ''}
   `;
-  if (isAdmin()) document.getElementById('editNoticeBtn').onclick = openEditNoticeSheet;
 }
 
 function renderHeaderAndNav() {
@@ -1663,11 +1653,40 @@ document.getElementById('membersBtn').onclick = () => {
     </div>
     ${isAdmin() ? `
     <div class="mini-section">
+      <div class="mini-head"><span>📢 한 줄 공지 관리 (관리자 전용)</span></div>
+      <div class="field"><input id="admNoticeInp" placeholder="비워 두면 메인 화면에서 숨겨져요" value="${esc(notice.text || '')}"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        ${(notice.text || '').trim() ? `<button class="mini-btn danger" id="admNoticeDel" type="button">지우기</button>` : ''}
+        <button class="mini-btn" id="admNoticeSave" type="button" style="background:var(--accent-soft);color:var(--accent);border-color:var(--accent)">저장</button>
+      </div>
+    </div>
+    <div class="mini-section">
       <div class="mini-head"><span>🛡️ 멤버 관리 (관리자 전용)</span></div>
       <div id="adminMemberList" style="display:flex;flex-direction:column;gap:8px"></div>
     </div>` : ''}
     <div class="sheet-actions"><button class="ghost-btn" id="signOutBtn" style="color:#DC2626">로그아웃</button></div>
   `, () => {
+    if (isAdmin()) {
+      const nSave = document.getElementById('admNoticeSave');
+      if (nSave) nSave.onclick = async () => {
+        const txt = document.getElementById('admNoticeInp').value.trim();
+        notice.text = txt;
+        renderNotice();
+        closeSheet();
+        const { error } = await sb.from('workspace_settings').update({ notice_text: txt }).eq('id', 1);
+        if (error) { showToast('저장 실패: ' + error.message); await refreshAll(true); return; }
+        showToast(txt ? '공지를 저장했어요' : '공지를 지웠어요');
+      };
+      const nDel = document.getElementById('admNoticeDel');
+      if (nDel) nDel.onclick = async () => {
+        notice.text = '';
+        renderNotice();
+        closeSheet();
+        const { error } = await sb.from('workspace_settings').update({ notice_text: '' }).eq('id', 1);
+        if (error) { showToast('삭제 실패: ' + error.message); await refreshAll(true); return; }
+        showToast('공지를 지웠어요');
+      };
+    }
     const adminList = document.getElementById('adminMemberList');
     if (adminList && isAdmin()) {
       const others = members.filter(p => p.id !== me.id);
