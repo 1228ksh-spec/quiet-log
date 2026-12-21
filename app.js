@@ -4,10 +4,16 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.110 (Beta)';
-const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트' };
-const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
+const APP_VERSION = 'v0.9.0.111 (Beta)';
+const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
+const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
+
+function renderLinkedText(text) {
+  return esc(text || '').replace(/(https?:\/\/[^\s<]+)/g, (url) =>
+    `<a href="${url}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:underline;word-break:break-all">${url}</a>`
+  );
+}
 
 function renderPlaceLink(place, fallback = '장소 미정') {
   const p = (place || '').trim();
@@ -43,9 +49,9 @@ let pendingFocusItemId = (function () {
 let currentTab = (function () {
   try {
     const ut = new URLSearchParams(location.search).get('tab');
-    if (ut && ['meetups', 'calendar', 'trips', 'board', 'bucket'].includes(ut)) return ut;
+    if (ut && ALL_TABS.includes(ut)) return ut;
     const t = sessionStorage.getItem('ql_last_tab');
-    if (t && ['meetups', 'calendar', 'trips', 'board', 'bucket'].includes(t)) return t;
+    if (t && ALL_TABS.includes(t)) return t;
   } catch {}
   return 'calendar';
 })();
@@ -536,7 +542,7 @@ if ('serviceWorker' in navigator) {
         if (ut === 'board') boardFilter = '전체';
         if (ut === 'bucket') bucketFilter = '전체';
         if (document.getElementById('sheetBackdrop').classList.contains('open')) closeSheet();
-        if (ut && ['meetups', 'calendar', 'trips', 'board', 'bucket'].includes(ut)) {
+        if (ut && ALL_TABS.includes(ut)) {
           switchTab(ut);
         } else {
           renderAll();
@@ -616,8 +622,10 @@ async function sendCommentPush(targetTitle, commentText, kind, itemId) {
   try {
     const { data: { session } } = await sb.auth.getSession();
     if (!session || !session.access_token) return;
-    const validTabs = ['meetups', 'trips', 'board', 'bucket'];
-    const targetTab = validTabs.includes(kind) ? kind : 'meetups';
+    const validTabs = ['meetups', 'trips', 'board', 'bucket', 'notices'];
+    const targetTab = (kind === 'board' && itemId && board.some(x => x.id === itemId && x.tag === '공지'))
+      ? 'notices'
+      : (validTabs.includes(kind) ? kind : 'meetups');
     const url = `/?tab=${encodeURIComponent(targetTab)}${itemId ? `&item=${encodeURIComponent(itemId)}` : ''}`;
     fetch('/api/push', {
       method: 'POST',
@@ -730,8 +738,9 @@ function hasNewInTab(tab) {
   if (tab === 'calendar') return meetups.some(isNewPost);
   if (tab === 'meetups') return meetups.some(isNew);
   if (tab === 'trips') return trips.some(isNew);
-  if (tab === 'board') return board.some(isNew);
+  if (tab === 'board') return board.filter(p => p.tag !== '공지').some(isNew);
   if (tab === 'bucket') return bucket.some(isNew);
+  if (tab === 'notices') return board.filter(p => p.tag === '공지').some(isNew);
   return false;
 }
 
@@ -1848,13 +1857,14 @@ function renderBoard(root) {
   topRow.appendChild(wBtn);
   root.appendChild(topRow);
 
-  if (!board.length) {
+  const normalBoard = board.filter(p => p.tag !== '공지');
+  if (!normalBoard.length) {
     root.appendChild(emptyCard('아직 게시글이 없어요. 여행·일정·장소를 같이 정해 보세요!'));
     return;
   }
   const list = document.createElement('div');
   list.className = 'stack';
-  const items = boardFilter === '전체' ? board : board.filter(p => p.tag === boardFilter);
+  const items = boardFilter === '전체' ? normalBoard : normalBoard.filter(p => p.tag === boardFilter);
   if (!items.length) {
     root.appendChild(emptyCard(`'${boardFilter}' 카테고리에 아직 글이 없어요.`));
     return;
@@ -1931,6 +1941,109 @@ function renderBoard(root) {
     list.appendChild(card);
   });
   root.appendChild(list);
+}
+
+/* ---------- render: notices (상시 공지사항) ---------- */
+function renderNotices(root) {
+  const hint = document.createElement('div');
+  hint.style.cssText = 'padding:10px 12px;border-radius:12px;background:var(--accent-soft);border:1px solid var(--border);font-size:12.5px;color:var(--text);line-height:1.5';
+  hint.innerHTML = '📌 <b>상시 공지사항</b> · 사진 클라우드 주소, 공통 규칙 등 우리 모두가 계속 봐야 하는 내용을 모아 두는 공간이에요. (상단 한 줄 공지는 일시적 안내용)';
+  root.appendChild(hint);
+
+  root.appendChild(buildTabActionBtn('공지 올리기', openAddNoticePostSheet));
+
+  const items = board.filter(p => p.tag === '공지').slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  if (!items.length) {
+    root.appendChild(emptyCard('아직 등록된 공지사항이 없어요. 사진 클라우드 주소나 공통 안내를 올려 보세요!'));
+    return;
+  }
+  const list = document.createElement('div');
+  list.className = 'stack';
+  items.forEach(p => {
+    const card = document.createElement('article');
+    card.className = 'card';
+    card.dataset.itemId = p.id;
+    card.style.borderLeft = '3.5px solid var(--accent)';
+    card.innerHTML = `
+      <div class="item-head">
+        <div>
+          <h3 class="item-title">${esc(p.title)}</h3>
+          <div class="item-meta">
+            <span>작성 · ${esc(displayAuthor(p.author, p.author_id))}</span>
+            <span>${esc(p.date || '')}</span>
+          </div>
+        </div>
+        <span class="badge" style="background:var(--accent-soft);color:var(--accent);font-weight:800">📌 공지</span>
+      </div>
+      ${p.body ? `<p class="item-body">${renderLinkedText(p.body)}</p>` : ''}
+    `;
+    const nStrip = buildPhotoStrip(p.photos);
+    if (nStrip) card.appendChild(nStrip);
+    const tools = document.createElement('div');
+    tools.className = 'card-tools';
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'mini-btn';
+    copyBtn.textContent = '📋 내용 복사';
+    copyBtn.onclick = () => copySummary(`📌 [${p.title}]\n${p.body || ''}`);
+    tools.appendChild(copyBtn);
+    if (canManage(p.author, p.author_id)) {
+      const editBtn = document.createElement('button');
+      editBtn.className = 'mini-btn';
+      editBtn.textContent = '수정';
+      editBtn.onclick = () => openEditBoardSheet(p);
+      tools.appendChild(editBtn);
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'mini-btn danger';
+      delBtn.textContent = '삭제';
+      delBtn.onclick = () => { confirmDelete(async () => { await deleteRow('board', p.id); }); };
+      tools.appendChild(delBtn);
+    }
+    card.appendChild(tools);
+    card.appendChild(buildCommentsUI(p, 'board'));
+    list.appendChild(card);
+  });
+  root.appendChild(list);
+}
+
+function openAddNoticePostSheet() {
+  const photos = [];
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">📌 공지사항 올리기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><label>제목</label><input id="npT" placeholder="예: 공유 사진 클라우드 주소"></div>
+    <div class="field"><label>내용 (링크를 넣으면 자동으로 눌리는 주소가 돼요)</label><textarea id="npB" placeholder="예: https://...&#10;비밀번호나 사용 방법 등"></textarea></div>
+    <div class="field">
+      <label>사진 첨부 (선택, 최대 4장)</label>
+      <label class="upload-label"><svg class="glyph"><use href="#glyph-image"></use></svg>사진 고르기<input id="npPh" type="file" accept="image/*" multiple style="display:none"></label>
+      <div class="photo-preview-row" id="npPrev"></div>
+    </div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="npS">등록</button></div>
+  `, () => {
+    bindPhotoPicker('npPh', 'npPrev', photos);
+    document.getElementById('npS').onclick = async () => {
+      const title = document.getElementById('npT').value.trim();
+      if (!title) { showToast('제목을 입력해 주세요'); return; }
+      const btn = document.getElementById('npS');
+      btn.disabled = true;
+      btn.textContent = photos.length ? '사진 올리는 중…' : '등록 중…';
+      try {
+        const photoUrls = await uploadPendingPhotos(photos, btn);
+        const now = new Date();
+        const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const ok = await insertRow('board', {
+          id: uid(), title, tag: '공지', body: document.getElementById('npB').value.trim(),
+          author_id: me.id, author_name: me.name, date: dateStr,
+          photos: photoUrls, poll_options: [], comments: [], created_at: Date.now()
+        });
+        if (ok) { closeSheet(); showToast('공지사항을 등록했어요'); }
+      } catch (e) {
+        showToast(e.message || '사진 업로드에 실패했어요');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '등록';
+      }
+    };
+  });
 }
 
 /* ---------- render: bucket ---------- */
@@ -2062,6 +2175,7 @@ function renderAll() {
   else if (currentTab === 'calendar') renderCalendar(main);
   else if (currentTab === 'trips') renderTrips(main);
   else if (currentTab === 'board') renderBoard(main);
+  else if (currentTab === 'notices') renderNotices(main);
   else renderBucket(main);
   if (pendingFocusItemId) {
     const targetEl = main.querySelector(`[data-item-id="${CSS.escape(pendingFocusItemId)}"]`);
@@ -2094,7 +2208,7 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
 });
 
 (function setupTabSwipe() {
-  const TAB_ORDER = ['calendar', 'meetups', 'trips', 'board', 'bucket'];
+  const TAB_ORDER = ['calendar', 'meetups', 'trips', 'board', 'bucket', 'notices'];
   let sx = null, sy = null, st = 0, ignore = false, trackingH = false;
   const resetMotion = (animate) => {
     const main = document.getElementById('mainArea');
@@ -3009,12 +3123,13 @@ function openEditTripSheet(t) {
 }
 
 function openEditBoardSheet(p) {
+  const isNoticePost = p.tag === '공지';
   const keptUrls = [...(p.photos || [])];
   const newPhotos = [];
-  let pickedTag = BOARD_CATEGORIES.includes(p.tag) ? p.tag : '자유';
+  let pickedTag = isNoticePost ? '공지' : (BOARD_CATEGORIES.includes(p.tag) ? p.tag : '자유');
   openSheet(`
-    <div class="sheet-head"><h3 class="sheet-title">게시글 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-    <div class="field"><label>카테고리 선택</label><div class="cat-chips" id="epCatChips"></div></div>
+    <div class="sheet-head"><h3 class="sheet-title">${isNoticePost ? '공지사항 수정' : '게시글 수정'}</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    ${isNoticePost ? '' : '<div class="field"><label>카테고리 선택</label><div class="cat-chips" id="epCatChips"></div></div>'}
     <div class="field"><label>제목</label><input id="epT" value="${esc(p.title)}"></div>
     <div class="field"><label>내용</label><textarea id="epB">${esc(p.body || '')}</textarea></div>
     <div class="field">
@@ -3040,18 +3155,20 @@ function openEditBoardSheet(p) {
     drawOld();
     bindPhotoPicker('epPh', 'epPrev', newPhotos);
     const chipsBox = document.getElementById('epCatChips');
-    function drawCatChips() {
-      chipsBox.innerHTML = '';
-      BOARD_CATEGORIES.forEach(cat => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'cat-chip' + (pickedTag === cat ? ' on' : '');
-        b.textContent = cat;
-        b.onclick = () => { pickedTag = cat; drawCatChips(); };
-        chipsBox.appendChild(b);
-      });
+    if (chipsBox) {
+      function drawCatChips() {
+        chipsBox.innerHTML = '';
+        BOARD_CATEGORIES.forEach(cat => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'cat-chip' + (pickedTag === cat ? ' on' : '');
+          b.textContent = cat;
+          b.onclick = () => { pickedTag = cat; drawCatChips(); };
+          chipsBox.appendChild(b);
+        });
+      }
+      drawCatChips();
     }
-    drawCatChips();
     document.getElementById('epS').onclick = async () => {
       const title = document.getElementById('epT').value.trim();
       if (!title) { showToast('제목을 입력해 주세요'); return; }

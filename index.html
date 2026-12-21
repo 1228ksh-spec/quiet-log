@@ -403,7 +403,7 @@ button:active { transform: scale(0.97); }
   color: var(--accent);
 }
 .mobile-tabs {
-  display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px;
+  display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px;
   background: var(--card); border: 1px solid var(--border); border-radius: 11px; padding: 3px;
 }
 .m-tab {
@@ -788,6 +788,7 @@ html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
       <button class="side-btn" data-tab="trips"><svg class="glyph"><use href="#glyph-plane"></use></svg>여행기록</button>
       <button class="side-btn" data-tab="board"><svg class="glyph"><use href="#glyph-list"></use></svg>게시판</button>
       <button class="side-btn" data-tab="bucket"><svg class="glyph"><use href="#glyph-star"></use></svg>버킷리스트</button>
+      <button class="side-btn" data-tab="notices"><svg class="glyph"><use href="#glyph-list"></use></svg>공지사항</button>
     </div>
 
     <div>
@@ -812,10 +813,11 @@ html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
       <div class="mobile-only">
         <nav class="mobile-tabs">
           <button class="m-tab active" data-tab="calendar">캘린더</button>
-          <button class="m-tab" data-tab="meetups">모임·참석</button>
-          <button class="m-tab" data-tab="trips">여행기록</button>
+          <button class="m-tab" data-tab="meetups">모임</button>
+          <button class="m-tab" data-tab="trips">여행</button>
           <button class="m-tab" data-tab="board">게시판</button>
           <button class="m-tab" data-tab="bucket">버킷</button>
+          <button class="m-tab" data-tab="notices">공지</button>
         </nav>
       </div>
 
@@ -833,6 +835,6 @@ html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=110"></script>
+<script src="app.js?v=111"></script>
 </body>
 </html>
