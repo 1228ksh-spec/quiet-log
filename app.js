@@ -30,7 +30,6 @@ let calMemberFilter = '전체';
 let currentTab = 'meetups';
 let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth();
-const packingOpen = new Set();
 
 function loadLS(key, fallback) {
   try { const raw = localStorage.getItem('ql_' + key); return raw == null ? fallback : JSON.parse(raw); }
@@ -471,75 +470,6 @@ function buildSettleToggle(item, kind) {
     await patchItem(kind, item.id, { settle: next });
   };
   return btn;
-}
-
-/* 준비물 체크 (게시판 글에 붙음) */
-function buildPackingUI(post) {
-  const box = document.createElement('div');
-  box.className = 'mini-section';
-  const items = post.packing || [];
-  const head = document.createElement('div');
-  head.className = 'mini-head';
-  head.innerHTML = `<span>🎒 준비물 · 역할 체크 (${items.filter(i => i.done).length}/${items.length})</span>`;
-  const addBtn = document.createElement('button');
-  addBtn.className = 'mini-btn';
-  addBtn.textContent = '+ 항목';
-  addBtn.onclick = () => {
-    const names = members.length ? members.map(p => p.name) : [me.name];
-    openSheet(`
-      <div class="sheet-head"><h3 class="sheet-title">준비물 · 역할 추가</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-      <div class="field"><label>항목</label><input id="pkTxt" placeholder="예: 상비약, 보드게임, 차량 운전"></div>
-      <div class="field"><label>담당자</label><select id="pkWho">${names.map(n => `<option value="${esc(n)}" ${n === me.name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
-      <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="pkSave">추가</button></div>
-    `, () => {
-      document.getElementById('pkSave').onclick = async () => {
-        const txt = document.getElementById('pkTxt').value.trim();
-        if (!txt) { showToast('항목 이름을 입력해 주세요'); return; }
-        const who = document.getElementById('pkWho').value;
-        const next = (post.packing || []).concat([{ text: txt, who, done: false }]);
-        if (await patchItem('board', post.id, { packing: next })) closeSheet();
-      };
-    });
-  };
-  head.appendChild(addBtn);
-  box.appendChild(head);
-
-  if (!items.length) {
-    const empty = document.createElement('div');
-    empty.className = 'item-meta';
-    empty.style.marginTop = '0';
-    empty.textContent = '아직 준비물 항목이 없어요. + 항목으로 추가해 보세요.';
-    box.appendChild(empty);
-  }
-  items.forEach((pk, idx) => {
-    const row = document.createElement('div');
-    row.className = 'pack-item' + (pk.done ? ' done' : '');
-    const label = document.createElement('label');
-    label.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer;flex:1;min-width:0';
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.checked = !!pk.done;
-    const span = document.createElement('span');
-    span.innerHTML = `${esc(pk.text)} · <b>${esc(pk.who)}</b>`;
-    label.appendChild(cb);
-    label.appendChild(span);
-    cb.onchange = async () => {
-      const next = (post.packing || []).map((x, i) => i === idx ? { ...x, done: !x.done } : x);
-      await patchItem('board', post.id, { packing: next });
-    };
-    const rm = document.createElement('button');
-    rm.className = 'mini-btn pack-remove';
-    rm.textContent = '×';
-    rm.title = '항목 삭제';
-    rm.onclick = async () => {
-      const next = (post.packing || []).filter((_, i) => i !== idx);
-      await patchItem('board', post.id, { packing: next });
-    };
-    row.appendChild(label);
-    row.appendChild(rm);
-    box.appendChild(row);
-  });
-  return box;
 }
 
 function buildCommentsUI(item, kind) {
@@ -996,15 +926,6 @@ function renderBoard(root) {
     };
     tools.appendChild(copyBtn);
 
-    const isTravel = p.tag === '여행 조율';
-    const showPacking = isTravel || packingOpen.has(p.id) || (Array.isArray(p.packing) && p.packing.length > 0);
-    if (!isTravel && !showPacking) {
-      const pkBtn = document.createElement('button');
-      pkBtn.className = 'mini-btn';
-      pkBtn.textContent = '🎒 준비물 체크 열기';
-      pkBtn.onclick = () => { packingOpen.add(p.id); renderAll(); };
-      tools.appendChild(pkBtn);
-    }
     if (canManage(p.author, p.author_id)) {
       const delBtn = document.createElement('button');
       delBtn.className = 'mini-btn danger';
@@ -1013,7 +934,6 @@ function renderBoard(root) {
       tools.appendChild(delBtn);
     }
     card.appendChild(tools);
-    if (showPacking) card.appendChild(buildPackingUI(p));
     card.appendChild(buildCommentsUI(p, 'board'));
     list.appendChild(card);
   });
@@ -1407,7 +1327,7 @@ function openAddBoardSheet() {
       const ok = await insertRow('board', {
         id: uid(), title, tag: pickedTag, body: document.getElementById('pB').value.trim(),
         author_id: me.id, author_name: me.name, date: dateStr,
-        poll_options: pollOptions, packing: [], comments: [], created_at: Date.now()
+        poll_options: pollOptions, comments: [], created_at: Date.now()
       });
       if (ok) { closeSheet(); showToast('게시글을 등록했어요'); }
     };
