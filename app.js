@@ -4,15 +4,42 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.126 (Beta)';
+const APP_VERSION = 'v0.9.0.127 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
 
+function highlightMemberMentions(escapedSegment) {
+  if (!escapedSegment || typeof members === 'undefined' || !Array.isArray(members) || !members.length) return escapedSegment;
+  const nameToColor = new Map();
+  members.forEach(p => {
+    if (!p || !p.name) return;
+    const c = memberColorOf(p.name, p.id);
+    const full = String(p.name).trim();
+    const sh = shortName(full);
+    if (full.length >= 2) nameToColor.set(full, c);
+    if (sh && sh.length >= 2) nameToColor.set(sh, c);
+  });
+  if (!nameToColor.size) return escapedSegment;
+  const names = Array.from(nameToColor.keys()).sort((a, b) => b.length - a.length);
+  const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(^|[^가-힣A-Za-z0-9_])(@?(?:${names.map(escRe).join('|')}))`, 'g');
+  return escapedSegment.replace(re, (_, prefix, token) => {
+    const rawName = token.startsWith('@') ? token.slice(1) : token;
+    const color = nameToColor.get(rawName);
+    if (!color) return prefix + token;
+    return `${prefix}<span style="color:${color};font-weight:700">${token}</span>`;
+  });
+}
+
 function renderLinkedText(text) {
-  return esc(text || '').replace(/(https?:\/\/[^\s<]+)/g, (url) =>
-    `<a href="${url}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:underline;word-break:break-all">${url}</a>`
-  );
+  const escaped = esc(text || '');
+  return escaped.split(/(https?:\/\/[^\s<]+)/g).map((part, idx) => {
+    if (idx % 2 === 1) {
+      return `<a href="${part}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:underline;word-break:break-all">${part}</a>`;
+    }
+    return highlightMemberMentions(part);
+  }).join('');
 }
 
 function renderPlaceLink(place, fallback = '장소 미정') {
@@ -980,7 +1007,7 @@ function buildCommentsUI(item, kind) {
     const bubbleStyle = `flex:1;background:${hexToRgba(cHex, 0.08)};border:1px solid ${hexToRgba(cHex, 0.24)}`;
     const nameColor = cHex;
     row.style.cssText = 'gap:4px';
-    row.innerHTML = `<div class="comment-bubble" style="${bubbleStyle}"><span class="comment-author" style="color:${nameColor};font-weight:700;margin-right:6px">${esc(cName)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
+    row.innerHTML = `<div class="comment-bubble" style="${bubbleStyle}"><span class="comment-author" style="color:${nameColor};font-weight:700;margin-right:6px">${esc(cName)}</span>${c.text ? `<span>${renderLinkedText(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
     const pImg = row.querySelector('.comment-photo-img');
     if (pImg) {
       pImg.onclick = () => openSheet(`<div class="sheet-head"><h3 class="sheet-title">${esc(cName)}님의 사진</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div><img src="${esc(c.photo)}" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">`);
@@ -1352,7 +1379,7 @@ function renderMeetups(root) {
         </div>
         <span class="badge green">참석 ${yesCount}/${members.length}</span>
       </div>
-      ${m.note ? `<p class="item-body">${esc(m.note)}</p>` : ''}
+      ${m.note ? `<p class="item-body">${renderLinkedText(m.note)}</p>` : ''}
       ${needsMyChoice ? `<div style="display:inline-flex;align-items:center;gap:5px;align-self:flex-start;margin-bottom:6px;padding:3px 9px;border-radius:999px;background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;font-size:11.5px;font-weight:700">⏳ 참석 여부를 선택해 주세요</div>` : ''}
       <div class="rsvp-row">
         <button class="rsvp-btn ${myStatus === 'yes' ? 'yes' : ''}" data-status="yes">참석</button>
@@ -1782,7 +1809,7 @@ function renderTrips(root) {
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">${tAvg ? `<span class="badge" style="background:#FEF3C7;color:#B45309;border:1px solid #FCD34D;font-weight:800">★ ${tAvg}</span>` : ''}<span class="badge amber">여행</span></div>
       </div>
-      ${t.body ? `<p class="item-body">${esc(t.body)}</p>` : ''}
+      ${t.body ? `<p class="item-body">${renderLinkedText(t.body)}</p>` : ''}
       ${needsTripChoice ? `<div style="display:inline-flex;align-items:center;gap:5px;align-self:flex-start;margin-bottom:6px;padding:3px 9px;border-radius:999px;background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;font-size:11.5px;font-weight:700">⏳ 아래 이름을 눌러 참여 여부를 선택해 주세요</div>` : ''}
       ${needsMyRating ? `<div style="display:inline-flex;align-items:center;gap:5px;align-self:flex-start;margin-bottom:6px;padding:3px 9px;border-radius:999px;background:#FFFBEB;border:1px solid #FCD34D;color:#92400E;font-size:11.5px;font-weight:700">⭐ 아직 평점을 남기지 않았어요</div>` : ''}
     `;
@@ -1895,7 +1922,7 @@ function renderBoard(root) {
         </div>
         <span class="badge blue">${esc(p.tag)}</span>
       </div>
-      ${p.body ? `<p class="item-body">${esc(p.body)}</p>` : ''}
+      ${p.body ? `<p class="item-body">${renderLinkedText(p.body)}</p>` : ''}
     `;
     const bStrip = buildPhotoStrip(p.photos);
     if (bStrip) card.appendChild(bStrip);
@@ -2223,7 +2250,7 @@ function renderBucket(root) {
             ${b.category ? `<span class="badge blue" style="flex-shrink:0">${esc(b.category)}</span>` : ''}
           </div>
           <div class="item-meta"><span>제안 · ${esc(displayAuthor(b.author, b.author_id))}</span></div>
-          ${b.body ? `<div class="item-body" style="margin-top:6px">${esc(b.body)}</div>` : ''}
+          ${b.body ? `<div class="item-body" style="margin-top:6px">${renderLinkedText(b.body)}</div>` : ''}
         </div>
         <button class="vote-btn ${voted ? 'voted' : ''}"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-heart"></use></svg>${votes.length}</button>
       `;
