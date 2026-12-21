@@ -892,29 +892,38 @@ function buildTripRatingUI(t) {
   const entries = Object.entries(ratings).filter(([, v]) => Number(v) >= 1 && Number(v) <= 5);
   const avg = entries.length ? (entries.reduce((s, [, v]) => s + Number(v), 0) / entries.length).toFixed(1) : null;
   const myVal = Number(ratings[me.name] || 0);
+  const canRate = (t.members || []).includes(me.name);
   const box = document.createElement('div');
   box.className = 'mini-section';
   box.innerHTML = `<div class="mini-head"><span>⭐ 여행 평점</span><span style="font-weight:800;color:var(--text)">${avg ? `평균 ${avg}점 (${entries.length}명)` : '아직 평점 없음'}</span></div>`;
-  const row = document.createElement('div');
-  row.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap';
-  [1, 2, 3, 4, 5].forEach(n => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'mini-btn';
-    const filled = n <= myVal;
-    btn.style.cssText = filled
-      ? 'min-height:30px;padding:0 9px;font-size:13px;background:#FEF3C7;border-color:#F59E0B;color:#B45309;font-weight:800'
-      : 'min-height:30px;padding:0 9px;font-size:13px';
-    btn.textContent = filled ? `★ ${n}` : `☆ ${n}`;
-    btn.onclick = async () => {
-      const next = { ...ratings };
-      if (myVal === n) delete next[me.name];
-      else next[me.name] = n;
-      await patchItem('trips', t.id, { ratings: next });
-    };
-    row.appendChild(btn);
-  });
-  box.appendChild(row);
+  if (canRate) {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap';
+    [1, 2, 3, 4, 5].forEach(n => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mini-btn';
+      const filled = n <= myVal;
+      btn.style.cssText = filled
+        ? 'min-height:30px;padding:0 9px;font-size:13px;background:#FEF3C7;border-color:#F59E0B;color:#B45309;font-weight:800'
+        : 'min-height:30px;padding:0 9px;font-size:13px';
+      btn.textContent = filled ? `★ ${n}` : `☆ ${n}`;
+      btn.onclick = async () => {
+        const next = { ...ratings };
+        if (myVal === n) delete next[me.name];
+        else next[me.name] = n;
+        await patchItem('trips', t.id, { ratings: next });
+      };
+      row.appendChild(btn);
+    });
+    box.appendChild(row);
+  } else {
+    const note = document.createElement('div');
+    note.className = 'item-meta';
+    note.style.margin = '0';
+    note.textContent = '참여한 멤버만 별점을 남길 수 있어요.';
+    box.appendChild(note);
+  }
   if (entries.length) {
     const who = document.createElement('div');
     who.className = 'item-meta';
