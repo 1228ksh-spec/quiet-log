@@ -32,12 +32,19 @@ module.exports = async (req, res) => {
     const commentText = String(body.commentText || '새 댓글을 남겼어요').slice(0, 80);
     const targetUserId = body.targetUserId ? String(body.targetUserId).trim() : '';
     const isAlert = !!body.isAlert;
+    const isMention = !!body.isMention;
+    const excludeUserIds = Array.isArray(body.excludeUserIds)
+      ? body.excludeUserIds.map(x => String(x || '').trim()).filter(Boolean)
+      : [];
     const rawUrl = String(body.url || '/');
     const safeUrl = rawUrl.startsWith('/') ? rawUrl : '/';
 
-    const filter = targetUserId
+    let filter = targetUserId
       ? `enabled=eq.true&user_id=eq.${encodeURIComponent(targetUserId)}`
       : `enabled=eq.true&user_id=neq.${encodeURIComponent(caller.id)}`;
+    if (!targetUserId && excludeUserIds.length) {
+      filter += `&user_id=not.in.(${excludeUserIds.map(encodeURIComponent).join(',')})`;
+    }
 
     // Fetch enabled push subscriptions
     const subsResp = await fetch(
@@ -51,6 +58,10 @@ module.exports = async (req, res) => {
     webpush.setVapidDetails(vapidSub, vapidPub, vapidPriv);
     const payload = JSON.stringify(isAlert ? {
       title: '⚠️ 관리자 안내',
+      body: commentText,
+      url: safeUrl,
+    } : isMention ? {
+      title: `🔔 ${authorName}님이 언급했어요 · ${targetTitle}`,
       body: commentText,
       url: safeUrl,
     } : {

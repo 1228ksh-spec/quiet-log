@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.127 (Beta)';
+const APP_VERSION = 'v0.9.0.128 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -645,7 +645,59 @@ async function toggleMyPush(enable) {
   }
 }
 
-async function sendCommentPush(targetTitle, commentText, kind, itemId) {
+function extractMentionedMemberIds(text) {
+  if (!text || typeof members === 'undefined' || !Array.isArray(members) || !members.length) return [];
+  const nameToId = new Map();
+  members.forEach(p => {
+    if (!p || !p.id || !p.name || (me && p.id === me.id)) return;
+    const full = String(p.name).trim();
+    const sh = shortName(full);
+    if (full.length >= 2) nameToId.set(full, p.id);
+    if (sh && sh.length >= 2) nameToId.set(sh, p.id);
+  });
+  if (!nameToId.size) return [];
+  const names = Array.from(nameToId.keys()).sort((a, b) => b.length - a.length);
+  const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(^|[^가-힣A-Za-z0-9_])@(${names.map(escRe).join('|')})`, 'g');
+  const ids = new Set();
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const id = nameToId.get(m[2]);
+    if (id) ids.add(id);
+  }
+  return Array.from(ids);
+}
+
+async function sendMentionPushes(text, targetTitle, kind, itemId) {
+  const ids = extractMentionedMemberIds(text);
+  if (!ids.length) return [];
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session || !session.access_token) return [];
+    const validTabs = ['meetups', 'trips', 'board', 'bucket', 'notices'];
+    const targetTab = (kind === 'board' && itemId && board.some(x => x.id === itemId && x.tag === '공지'))
+      ? 'notices'
+      : (validTabs.includes(kind) ? kind : 'meetups');
+    const url = `/?tab=${encodeURIComponent(targetTab)}${itemId ? `&item=${encodeURIComponent(itemId)}` : ''}`;
+    ids.forEach(targetUserId => {
+      fetch('/api/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({
+          targetUserId,
+          isMention: true,
+          authorName: me ? me.name : '멤버',
+          targetTitle: targetTitle || 'Quiet Log',
+          commentText: text || '회원님을 언급했어요',
+          url,
+        }),
+      }).catch(() => {});
+    });
+  } catch {}
+  return ids;
+}
+
+async function sendCommentPush(targetTitle, commentText, kind, itemId, excludeUserIds) {
   try {
     const { data: { session } } = await sb.auth.getSession();
     if (!session || !session.access_token) return;
@@ -662,6 +714,7 @@ async function sendCommentPush(targetTitle, commentText, kind, itemId) {
         targetTitle: targetTitle || 'Quiet Log',
         commentText: commentText || '새 댓글을 남겼어요',
         url,
+        excludeUserIds: Array.isArray(excludeUserIds) ? excludeUserIds : [],
       }),
     }).catch(() => {});
   } catch {}
@@ -1151,7 +1204,8 @@ function buildCommentsUI(item, kind) {
       delete pendingCommentDrafts[itemKey];
       inp.value = '';
       showToast('댓글을 등록했어요');
-      sendCommentPush(item.title || 'Quiet Log', txt || '사진을 남겼어요', kind, item.id);
+      const mentionedIds = await sendMentionPushes(txt, item.title || 'Quiet Log', kind, item.id);
+      sendCommentPush(item.title || 'Quiet Log', txt || '사진을 남겼어요', kind, item.id, mentionedIds);
     } catch (e) {
       showToast(e.message || '댓글 등록에 실패했어요');
     } finally {
