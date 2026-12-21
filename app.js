@@ -942,7 +942,8 @@ function renderTrips(root) {
   }
   const list = document.createElement('div');
   list.className = 'stack';
-  trips.forEach(t => {
+  const sortedTrips = trips.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  sortedTrips.forEach(t => {
     const card = document.createElement('article');
     card.className = 'card';
     card.innerHTML = `
