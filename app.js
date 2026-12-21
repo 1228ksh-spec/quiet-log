@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행 아카이브', board: '게시판', bucket: '버킷리스트' };
+const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
 
@@ -1970,7 +1970,7 @@ function openAddTripSheet() {
   const selectedMembers = new Set([me.name]);
   const names = members.length ? members.map(p => p.name) : [me.name];
   openSheet(`
-    <div class="sheet-head"><h3 class="sheet-title">여행 아카이브 기록</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="sheet-head"><h3 class="sheet-title">여행기록 남기기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>여행 제목</label><input id="tT" placeholder="예: 삿포로 3박 4일"></div>
     <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="tD" value="${todayStr()}"></div>
     <div class="field"><label>기간</label><input id="tDur" placeholder="예: 1박 2일"></div>
