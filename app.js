@@ -522,7 +522,9 @@ function canManage(author, authorId) {
 
 const VAPID_PUBLIC_KEY = 'BJ-9U8-CnDsEW7suhmDv3dz6nP8JHLMkPGdyzRmHQoF7wohjdGIKX6oA2fMqegAuSfduRh0Ub9SWmLtIfvP5yzU';
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.register('/sw.js?v=2').then((reg) => {
+    try { reg.update(); } catch {}
+  }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', (ev) => {
     if (ev.data && ev.data.type === 'OPEN_TARGET' && ev.data.url) {
       try {
@@ -530,6 +532,9 @@ if ('serviceWorker' in navigator) {
         const ut = u.searchParams.get('tab');
         const ui = u.searchParams.get('item') || '';
         if (ui) pendingFocusItemId = ui;
+        if (ut === 'board') boardFilter = '전체';
+        if (ut === 'bucket') bucketFilter = '전체';
+        if (document.getElementById('sheetBackdrop').classList.contains('open')) closeSheet();
         if (ut && ['meetups', 'calendar', 'trips', 'board', 'bucket'].includes(ut)) {
           switchTab(ut);
         } else {

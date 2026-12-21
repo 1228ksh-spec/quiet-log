@@ -1,3 +1,11 @@
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener('push', (event) => {
   let data = { title: 'Quiet Log', body: '새 댓글이 달렸어요!', url: '/' };
   try {
@@ -21,11 +29,15 @@ self.addEventListener('notificationclick', (event) => {
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
       for (const c of list) {
         if (c.url.startsWith(self.location.origin) && 'focus' in c) {
-          c.postMessage({ type: 'OPEN_TARGET', url: targetUrl });
+          await c.focus();
+          if (typeof c.postMessage === 'function') {
+            c.postMessage({ type: 'OPEN_TARGET', url: targetUrl });
+            return;
+          }
           if ('navigate' in c) {
             try { await c.navigate(fullUrl); } catch {}
           }
-          return c.focus();
+          return;
         }
       }
       if (clients.openWindow) return clients.openWindow(fullUrl);
