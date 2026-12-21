@@ -1475,7 +1475,7 @@ function openAddTripSheet() {
         b.className = 'chip' + (selectedMembers.has(n) ? ' active' : '');
         b.textContent = n;
         b.onclick = () => {
-          if (selectedMembers.has(n) && selectedMembers.size > 1) selectedMembers.delete(n);
+          if (selectedMembers.has(n)) selectedMembers.delete(n);
           else selectedMembers.add(n);
           drawM();
         };
@@ -1637,7 +1637,7 @@ function openEditMeetupSheet(m) {
 function openEditTripSheet(t) {
   const keptUrls = [...(t.photos || [])];
   const newPhotos = [];
-  const selectedMembers = new Set(t.members && t.members.length ? t.members : [me.name]);
+  const selectedMembers = new Set(Array.isArray(t.members) ? t.members : []);
   const names = members.length ? members.map(p => p.name) : [me.name];
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">여행 기록 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
@@ -1665,7 +1665,7 @@ function openEditTripSheet(t) {
         b.className = 'chip' + (selectedMembers.has(n) ? ' active' : '');
         b.textContent = n;
         b.onclick = () => {
-          if (selectedMembers.has(n) && selectedMembers.size > 1) selectedMembers.delete(n);
+          if (selectedMembers.has(n)) selectedMembers.delete(n);
           else selectedMembers.add(n);
           drawM();
         };
