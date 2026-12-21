@@ -1312,7 +1312,7 @@ function buildTripRatingUI(t) {
   const canRate = (t.members || []).includes(me.name);
   const box = document.createElement('div');
   box.className = 'mini-section';
-  box.innerHTML = `<div class="mini-head"><span>⭐ 여행 평점</span><span style="font-weight:800;color:var(--text)">${avg ? `평균 ${avg}점 (${entries.length}명)` : '아직 평점 없음'}</span></div>`;
+  box.innerHTML = `<div class="mini-head" style="align-items:center"><span>⭐ 여행 평점</span>${avg ? `<span style="display:inline-flex;align-items:baseline;gap:5px;padding:3px 10px;border-radius:999px;background:#FEF3C7;border:1px solid #F59E0B;color:#B45309;font-weight:800;font-size:15px">★ ${avg}<span style="font-size:11px;font-weight:600;color:#92400E">(${entries.length}명)</span></span>` : '<span style="font-size:12px;color:var(--muted)">아직 평점 없음</span>'}</div>`;
   if (canRate) {
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap';
@@ -1356,6 +1356,8 @@ function renderTrips(root) {
   sortedTrips.forEach(t => {
     const activeNames = new Set(members.length ? members.map(p => p.name) : [me.name]);
     const validTripMembers = (t.members || []).filter(n => activeNames.has(n));
+    const tRatings = Object.entries(t.ratings || {}).filter(([, v]) => Number(v) >= 1 && Number(v) <= 5);
+    const tAvg = tRatings.length ? (tRatings.reduce((s, [, v]) => s + Number(v), 0) / tRatings.length).toFixed(1) : null;
     const card = document.createElement('article');
     card.className = 'card';
     card.innerHTML = `
@@ -1370,7 +1372,7 @@ function renderTrips(root) {
             <span class="meta-piece">작성 · ${esc(displayAuthor(t.author, t.author_id))}</span>
           </div>
         </div>
-        <span class="badge amber">여행</span>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">${tAvg ? `<span class="badge" style="background:#FEF3C7;color:#B45309;border:1px solid #FCD34D;font-weight:800">★ ${tAvg}</span>` : ''}<span class="badge amber">여행</span></div>
       </div>
       ${t.body ? `<p class="item-body">${esc(t.body)}</p>` : ''}
     `;
