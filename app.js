@@ -470,7 +470,7 @@ function formatMeetupDate(dateStr, timeStr) {
   const diff = Math.round((d - today) / 86400000);
   const dday = diff === 0 ? 'D-DAY' : diff > 0 ? `D-${diff}` : `D+${Math.abs(diff)}`;
   const label = `${parts[1]}월 ${parts[2]}일 (${days[d.getDay()]})${timeStr ? ' · ' + timeStr : ''}`;
-  return { label, dday };
+  return { label, dday, isPast: diff < 0, isToday: diff === 0 };
 }
 
 function todayStr() {
@@ -689,16 +689,17 @@ function renderMeetups(root) {
   const sorted = meetups.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   sorted.forEach(m => {
     const card = document.createElement('article');
-    card.className = 'card';
     const rsvp = m.rsvp || {};
     const yesCount = members.filter(p => rsvp[p.name] === 'yes').length;
     const myStatus = rsvp[me.name] || '';
     const dInfo = formatMeetupDate(m.date, m.time);
+    card.className = 'card' + (dInfo.isPast ? ' past-card' : '');
+    const barCls = 'meetup-date-bar' + (dInfo.isPast ? ' past' : dInfo.isToday ? ' today' : '');
 
     card.innerHTML = `
       <div class="item-head">
         <div>
-          <div class="meetup-date-bar">
+          <div class="${barCls}">
             <svg class="glyph" style="width:15px;height:15px"><use href="#glyph-calendar"></use></svg>
             <span>${esc(dInfo.label)}</span>
             ${dInfo.dday ? `<span class="meetup-dday">${esc(dInfo.dday)}</span>` : ''}
