@@ -16,14 +16,19 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const fullUrl = new URL(targetUrl, self.location.origin).href;
   event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
       for (const c of list) {
         if (c.url.startsWith(self.location.origin) && 'focus' in c) {
+          c.postMessage({ type: 'OPEN_TARGET', url: targetUrl });
+          if ('navigate' in c) {
+            try { await c.navigate(fullUrl); } catch {}
+          }
           return c.focus();
         }
       }
-      if (clients.openWindow) return clients.openWindow(targetUrl);
+      if (clients.openWindow) return clients.openWindow(fullUrl);
     })
   );
 });

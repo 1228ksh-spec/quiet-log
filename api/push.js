@@ -32,6 +32,8 @@ module.exports = async (req, res) => {
     const commentText = String(body.commentText || '새 댓글을 남겼어요').slice(0, 80);
     const targetUserId = body.targetUserId ? String(body.targetUserId).trim() : '';
     const isAlert = !!body.isAlert;
+    const rawUrl = String(body.url || '/');
+    const safeUrl = rawUrl.startsWith('/') ? rawUrl : '/';
 
     const filter = targetUserId
       ? `enabled=eq.true&user_id=eq.${encodeURIComponent(targetUserId)}`
@@ -50,11 +52,11 @@ module.exports = async (req, res) => {
     const payload = JSON.stringify(isAlert ? {
       title: '⚠️ 관리자 안내',
       body: commentText,
-      url: '/',
+      url: safeUrl,
     } : {
       title: `💬 ${targetTitle}`,
       body: `${authorName}: ${commentText}`,
-      url: '/',
+      url: safeUrl,
     });
 
     let sent = 0;

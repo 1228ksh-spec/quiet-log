@@ -36,8 +36,13 @@ let boardFilter = '전체';
 let bucketFilter = '전체';
 let bucketSort = 'latest'; // 'latest' = 최신순, 'desc' = 하트 많은순, 'asc' = 하트 적은순
 let calMemberFilter = '전체';
+let pendingFocusItemId = (function () {
+  try { return new URLSearchParams(location.search).get('item') || ''; } catch { return ''; }
+})();
 let currentTab = (function () {
   try {
+    const ut = new URLSearchParams(location.search).get('tab');
+    if (ut && ['meetups', 'calendar', 'trips', 'board', 'bucket'].includes(ut)) return ut;
     const t = sessionStorage.getItem('ql_last_tab');
     if (t && ['meetups', 'calendar', 'trips', 'board', 'bucket'].includes(t)) return t;
   } catch {}
@@ -518,6 +523,21 @@ function canManage(author, authorId) {
 const VAPID_PUBLIC_KEY = 'BJ-9U8-CnDsEW7suhmDv3dz6nP8JHLMkPGdyzRmHQoF7wohjdGIKX6oA2fMqegAuSfduRh0Ub9SWmLtIfvP5yzU';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', (ev) => {
+    if (ev.data && ev.data.type === 'OPEN_TARGET' && ev.data.url) {
+      try {
+        const u = new URL(ev.data.url, location.origin);
+        const ut = u.searchParams.get('tab');
+        const ui = u.searchParams.get('item') || '';
+        if (ui) pendingFocusItemId = ui;
+        if (ut && ['meetups', 'calendar', 'trips', 'board', 'bucket'].includes(ut)) {
+          switchTab(ut);
+        } else {
+          renderAll();
+        }
+      } catch {}
+    }
+  });
 }
 
 function urlBase64ToUint8Array(base64String) {
@@ -586,10 +606,13 @@ async function toggleMyPush(enable) {
   }
 }
 
-async function sendCommentPush(targetTitle, commentText) {
+async function sendCommentPush(targetTitle, commentText, kind, itemId) {
   try {
     const { data: { session } } = await sb.auth.getSession();
     if (!session || !session.access_token) return;
+    const validTabs = ['meetups', 'trips', 'board', 'bucket'];
+    const targetTab = validTabs.includes(kind) ? kind : 'meetups';
+    const url = `/?tab=${encodeURIComponent(targetTab)}${itemId ? `&item=${encodeURIComponent(itemId)}` : ''}`;
     fetch('/api/push', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
@@ -597,6 +620,7 @@ async function sendCommentPush(targetTitle, commentText) {
         authorName: me ? me.name : '멤버',
         targetTitle: targetTitle || 'Quiet Log',
         commentText: commentText || '새 댓글을 남겼어요',
+        url,
       }),
     }).catch(() => {});
   } catch {}
@@ -944,7 +968,7 @@ function buildCommentsUI(item, kind) {
         author: me.name, author_id: me.id, text: txt, createdAt: Date.now(), ...(photoUrl ? { photo: photoUrl } : {})
       }]);
       await patchItem(kind, item.id, { comments: next });
-      sendCommentPush(item.title || 'Quiet Log', txt || '사진을 남겼어요');
+      sendCommentPush(item.title || 'Quiet Log', txt || '사진을 남겼어요', kind, item.id);
     } catch (e) {
       showToast(e.message || '댓글 등록에 실패했어요');
     } finally {
@@ -1111,6 +1135,7 @@ function renderMeetups(root) {
   const sorted = meetups.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   sorted.forEach(m => {
     const card = document.createElement('article');
+    card.dataset.itemId = m.id;
     const rsvp = m.rsvp || {};
     const yesCount = members.filter(p => rsvp[p.name] === 'yes').length;
     const myStatus = rsvp[me.name] || '';
@@ -1508,6 +1533,7 @@ function renderTrips(root) {
     const tAvg = tRatings.length ? (tRatings.reduce((s, [, v]) => s + Number(v), 0) / tRatings.length).toFixed(1) : null;
     const card = document.createElement('article');
     card.className = 'card';
+    card.dataset.itemId = t.id;
     card.innerHTML = `
       <div class="item-head">
         <div>
@@ -1615,6 +1641,7 @@ function renderBoard(root) {
   items.forEach(p => {
     const card = document.createElement('article');
     card.className = 'card';
+    card.dataset.itemId = p.id;
     card.innerHTML = `
       <div class="item-head">
         <div>
@@ -1750,6 +1777,7 @@ function renderBucket(root) {
     col.items.forEach(b => {
       const card = document.createElement('article');
       card.className = 'card';
+      card.dataset.itemId = b.id;
       const votes = b.votes || [];
       const voted = votes.includes(me.name);
       const top = document.createElement('div');
@@ -1812,6 +1840,21 @@ function renderAll() {
   else if (currentTab === 'trips') renderTrips(main);
   else if (currentTab === 'board') renderBoard(main);
   else renderBucket(main);
+  if (pendingFocusItemId) {
+    const targetEl = main.querySelector(`[data-item-id="${CSS.escape(pendingFocusItemId)}"]`);
+    if (targetEl) {
+      pendingFocusItemId = '';
+      try {
+        if (location.search.includes('item=')) history.replaceState(null, '', location.pathname);
+      } catch {}
+      setTimeout(() => {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetEl.style.transition = 'box-shadow 0.25s ease';
+        targetEl.style.boxShadow = '0 0 0 2px var(--accent)';
+        setTimeout(() => { targetEl.style.boxShadow = ''; }, 1400);
+      }, 80);
+    }
+  }
   checkPendingAlert();
 }
 
