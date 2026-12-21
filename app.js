@@ -328,6 +328,18 @@ async function refreshAll(silent) {
     members.forEach(p => { if (p.birthday_mmdd) memberBirthdays[p.name] = p.birthday_mmdd; });
     const mine = members.find(p => p.id === me.id);
     if (mine) me = mine;
+    if (me && !me.color) {
+      const used = new Set(members.filter(p => p.id !== me.id && p.color).map(p => p.color));
+      const free = MEMBER_COLORS.find(c => !used.has(c.hex));
+      if (free) {
+        const { error } = await sb.from('profiles').update({ color: free.hex }).eq('id', me.id);
+        if (!error) {
+          me.color = free.hex;
+          const idx = members.findIndex(p => p.id === me.id);
+          if (idx > -1) members[idx].color = free.hex;
+        }
+      }
+    }
   }
   if (mt.data) meetups = mt.data.map(normalizeMeetup);
   if (tr.data) trips = tr.data.map(normalizeTrip);
