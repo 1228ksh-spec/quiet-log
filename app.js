@@ -752,6 +752,12 @@ function renderMeetups(root) {
     tools.appendChild(copyBtn);
     tools.appendChild(buildSettleToggle(m, 'meetups'));
     if (canManage(m.author, m.author_id)) {
+      const editBtn = document.createElement('button');
+      editBtn.className = 'mini-btn';
+      editBtn.textContent = '수정';
+      editBtn.onclick = () => openEditMeetupSheet(m);
+      tools.appendChild(editBtn);
+
       const delBtn = document.createElement('button');
       delBtn.className = 'mini-btn danger';
       delBtn.textContent = '삭제';
@@ -921,6 +927,12 @@ function renderTrips(root) {
     tools.appendChild(copyBtn);
     tools.appendChild(buildSettleToggle(t, 'trips'));
     if (canManage(t.author, t.author_id)) {
+      const editBtn = document.createElement('button');
+      editBtn.className = 'mini-btn';
+      editBtn.textContent = '수정';
+      editBtn.onclick = () => openEditTripSheet(t);
+      tools.appendChild(editBtn);
+
       const delBtn = document.createElement('button');
       delBtn.className = 'mini-btn danger';
       delBtn.textContent = '삭제';
@@ -1021,6 +1033,12 @@ function renderBoard(root) {
     tools.appendChild(copyBtn);
 
     if (canManage(p.author, p.author_id)) {
+      const editBtn = document.createElement('button');
+      editBtn.className = 'mini-btn';
+      editBtn.textContent = '수정';
+      editBtn.onclick = () => openEditBoardSheet(p);
+      tools.appendChild(editBtn);
+
       const delBtn = document.createElement('button');
       delBtn.className = 'mini-btn danger';
       delBtn.textContent = '삭제';
@@ -1077,13 +1095,21 @@ function renderBucket(root) {
         await patchItem('bucket', b.id, { votes: next });
       };
       if (canManage(b.author, b.author_id)) {
+        const bTools = document.createElement('div');
+        bTools.className = 'card-tools';
+        bTools.style.marginTop = '8px';
+        const editBtn = document.createElement('button');
+        editBtn.className = 'mini-btn';
+        editBtn.textContent = '수정';
+        editBtn.onclick = () => openEditBucketSheet(b);
         const delBtn = document.createElement('button');
         delBtn.className = 'mini-btn danger';
-        delBtn.style.cssText = 'align-self:flex-start;margin-top:8px';
         delBtn.textContent = '삭제';
         delBtn.onclick = () => { confirmDelete(async () => { await deleteRow('bucket', b.id); }); };
+        bTools.appendChild(editBtn);
+        bTools.appendChild(delBtn);
         card.appendChild(top);
-        card.appendChild(delBtn);
+        card.appendChild(bTools);
       } else {
         card.appendChild(top);
       }
@@ -1468,6 +1494,164 @@ function openAddBucketSheet() {
         comments: [], created_at: Date.now()
       });
       if (ok) { closeSheet(); showToast('버킷리스트에 추가했어요'); }
+    };
+  });
+}
+
+function openEditMeetupSheet(m) {
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">모임 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><label>제목</label><input id="emT" value="${esc(m.title)}"></div>
+    <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="emD" value="${esc(m.date || '')}"></div>
+    <div class="field"><label>시간</label><input id="emTm" value="${esc(m.time || '')}"></div>
+    <div class="field"><label>장소</label><input id="emP" value="${esc(m.place || '')}"></div>
+    <div class="field"><label>메모</label><textarea id="emN">${esc(m.note || '')}</textarea></div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="emS">저장</button></div>
+  `, () => {
+    document.getElementById('emS').onclick = async () => {
+      const title = document.getElementById('emT').value.trim();
+      if (!title) { showToast('제목을 입력해 주세요'); return; }
+      const date = document.getElementById('emD').value.trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜는 YYYY-MM-DD 형식으로 입력해 주세요'); return; }
+      const ok = await patchItem('meetups', m.id, {
+        title, date,
+        time: document.getElementById('emTm').value.trim(),
+        place: document.getElementById('emP').value.trim() || '장소 미정',
+        note: document.getElementById('emN').value.trim()
+      });
+      if (ok) { closeSheet(); showToast('모임을 수정했어요'); }
+    };
+  });
+}
+
+function openEditTripSheet(t) {
+  const keptUrls = [...(t.photos || [])];
+  const newPhotos = [];
+  const selectedMembers = new Set(t.members && t.members.length ? t.members : [me.name]);
+  const names = members.length ? members.map(p => p.name) : [me.name];
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">여행 기록 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><label>여행 제목</label><input id="etT" value="${esc(t.title)}"></div>
+    <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="etD" value="${esc(t.date || '')}"></div>
+    <div class="field"><label>기간</label><input id="etDur" value="${esc(t.duration || '')}"></div>
+    <div class="field"><label>장소</label><input id="etP" value="${esc(t.place || '')}"></div>
+    <div class="field"><label>참여 인원</label><div class="attendees" id="etMembersPick"></div></div>
+    <div class="field"><label>경비 메모 (선택)</label><input id="etB" value="${esc(t.budget || '')}"></div>
+    <div class="field"><label>후기</label><textarea id="etBd">${esc(t.body || '')}</textarea></div>
+    <div class="field">
+      <label>기존 사진</label>
+      <div class="photo-preview-row" id="etOldPrev"></div>
+      <label class="upload-label" style="margin-top:6px"><svg class="glyph"><use href="#glyph-image"></use></svg>사진 추가 (합쳐서 최대 4장)<input id="etPh" type="file" accept="image/*" multiple style="display:none"></label>
+      <div class="photo-preview-row" id="etPrev"></div>
+    </div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="etS">저장</button></div>
+  `, () => {
+    const mBox = document.getElementById('etMembersPick');
+    const drawM = () => {
+      mBox.innerHTML = '';
+      names.forEach(n => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip' + (selectedMembers.has(n) ? ' active' : '');
+        b.textContent = n;
+        b.onclick = () => {
+          if (selectedMembers.has(n) && selectedMembers.size > 1) selectedMembers.delete(n);
+          else selectedMembers.add(n);
+          drawM();
+        };
+        mBox.appendChild(b);
+      });
+    };
+    drawM();
+    const oldBox = document.getElementById('etOldPrev');
+    const drawOld = () => {
+      oldBox.innerHTML = '';
+      keptUrls.forEach((u, idx) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'photo-preview';
+        wrap.innerHTML = `<img src="${esc(u)}"><button type="button" title="제거">×</button>`;
+        wrap.querySelector('button').onclick = () => { keptUrls.splice(idx, 1); drawOld(); };
+        oldBox.appendChild(wrap);
+      });
+    };
+    drawOld();
+    bindPhotoPicker('etPh', 'etPrev', newPhotos);
+    document.getElementById('etS').onclick = async () => {
+      const title = document.getElementById('etT').value.trim();
+      if (!title) { showToast('여행 제목을 입력해 주세요'); return; }
+      const date = document.getElementById('etD').value.trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜는 YYYY-MM-DD 형식으로 입력해 주세요'); return; }
+      const btn = document.getElementById('etS');
+      btn.disabled = true;
+      try {
+        const uploaded = await uploadAll(newPhotos);
+        const allPhotos = keptUrls.concat(uploaded).slice(0, 4);
+        const ok = await patchItem('trips', t.id, {
+          title, date,
+          duration: document.getElementById('etDur').value.trim() || '당일',
+          place: document.getElementById('etP').value.trim() || '-',
+          budget: document.getElementById('etB').value.trim(),
+          body: document.getElementById('etBd').value.trim(),
+          members: Array.from(selectedMembers),
+          photos: allPhotos
+        });
+        if (ok) { closeSheet(); showToast('여행 기록을 수정했어요'); }
+      } catch (e) {
+        showToast(e.message || '사진 업로드에 실패했어요');
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  });
+}
+
+function openEditBoardSheet(p) {
+  let pickedTag = BOARD_CATEGORIES.includes(p.tag) ? p.tag : '자유';
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">게시글 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><label>카테고리 선택</label><div class="cat-chips" id="epCatChips"></div></div>
+    <div class="field"><label>제목</label><input id="epT" value="${esc(p.title)}"></div>
+    <div class="field"><label>내용</label><textarea id="epB">${esc(p.body || '')}</textarea></div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="epS">저장</button></div>
+  `, () => {
+    const chipsBox = document.getElementById('epCatChips');
+    function drawCatChips() {
+      chipsBox.innerHTML = '';
+      BOARD_CATEGORIES.forEach(cat => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cat-chip' + (pickedTag === cat ? ' on' : '');
+        b.textContent = cat;
+        b.onclick = () => { pickedTag = cat; drawCatChips(); };
+        chipsBox.appendChild(b);
+      });
+    }
+    drawCatChips();
+    document.getElementById('epS').onclick = async () => {
+      const title = document.getElementById('epT').value.trim();
+      if (!title) { showToast('제목을 입력해 주세요'); return; }
+      const ok = await patchItem('board', p.id, {
+        title, tag: pickedTag, body: document.getElementById('epB').value.trim()
+      });
+      if (ok) { closeSheet(); showToast('게시글을 수정했어요'); }
+    };
+  });
+}
+
+function openEditBucketSheet(b) {
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">버킷리스트 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field"><label>하고 싶은 것 / 가고 싶은 곳</label><input id="ebT" value="${esc(b.title)}"></div>
+    <div class="field"><label>카테고리</label><select id="ebC"><option value="여행">여행</option><option value="모임">모임</option><option value="맛집">맛집</option><option value="액티비티">액티비티</option></select></div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="ebS">저장</button></div>
+  `, () => {
+    const sel = document.getElementById('ebC');
+    if (sel && b.category) sel.value = b.category;
+    document.getElementById('ebS').onclick = async () => {
+      const title = document.getElementById('ebT').value.trim();
+      if (!title) { showToast('내용을 입력해 주세요'); return; }
+      const ok = await patchItem('bucket', b.id, { title, category: sel.value });
+      if (ok) { closeSheet(); showToast('버킷리스트를 수정했어요'); }
     };
   });
 }
