@@ -1269,14 +1269,20 @@ function renderCalendar(root) {
 
   const subCard = document.createElement('div');
   subCard.className = 'card';
-  subCard.style.cssText = 'padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap';
+  subCard.style.cssText = 'padding:12px 14px;display:flex;flex-direction:column;gap:8px';
   const feedUrl = `${location.origin}/api/calendar.ics`;
+  const webcalUrl = feedUrl.replace(/^https?:/, 'webcal:');
+  const gcalAddUrl = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcalUrl)}`;
   subCard.innerHTML = `
-    <div style="min-width:0;flex:1">
-      <div style="font-size:13px;font-weight:700">📅 구글·아이폰 캘린더 구독</div>
-      <div style="font-size:11.5px;color:var(--muted);margin-top:2px">주소를 캘린더 앱에 'URL로 추가'하면 공휴일 제외 모임·여행이 자동 동기화돼요</div>
+    <div>
+      <div style="font-size:13px;font-weight:700">📅 내 캘린더에 Quiet Log 자동 동기화</div>
+      <div style="font-size:11.5px;color:var(--muted);margin-top:2px">버튼 한 번만 누르면 친구들 캘린더에도 공휴일 제외 모임·여행이 자동 공유돼요</div>
     </div>
-    <button class="mini-btn" id="copyCalFeedBtn" type="button">구독 주소 복사</button>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <a class="mini-btn" href="${gcalAddUrl}" target="_blank" rel="noopener" style="text-decoration:none">📅 구글 캘린더 바로 추가</a>
+      <a class="mini-btn" href="${webcalUrl}" style="text-decoration:none">🍎 아이폰 캘린더 바로 추가</a>
+      <button class="mini-btn" id="copyCalFeedBtn" type="button">주소 복사</button>
+    </div>
   `;
   subCard.querySelector('#copyCalFeedBtn').onclick = () => copySummary(feedUrl);
   root.appendChild(subCard);
