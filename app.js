@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.114 (Beta)';
+const APP_VERSION = 'v0.9.0.115 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -1946,7 +1946,7 @@ function renderBoard(root) {
 /* ---------- render: notices (상시 공지사항) ---------- */
 function renderNotices(root) {
   const hint = document.createElement('div');
-  hint.style.cssText = 'padding:10px 12px;border-radius:12px;background:#FEF3C7;border:1px solid #FCD34D;font-size:12.5px;color:#92400E;font-weight:700;line-height:1.45';
+  hint.style.cssText = 'padding:10px 12px;border-radius:12px;background:var(--accent-soft);border:1px solid var(--border);font-size:12.5px;color:#B45309;font-weight:700;line-height:1.45';
   hint.innerHTML = '⚠️ 장난 글·도배는 삼가. 공지사항은 관리자가 수정·삭제 가능.';
   root.appendChild(hint);
 
@@ -2010,7 +2010,7 @@ function openAddNoticePostSheet() {
   const photos = [];
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">📌 공지사항 올리기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-    <div style="padding:9px 11px;border-radius:10px;background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;font-size:12px;font-weight:700;line-height:1.45;margin-bottom:4px">⚠️ 장난 글·도배는 삼가. 공지사항은 관리자가 수정·삭제 가능.</div>
+    <div style="padding:9px 11px;border-radius:10px;background:var(--accent-soft);border:1px solid var(--border);color:#B45309;font-size:12px;font-weight:700;line-height:1.45;margin-bottom:4px">⚠️ 장난 글·도배는 삼가. 공지사항은 관리자가 수정·삭제 가능.</div>
     <div class="field"><label>제목</label><input id="npT" placeholder="예: 공유 사진 클라우드 주소"></div>
     <div class="field"><label>내용 (링크를 넣으면 자동으로 눌리는 주소가 돼요)</label><textarea id="npB" placeholder="예: https://...&#10;비밀번호나 사용 방법 등"></textarea></div>
     <div class="field">
