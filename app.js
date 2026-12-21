@@ -546,6 +546,31 @@ function buildSettleToggle(item, kind) {
 let pickingFile = false;
 const pendingCommentPhotos = {};
 
+const MEMBER_COLORS = [
+  { hex: '#4F46E5', label: '인디고' },
+  { hex: '#0284C7', label: '스카이' },
+  { hex: '#059669', label: '에메랄드' },
+  { hex: '#0D9488', label: '틸' },
+  { hex: '#7C3AED', label: '바이올렛' },
+  { hex: '#E11D48', label: '로즈' },
+  { hex: '#D97706', label: '앰버' },
+  { hex: '#475569', label: '슬레이트' }
+];
+function hexToRgba(hex, a) {
+  const h = (hex || '').replace('#', '');
+  if (h.length !== 6) return `rgba(79,70,229,${a})`;
+  const n = parseInt(h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+function memberColorOf(authorName, authorId) {
+  const m = members.find(p => (authorId && p.id === authorId) || p.name === authorName);
+  if (m && m.color) return m.color;
+  if ((authorId && authorId === me.id) || authorName === me.name) return '#4F46E5';
+  let hash = 0;
+  for (let i = 0; i < (authorName || '').length; i++) hash = (hash * 31 + authorName.charCodeAt(i)) >>> 0;
+  return MEMBER_COLORS[hash % MEMBER_COLORS.length].hex;
+}
+
 function buildCommentsUI(item, kind) {
   const itemKey = `${kind}:${item.id}`;
   const box = document.createElement('div');
@@ -554,15 +579,9 @@ function buildCommentsUI(item, kind) {
   comments.forEach((c, idx) => {
     const row = document.createElement('div');
     row.className = 'comment-item';
-    const isMine = (c.author_id && c.author_id === me.id) || (!c.author_id && c.author === me.name);
-    const friendPalette = ['#059669', '#0284C7', '#D97706', '#E11D48', '#7C3AED', '#0D9488'];
-    let hash = 0;
-    for (let i = 0; i < (c.author || '').length; i++) hash = (hash * 31 + c.author.charCodeAt(i)) >>> 0;
-    const friendColor = friendPalette[hash % friendPalette.length];
-    const bubbleStyle = isMine
-      ? 'flex:1;background:var(--accent-soft);border:1px solid rgba(79,70,229,0.22)'
-      : 'flex:1;background:var(--ground);border:1px solid var(--border)';
-    const nameColor = isMine ? 'var(--accent)' : friendColor;
+    const cHex = memberColorOf(c.author, c.author_id);
+    const bubbleStyle = `flex:1;background:${hexToRgba(cHex, 0.08)};border:1px solid ${hexToRgba(cHex, 0.24)}`;
+    const nameColor = cHex;
     row.style.cssText = 'gap:4px';
     row.innerHTML = `<div class="comment-bubble" style="${bubbleStyle}"><span class="comment-author" style="color:${nameColor};font-weight:700;margin-right:6px">${esc(c.author)}</span>${c.text ? `<span>${esc(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}</div>`;
     const pImg = row.querySelector('.comment-photo-img');
@@ -1464,7 +1483,11 @@ document.getElementById('membersBtn').onclick = () => {
       </div>
     </div>
     <div class="field"><label>생일 (MM-DD · 캘린더에 🎂로 표시돼요)</label><input id="meBday" maxlength="5" inputmode="numeric" placeholder="예: 12-28" value="${esc(me.birthday_mmdd || '')}"></div>
-    <div class="sheet-actions"><button class="ghost-btn" data-close>닫기</button><button class="primary-btn" id="meSaveBday">생일 저장</button></div>
+    <div class="field">
+      <label>내 대표 색 (댓글 말풍선에 적용돼요)</label>
+      <div id="meColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
+    </div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close>닫기</button><button class="primary-btn" id="meSaveBday">내 정보 저장</button></div>
     <div class="mini-section">
       <div class="mini-head"><span>🔑 초대코드</span><button class="mini-btn" id="copyInvite">복사</button></div>
       <div style="font-size:20px;font-weight:800;letter-spacing:.08em">${esc(inviteCode || '-')}</div>
@@ -1496,11 +1519,26 @@ document.getElementById('membersBtn').onclick = () => {
         });
       }
     }
+    let pickedColor = me.color || '#4F46E5';
+    const cpBox = document.getElementById('meColorPick');
+    const drawColors = () => {
+      cpBox.innerHTML = '';
+      MEMBER_COLORS.forEach(c => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.title = c.label;
+        const active = pickedColor === c.hex;
+        b.style.cssText = `width:32px;height:32px;border-radius:999px;background:${c.hex};border:2px solid ${active ? 'var(--text)' : 'transparent'};box-shadow:${active ? '0 0 0 2px var(--card) inset' : 'none'};cursor:pointer`;
+        b.onclick = () => { pickedColor = c.hex; drawColors(); };
+        cpBox.appendChild(b);
+      });
+    };
+    drawColors();
     document.getElementById('meSaveBday').onclick = async () => {
       const v = normBday(document.getElementById('meBday').value);
       if (v && !validBday(v)) { showToast('생일은 MM-DD 형식으로 입력해 주세요. 예: 12-28'); return; }
       if (!v) { showToast('생일을 입력해 주세요'); return; }
-      const { error } = await sb.from('profiles').update({ birthday_mmdd: v }).eq('id', me.id);
+      const { error } = await sb.from('profiles').update({ birthday_mmdd: v, color: pickedColor }).eq('id', me.id);
       if (error) { showToast('저장 실패: ' + error.message); return; }
       showToast('저장했어요');
       closeSheet();
