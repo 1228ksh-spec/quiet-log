@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.116 (Beta)';
+const APP_VERSION = 'v0.9.0.117 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -1945,11 +1945,6 @@ function renderBoard(root) {
 
 /* ---------- render: notices (상시 공지사항) ---------- */
 function renderNotices(root) {
-  const hint = document.createElement('div');
-  hint.style.cssText = 'padding:10px 12px;border-radius:12px;background:var(--accent-soft);border:1px solid var(--border);font-size:12.5px;color:#B45309;font-weight:700;line-height:1.45';
-  hint.innerHTML = 'ℹ️ 장난 글·도배는 삼가. 공지사항은 관리자가 수정·삭제 가능.';
-  root.appendChild(hint);
-
   root.appendChild(buildTabActionBtn('공지 올리기', openAddNoticePostSheet));
 
   const items = board.filter(p => p.tag === '공지').slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
