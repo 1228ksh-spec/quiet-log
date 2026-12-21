@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.129 (Beta)';
+const APP_VERSION = 'v0.9.0.130 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -23,7 +23,7 @@ function highlightMemberMentions(escapedSegment) {
   if (!nameToColor.size) return escapedSegment;
   const names = Array.from(nameToColor.keys()).sort((a, b) => b.length - a.length);
   const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(^|[^가-힣A-Za-z0-9_])(@?(?:${names.map(escRe).join('|')}))`, 'g');
+  const re = new RegExp(`(^|[^가-힣A-Za-z0-9_])(@(?:${names.map(escRe).join('|')}))`, 'g');
   return escapedSegment.replace(re, (_, prefix, token) => {
     const rawName = token.startsWith('@') ? token.slice(1) : token;
     const color = nameToColor.get(rawName);
@@ -2595,8 +2595,8 @@ function openUserGuideSheet() {
 
       ${sec('04', '댓글 · 사진 · @멘션', [
         row('확인 창', '등록 버튼이나 엔터를 누르면 <b>“댓글을 등록할까요?”</b> 창이 먼저 떠요. 실수로 올라가는 걸 막아 줘요.'),
-        row('이름 강조', '글이나 댓글에 멤버 이름(예: <code>수호</code>, <code>@승우</code>)을 쓰면 그 사람의 <b>대표색</b>으로 자동 표시돼요.'),
-        row('@멘션 알림', '댓글에 <b>@이름</b>을 붙이면 알림을 켜 둔 그 멤버에게 따로 멘션 알림이 가요(일반 댓글 알림과 중복 없음).'),
+        row('@멘션', '글이나 댓글에 <b>@이름</b>(예: <code>@승우</code>)을 쓰면 그 사람의 <b>대표색</b>으로 강조돼요. (그냥 이름은 일반 글씨)'),
+        row('멘션 알림', '댓글에 <b>@이름</b>을 남기면 알림을 켜 둔 그 멤버에게 따로 멘션 알림이 가요(일반 댓글 알림과 중복 없음).'),
         row('사진 첨부', '사진 아이콘으로 첨부하세요. ‘사진 준비 중…’ 표시가 끝나면 등록을 누를 수 있어요.'),
         row('수정·삭제', '글과 댓글은 <b>본인이 작성한 것만</b> 수정·삭제할 수 있어요. 수정해도 알림은 다시 안 가요.'),
         row('접기 보기', '댓글이 5개 이상이면 최근 4개만 먼저 보이고, 위 버튼으로 이전 댓글을 펼쳐요.')
