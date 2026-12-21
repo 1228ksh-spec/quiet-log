@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.131 (Beta)';
+const APP_VERSION = 'v0.9.0.132 (Beta)';
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
@@ -1195,14 +1195,22 @@ function buildCommentsUI(item, kind) {
       const next = baseComments.concat([{
         author: me.name, author_id: me.id, text: txt, createdAt: Date.now(), ...(photoUrl ? { photo: photoUrl } : {})
       }]);
-      const ok = await patchItem(kind, item.id, { comments: next });
-      if (!ok) return;
-      if (pendingCommentPhotos[itemKey]) {
-        URL.revokeObjectURL(pendingCommentPhotos[itemKey].preview);
-        delete pendingCommentPhotos[itemKey];
-      }
+      // Clear draft/photo BEFORE patchItem() because patchItem() triggers renderAll()
+      // which immediately rebuilds the comment input from pendingCommentDrafts.
+      const prevDraft = pendingCommentDrafts[itemKey];
+      const prevPhoto = pendingCommentPhotos[itemKey];
       delete pendingCommentDrafts[itemKey];
+      delete pendingCommentPhotos[itemKey];
       inp.value = '';
+      const ok = await patchItem(kind, item.id, { comments: next });
+      if (!ok) {
+        if (prevDraft !== undefined) pendingCommentDrafts[itemKey] = prevDraft;
+        if (prevPhoto) pendingCommentPhotos[itemKey] = prevPhoto;
+        inp.value = prevDraft || txt;
+        drawPrev();
+        return;
+      }
+      if (prevPhoto) URL.revokeObjectURL(prevPhoto.preview);
       showToast('댓글을 등록했어요');
       const mentionedIds = await sendMentionPushes(txt, item.title || 'Quiet Log', kind, item.id);
       sendCommentPush(item.title || 'Quiet Log', txt || '사진을 남겼어요', kind, item.id, mentionedIds);
