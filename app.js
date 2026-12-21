@@ -517,7 +517,7 @@ function canManage(author, authorId) {
   if (!me) return false;
   if (authorId && authorId === me.id) return true;
   if (!authorId && author && author === me.name) return true;
-  return isAdmin();
+  return false;
 }
 
 const VAPID_PUBLIC_KEY = 'BJ-9U8-CnDsEW7suhmDv3dz6nP8JHLMkPGdyzRmHQoF7wohjdGIKX6oA2fMqegAuSfduRh0Ub9SWmLtIfvP5yzU';
@@ -950,7 +950,7 @@ function buildCommentsUI(item, kind) {
     finally { setTimeout(() => { pickingFile = false; }, 1000); }
   };
   let sending = false;
-  const send = async () => {
+  const doSend = async () => {
     const p = pendingCommentPhotos[itemKey];
     const txt = inp.value.trim();
     if ((!txt && !p) || sending) return;
@@ -976,6 +976,24 @@ function buildCommentsUI(item, kind) {
       sendBtn.disabled = false;
       sendBtn.textContent = '등록';
     }
+  };
+  const send = () => {
+    const p = pendingCommentPhotos[itemKey];
+    const txt = inp.value.trim();
+    if ((!txt && !p) || sending) return;
+    const preview = txt ? `<div style="background:var(--fill);border-radius:10px;padding:10px 12px;font-size:13.5px;white-space:pre-wrap;word-break:break-word">${esc(txt)}</div>` : '';
+    const photoNote = p ? `<div style="font-size:12px;color:var(--muted);margin-top:6px">📎 사진 1장 첨부됨</div>` : '';
+    openSheet(`
+      <div class="sheet-head"><h3 class="sheet-title">댓글을 등록할까요?</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+      <div style="margin:6px 0 4px">${preview}${photoNote}</div>
+      <div class="sheet-actions"><button class="ghost-btn" id="cmCancel">취소</button><button class="primary-btn" id="cmConfirm">등록하기</button></div>
+    `, () => {
+      document.getElementById('cmCancel').onclick = closeSheet;
+      document.getElementById('cmConfirm').onclick = async () => {
+        closeSheet();
+        await doSend();
+      };
+    });
   };
   sendBtn.onclick = send;
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
