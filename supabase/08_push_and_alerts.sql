@@ -52,3 +52,7 @@ $$;
 
 grant execute on function public.send_member_alert(uuid, text) to authenticated;
 grant execute on function public.clear_my_alert() to authenticated;
+
+-- 3) Table privileges (new tables created in SQL Editor get no DML grants by default)
+grant select, insert, update, delete on public.push_subscriptions to authenticated;
+grant select, delete on public.push_subscriptions to service_role;
