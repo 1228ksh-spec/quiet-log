@@ -1939,7 +1939,7 @@ function renderMeetups(root) {
           <div class="${barCls}">
             <svg class="glyph" style="width:15px;height:15px"><use href="#glyph-calendar"></use></svg>
             <span>${esc(dInfo.label)}</span>
-            ${isTripMeetup(m) ? '<span class="badge" style="background:#EEF2FF;color:#4F46E5;font-weight:800">✈️ 여행</span>' : ''}
+            ${isTripMeetup(m) ? `<span class="badge" style="background:#EEF2FF;color:#4F46E5;font-weight:800">✈️ 여행 · ${esc(calcDurationLabel(m.date, m.settle && m.settle.endDate))}</span>` : ''}
             ${dInfo.dday ? `<span class="meetup-dday">${esc(dInfo.dday)}</span>` : ''}
           </div>
           <h3 class="item-title">${esc(m.title)}</h3>
@@ -2259,7 +2259,7 @@ function renderCalendar(root) {
         const badgeHtml = isPastDay
           ? '<span class="badge" style="background:var(--fill);color:var(--muted)">지난 모임</span>'
           : (isTripMeetup(m)
-            ? '<span class="badge" style="background:#EEF2FF;color:#4F46E5;font-weight:800">✈️ 여행</span>'
+            ? `<span class="badge" style="background:#EEF2FF;color:#4F46E5;font-weight:800">✈️ 여행 · ${esc(calcDurationLabel(m.date, m.settle && m.settle.endDate))}</span>`
             : '<span class="badge blue">예정 모임</span>');
         c.innerHTML = `${isNearestCard ? renderNearestTag(m.date) : ''}<div class="item-head"><div><h3 class="item-title">${esc(m.title)}</h3><div class="item-meta"><span>${esc(m.date)} ${esc(m.time || '')}</span><span>${esc(m.place || '')}</span></div></div>${badgeHtml}</div>`;
         c.onclick = () => { switchTab('meetups'); };
@@ -4236,7 +4236,7 @@ function openEditTripSheet(t) {
     const syncEtDur = () => {
       if (etD.value) etEndD.min = etD.value;
       if (etEndD.value && etD.value && etEndD.value < etD.value) etEndD.value = etD.value;
-      etDurBadge.textContent = etEndD.value ? calcDurationLabel(etD.value, etEndD.value) : (t.duration || '당일치기');
+      etDurBadge.textContent = calcDurationLabel(etD.value, etEndD.value);
     };
     etD.onchange = syncEtDur;
     etEndD.onchange = syncEtDur;
@@ -4247,7 +4247,7 @@ function openEditTripSheet(t) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('출발일을 선택해 주세요'); return; }
       const endDate = normalizeDateStr(document.getElementById('etEndD').value);
       if (endDate && endDate < date) { showToast('돌아오는 날짜는 출발일 이후로 선택해 주세요'); return; }
-      const duration = endDate ? calcDurationLabel(date, endDate) : (t.duration || '당일치기');
+      const duration = calcDurationLabel(date, endDate);
       const btn = document.getElementById('etS');
       btn.disabled = true;
       try {
