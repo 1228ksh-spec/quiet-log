@@ -4,7 +4,10 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.151 (Beta)';
+const APP_VERSION = (() => {
+  const y = new Date().getFullYear();
+  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.152 (Beta)';
+})();
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 let showNewCommentsBtn = (() => { try { return localStorage.getItem('ql_show_new_comments_btn') === '1'; } catch { return false; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
@@ -805,6 +808,62 @@ function checkPendingAlert() {
       checkBirthdayPopup();
     };
   });
+}
+
+let v1WelcomeShowing = false;
+function openV1WelcomeModal(isPreview = false) {
+  if (v1WelcomeShowing) return;
+  v1WelcomeShowing = true;
+  if (!isPreview && me) {
+    try { localStorage.setItem(`ql_v1_welcome_seen_${me.id}`, '1'); } catch {}
+  }
+  const row = (emoji, title, desc) => `
+    <div style="display:flex;align-items:flex-start;gap:10px;padding:9px 11px;border-radius:12px;background:var(--fill)">
+      <span style="font-size:18px;line-height:1.2;flex-shrink:0">${emoji}</span>
+      <div style="min-width:0;flex:1">
+        <div style="font-size:13px;font-weight:800;color:var(--text)">${title}</div>
+        <div style="font-size:12px;color:var(--quiet);line-height:1.45;margin-top:2px">${desc}</div>
+      </div>
+    </div>`;
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title" style="color:var(--accent)">🎉 Quiet Log v1.0 정식 오픈${isPreview ? ' (미리보기)' : ''}</h3><button class="icon-pill" id="v1Close" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div style="padding:14px;border-radius:14px;background:linear-gradient(135deg,#EEF2FF,#F5F3FF);border:1px solid #E0E7FF;margin-bottom:12px;text-align:center">
+      <div style="font-size:15.5px;font-weight:800;color:#1E1B4B;margin-bottom:4px">2027년 정식 버전이 시작됐어요!</div>
+      <div style="font-size:12.5px;color:#475569;line-height:1.5">테스트 기간 동안 함께 다듬어 주셔서 고마워요.<br>각 공간 특징을 한눈에 정리했어요.</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:7px">
+      ${row('📅', '캘린더', '모임·여행 일정이 한눈에 뜨고, <b>내 폰 캘린더(아이폰·갤럭시·네이버)</b>에 자동 추가할 수 있어요.')}
+      ${row('🙋', '모임 · 참석', '<b>참석 / 불참 / 미정</b> 여부를 버튼 한 번에 체크하고 정산·지도까지 함께 관리해요.')}
+      ${row('✈️', '여행기록', '다녀온 여행의 <b>사진·후기·별점 기록</b>을 남겨요. 별점은 평균 점수만 공개돼요.')}
+      ${row('💬', '게시판', '<b>자유 주제와 여행 토론</b>, 공개·익명 투표와 사진까지 편하게 올려요.')}
+      ${row('⭐', '버킷리스트', '하고 싶은 것·원하는 것을 적어요. <b>하트를 가장 많이 받은 글이 맨 위</b>에 올라가요!')}
+      ${row('📌', '공지사항', '모두가 계속 참고할 글을 모아 두는 공간이에요. (상단 이용 가이드 포함)')}
+    </div>
+    <div class="sheet-actions" style="margin-top:14px">
+      <button class="ghost-btn" id="v1GuideBtn" type="button">📖 이용 가이드</button>
+      <button class="primary-btn" id="v1StartBtn" type="button">시작하기</button>
+    </div>
+  `, () => {
+    const done = () => { v1WelcomeShowing = false; closeSheet(); };
+    document.getElementById('v1StartBtn').onclick = done;
+    const cl = document.getElementById('v1Close');
+    if (cl) cl.onclick = done;
+    document.getElementById('v1GuideBtn').onclick = () => {
+      v1WelcomeShowing = false;
+      closeSheet();
+      openUserGuideSheet();
+    };
+  });
+}
+
+function checkV1WelcomePopup() {
+  if (!me || alertModalShowing || birthdayModalShowing || v1WelcomeShowing) return;
+  const backdrop = document.getElementById('sheetBackdrop');
+  if (backdrop && backdrop.classList.contains('open')) return;
+  if (todayStr() < '2027-01-01') return;
+  const seenKey = `ql_v1_welcome_seen_${me.id}`;
+  try { if (localStorage.getItem(seenKey) === '1') return; } catch {}
+  openV1WelcomeModal(false);
 }
 
 let birthdayModalShowing = false;
@@ -2501,6 +2560,33 @@ function renderBucket(root) {
   });
   const done = filtered.filter(b => b.done);
 
+  // Highlight top uncompleted bucket item (most hearts >= 1) right above the grid, like Next Event / Pinned Notice
+  const topTodoByVotes = [...todo].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
+  const maxVotes = topTodoByVotes.length ? (topTodoByVotes[0].votes || []).length : 0;
+  if (maxVotes >= 1) {
+    const topItem = topTodoByVotes[0];
+    const jumpCard = document.createElement('button');
+    jumpCard.type = 'button';
+    jumpCard.style.cssText = 'width:100%;text-align:left;padding:12px 14px;border-radius:14px;border:1.5px solid var(--accent);background:var(--accent-soft);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px';
+    jumpCard.innerHTML = `
+      <div style="min-width:0;flex:1">
+        <div style="font-size:11px;font-weight:800;color:var(--accent);margin-bottom:2px">🏆 인기 1위 버킷</div>
+        <div style="font-size:14px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(topItem.title)}</div>
+      </div>
+      <span style="flex-shrink:0;padding:4px 10px;border-radius:999px;background:var(--card);border:1px solid var(--border);font-size:12px;font-weight:800;color:#E11D48">❤️ ${maxVotes}</span>
+    `;
+    jumpCard.onclick = () => {
+      const target = root.querySelector(`[data-item-id="${topItem.id}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.style.transition = 'box-shadow 0.25s ease';
+        target.style.boxShadow = '0 0 0 2px var(--accent)';
+        setTimeout(() => { target.style.boxShadow = ''; }, 1400);
+      }
+    };
+    root.appendChild(jumpCard);
+  }
+
   [
     { label: '하고 싶은 것 · 가고 싶은 곳', items: todo, dotClass: 'dot', sortable: true },
     { label: '달성 완료', items: done, dotClass: 'dot green', sortable: false }
@@ -2607,6 +2693,7 @@ function renderAll() {
   }
   checkPendingAlert();
   checkBirthdayPopup();
+  checkV1WelcomePopup();
 }
 
 function switchTab(tab) {
@@ -2991,11 +3078,13 @@ document.getElementById('settingsBtn').onclick = () => {
       <div id="setColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
     </div>
     <button class="ghost-btn" id="setGuideBtn" type="button" style="width:100%;justify-content:center">📖 Quiet Log 이용 가이드 보기</button>
-    <div style="text-align:center;font-size:11.5px;color:var(--faint);padding-top:2px;line-height:1.45">Quiet Log <b>${esc(APP_VERSION)}</b><br>2027.01.01 v1.0.0.0 정식 오픈 예정</div>
+    <div style="text-align:center;font-size:11.5px;color:var(--faint);padding-top:2px;line-height:1.45">Quiet Log <b>${esc(APP_VERSION)}</b><br>${new Date().getFullYear() >= 2027 ? '정식 운영 중 🎉' : '2027.01.01 v1.0.0.0 정식 오픈 예정'}${isAdmin() ? '<div style="margin-top:6px"><button class="mini-btn" id="previewV1Btn" type="button">🎉 v1.0 오픈 배너 미리보기</button></div>' : ''}</div>
     <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
   `, () => {
     const gBtn = document.getElementById('setGuideBtn');
     if (gBtn) gBtn.onclick = () => openUserGuideSheet();
+    const pv1Btn = document.getElementById('previewV1Btn');
+    if (pv1Btn) pv1Btn.onclick = () => { closeSheet(); openV1WelcomeModal(true); };
     const pBtn = document.getElementById('setPushBtn');
     const pHint = document.getElementById('setPushHint');
     if (pBtn && pHint) {
