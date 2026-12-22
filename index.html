@@ -592,11 +592,13 @@ html.dark .cal-cell.has-event:not(.today):not(.birthday) { border-color: rgba(25
 .cal-day { font-size: 12px; font-weight: 600; height: 22px; display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .cal-day-num { display: inline-flex; align-items: center; }
 .cal-cell.today .cal-day { color: var(--accent) !important; font-weight: 800; font-size: 12.5px; }
-.cal-cell.today .cal-day-num { position: relative; height: 22px; }
-.cal-cell.today .cal-day-num::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: 2px; height: 3px; border-radius: 999px;
-  background: var(--accent);
+.cal-cell.today .cal-day-num {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 18px; padding: 0 4px; border-radius: 4px;
+  background: #4F46E5; color: #FFFFFF !important;
+  font-weight: 800; font-size: 11.5px; line-height: 1;
 }
+html.dark .cal-cell.today .cal-day-num { background: #6366F1; color: #FFFFFF !important; }
 .cal-dot-row { display: flex; gap: 3px; flex-wrap: wrap; }
 .cal-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--accent); }
 .cal-dot.trip { background: var(--amber); }
@@ -854,6 +856,6 @@ html, body { touch-action: manipulation; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=176"></script>
+<script src="app.js?v=177"></script>
 </body>
 </html>

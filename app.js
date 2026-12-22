@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.176 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.177 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -134,6 +134,7 @@ let meetups = [];
 let trips = [];
 let board = [];
 let bucket = [];
+let bdayMsgs = [];       // birthday_messages for this year (RLS: only my received + sent)
 let seenTabs = {};
 let darkMode = loadLS('dark', false);
 let boardFilter = '전체';
@@ -459,13 +460,14 @@ const normalizeBucket = r => ({
 let refreshSeq = 0;
 async function refreshAll(silent) {
   const seq = ++refreshSeq;
-  const [ws, pr, mt, tr, bp, bi] = await Promise.all([
+  const [ws, pr, mt, tr, bp, bi, bm] = await Promise.all([
     sb.from('workspace_settings').select('*').eq('id', 1).maybeSingle(),
     sb.from('profiles').select('*').order('created_at', { ascending: true }),
     sb.from('meetups').select('*').order('created_at', { ascending: true }),
     sb.from('trips').select('*').order('created_at', { ascending: false }),
     sb.from('board_posts').select('*').order('created_at', { ascending: false }),
-    sb.from('bucket_items').select('*').order('created_at', { ascending: false })
+    sb.from('bucket_items').select('*').order('created_at', { ascending: false }),
+    sb.from('birthday_messages').select('*').eq('bday_year', curBdayYear()).order('created_at', { ascending: true })
   ]);
   if (seq !== refreshSeq) return; // a newer refresh is in flight
   const firstErr = [ws, pr, mt, tr, bp, bi].find(r => r.error);
@@ -501,6 +503,8 @@ async function refreshAll(silent) {
   if (tr.data) trips = tr.data.map(normalizeTrip);
   if (bp.data) board = bp.data.map(normalizeBoard);
   if (bi.data) bucket = bi.data.map(normalizeBucket);
+  if (bm && bm.data) bdayMsgs = bm.data.filter(m => m && me && (m.to_user_id === me.id || m.from_user_id === me.id));
+  if (bm && bm.error) console.warn('birthday_messages', bm.error);
   saveBootCache();
   if (!document.getElementById('appShell').hidden) renderAll();
   if (!silent) autoPromoteEndedTrips();
@@ -510,7 +514,7 @@ function saveBootCache() {
   try {
     if (!me) return;
     localStorage.setItem('ql_boot_cache_v1', JSON.stringify({
-      me, myEmail, groupName, notice, members, meetups, trips, board, bucket, seenTabs
+      me, myEmail, groupName, notice, members, meetups, trips, board, bucket, bdayMsgs, seenTabs
     }));
   } catch {}
 }
@@ -833,6 +837,228 @@ async function sendAlertPush(targetUserId, msg) {
   } catch {}
 }
 
+/* ---------- birthday direct messages (생일 축하 메시지 · 생일 당일에만) ---------- */
+let bdayMsgModalShowing = false;
+let bdayPopupSig = '';
+
+function curBdayYear() { return Number(todayStr().slice(0, 4)); }
+function todayMMDD() { return todayStr().slice(5); }
+function myBdayMMDD() { return String((me && me.birthday_mmdd) || '').trim(); }
+function isTodayMyBirthday() { return !!me && !!myBdayMMDD() && myBdayMMDD() === todayMMDD(); }
+function todayBirthdayMembers() {
+  const mmdd = todayMMDD();
+  return (members || []).filter(p => String(p.birthday_mmdd || '').trim() === mmdd);
+}
+function bdayMsgsToMe() {
+  if (!me) return [];
+  const y = curBdayYear();
+  return bdayMsgs.filter(m => m && m.to_user_id === me.id && Number(m.bday_year) === y)
+    .sort((a, b) => Number(a.created_at) - Number(b.created_at));
+}
+function bdayMsgsFromMeTo(toUserId) {
+  if (!me) return [];
+  const y = curBdayYear();
+  return bdayMsgs.filter(m => m && m.from_user_id === me.id && m.to_user_id === toUserId && Number(m.bday_year) === y)
+    .sort((a, b) => Number(a.created_at) - Number(b.created_at));
+}
+function bdayMsgTimeLabel(ts) {
+  const d = new Date(Number(ts) || 0);
+  const h = d.getHours();
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${mm}`;
+}
+function bdayNameBadgeHtml(name, userId) {
+  const cHex = memberColorOf(name, userId);
+  return `<span class="bday-name-badge" style="display:inline-flex;align-items:center;justify-content:center;padding:5px 9px;border-radius:10px;background:${hexToRgba(cHex, 0.14)};border:1px solid ${hexToRgba(cHex, 0.32)};color:${cHex};font-weight:700;font-size:12px;line-height:1.2;white-space:nowrap">${esc(name)}</span>`;
+}
+function bdayLetterHtml(m) {
+  const senderName = displayAuthor(m.from_name, m.from_user_id);
+  const cHex = memberColorOf(senderName, m.from_user_id);
+  return `<div style="display:flex;flex-direction:column;gap:7px;padding:12px 13px;border-radius:14px;background:linear-gradient(135deg, ${hexToRgba(cHex, 0.12)}, var(--card));border:1px solid ${hexToRgba(cHex, 0.3)};text-align:left">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      ${bdayNameBadgeHtml(senderName, m.from_user_id)}
+      <span style="font-size:11px;color:var(--faint);font-weight:600;white-space:nowrap">${esc(bdayMsgTimeLabel(m.created_at))}</span>
+    </div>
+    <div style="font-size:14px;color:var(--text);line-height:1.55;white-space:pre-wrap;word-break:break-word">${esc(m.message)}</div>
+  </div>`;
+}
+
+async function sendBirthdayPush(toUserId, authorName, commentText) {
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session || !session.access_token) return;
+    fetch('/api/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({
+        isBirthdayMsg: true,
+        toUserId,
+        authorName: authorName || (me ? me.name : '멤버'),
+        commentText: commentText || '생일 축하 메시지를 보냈어요!',
+        url: '/?tab=calendar',
+      }),
+    }).catch(() => {});
+  } catch {}
+}
+
+async function sendBirthdayMessage(toUser, text) {
+  if (!me || !toUser) return false;
+  const clean = String(text || '').trim();
+  if (!clean) { showToast('축하 메시지를 입력해 주세요'); return false; }
+  if (clean.length > 200) { showToast('200자 이내로 적어 주세요'); return false; }
+  const row = {
+    id: uid(),
+    bday_year: curBdayYear(),
+    from_user_id: me.id,
+    from_name: me.name,
+    to_user_id: toUser.id,
+    message: clean,
+    is_read: false,
+    created_at: Date.now(),
+  };
+  const { data, error } = await sb.from('birthday_messages').insert(row).select('*').maybeSingle();
+  if (error) { showToast('저장 실패: ' + (error.message || '잠시 후 다시 시도해 주세요')); return false; }
+  bdayMsgs.push(Object.assign({}, row, data || {}));
+  sendBirthdayPush(toUser.id, me.name, clean);
+  showToast('생일 축하 메시지를 보냈어요! 🎂');
+  renderAll();
+  return true;
+}
+
+async function markBdayMsgsRead(ids) {
+  if (!me || !Array.isArray(ids) || !ids.length) return;
+  const targets = bdayMsgs.filter(m => ids.includes(m.id) && m.to_user_id === me.id && !m.is_read);
+  if (!targets.length) return;
+  targets.forEach(m => { m.is_read = true; });
+  for (const m of targets) {
+    const { error } = await sb.from('birthday_messages').update({ is_read: true }).eq('id', m.id);
+    if (error) console.warn('birthday mark read failed', error);
+  }
+  renderAll();
+}
+
+function openBirthdayInboxSheet(msgs) {
+  if (!me) return;
+  const list = (msgs || []).slice().sort((a, b) => Number(a.created_at) - Number(b.created_at));
+  if (!list.length) { showToast('아직 도착한 생일 축하 메시지가 없어요'); return; }
+  const unread = list.filter(m => !m.is_read);
+  bdayMsgModalShowing = true;
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title" style="color:var(--accent)">🎂 도착한 생일 축하 메시지</h3><button class="icon-pill" id="bdayInboxClose" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div style="padding:15px 14px 13px;border-radius:16px;background:linear-gradient(135deg,#EEF2FF,#FDF2F8);border:1px solid #E0E7FF;text-align:center;margin-bottom:12px">
+      <div style="font-size:30px;line-height:1;margin-bottom:8px">🎉🎂💌</div>
+      <div style="font-size:15.5px;font-weight:800;color:#1E1B4B">${esc(me.name)}님, 생일 진심으로 축하해요!</div>
+      <div style="font-size:12.5px;color:#475569;margin-top:4px;line-height:1.5">친구들이 보내온 축하 메시지 <b>${list.length}통</b>이 도착했어요.</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px">${list.map(bdayLetterHtml).join('')}</div>
+    <div class="sheet-actions">
+      ${unread.length
+        ? `<button class="primary-btn" id="bdayInboxThanks" type="button" style="width:100%">고마워요! 💌</button>`
+        : `<button class="primary-btn" id="bdayInboxDone" type="button" style="width:100%">닫기</button>`}
+    </div>
+  `, () => {
+    const finish = () => { bdayMsgModalShowing = false; birthdayModalShowing = false; closeSheet(); };
+    const cl = document.getElementById('bdayInboxClose'); if (cl) cl.onclick = finish;
+    const done = document.getElementById('bdayInboxDone'); if (done) done.onclick = finish;
+    const th = document.getElementById('bdayInboxThanks');
+    if (th) th.onclick = async () => {
+      th.disabled = true;
+      await markBdayMsgsRead(unread.map(m => m.id));
+      finish();
+      showToast('생일 축하 메시지를 모두 읽었어요 💌');
+    };
+  });
+}
+
+function openBirthdaySendFlow(targets) {
+  const list = (targets || []).filter(Boolean);
+  if (!list.length) return;
+  if (list.length === 1) { openBirthdayComposerSheet(list[0]); return; }
+  openBirthdayPickerSheet(list);
+}
+
+function openBirthdayPickerSheet(targets) {
+  const rowsHtml = targets.map(p => {
+    const sentN = bdayMsgsFromMeTo(p.id).length;
+    return `<button type="button" class="bday-pick-row" data-uid="${esc(p.id)}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:10px 12px;border-radius:14px;border:1px solid var(--border);background:var(--card);cursor:pointer;font-family:inherit;text-align:left">
+      <span style="display:inline-flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap">
+        <span style="font-size:16px">🎂</span>
+        ${bdayNameBadgeHtml(p.name, p.id)}
+        <span style="font-size:12px;color:var(--quiet);font-weight:600">${sentN ? `보낸 메시지 ${sentN}통` : '축하 메시지 보내기'}</span>
+      </span>
+      <span style="font-size:15px;flex-shrink:0">💌</span>
+    </button>`;
+  }).join('');
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">💌 누구에게 보낼까요?</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div style="font-size:13px;color:var(--quiet);line-height:1.5;margin-bottom:10px">오늘 생일인 멤버에게 따뜻한 축하 한마디를 전해 보세요.</div>
+    <div style="display:flex;flex-direction:column;gap:8px">${rowsHtml}</div>
+  `, () => {
+    sheet.querySelectorAll('.bday-pick-row').forEach(btn => {
+      btn.onclick = () => {
+        const t = targets.find(p => p.id === btn.dataset.uid);
+        if (t) openBirthdayComposerSheet(t);
+      };
+    });
+  });
+}
+
+function openBirthdayComposerSheet(toUser) {
+  if (!me || !toUser) return;
+  const prevSent = bdayMsgsFromMeTo(toUser.id);
+  const cHex = memberColorOf(toUser.name, toUser.id);
+  const prevHtml = prevSent.length
+    ? `<div style="margin-bottom:2px">
+        <div style="font-size:11.5px;font-weight:700;color:var(--quiet);margin-bottom:6px">보낸 메시지 ${prevSent.length}통</div>
+        <div style="display:flex;flex-direction:column;gap:6px">${prevSent.map(m => `<div style="padding:9px 11px;border-radius:12px;background:${hexToRgba(cHex, 0.08)};border:1px solid ${hexToRgba(cHex, 0.24)};font-size:13px;color:var(--text);line-height:1.5;white-space:pre-wrap;word-break:break-word">${esc(m.message)}<div style="font-size:10.5px;color:var(--faint);margin-top:3px">${esc(bdayMsgTimeLabel(m.created_at))}${m.is_read ? ' · 읽음' : ' · 전송됨'}</div></div>`).join('')}</div>
+      </div>`
+    : '';
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">💌 생일 축하 메시지</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div style="display:flex;align-items:center;gap:9px;padding:11px 12px;border-radius:14px;background:linear-gradient(135deg,#FFFBEB,#FEF3C7);border:1px solid #FDE68A;margin-bottom:10px">
+      <span style="font-size:22px;line-height:1">🎂</span>
+      <div style="min-width:0">
+        <div style="font-size:14px;font-weight:800;color:#78350F">To. ${esc(toUser.name)} 님</div>
+        <div style="font-size:12px;color:#92400E;line-height:1.4">오늘 생일을 맞은 친구에게 한마디 남겨 주세요</div>
+      </div>
+    </div>
+    ${prevHtml}
+    <div class="field"><label for="bdayMsgInput">축하 메시지 <span id="bdayMsgCount" style="font-weight:600;color:var(--muted);margin-left:4px">0 / 200</span></label>
+      <textarea id="bdayMsgInput" maxlength="200" rows="4" placeholder="예: 생일 진심으로 축하해! 🎉"></textarea>
+    </div>
+    <div style="font-size:11.5px;color:var(--quiet);line-height:1.45;margin:-2px 0 2px">보낸 메시지는 ${esc(toUser.name)} 님에게만 보여요 · 오늘(생일 당일)에만 보낼 수 있어요</div>
+    <div class="sheet-actions"><button class="ghost-btn" data-close type="button">취소</button><button class="primary-btn" id="bdayMsgSendBtn" type="button">축하 보내기 🎂</button></div>
+  `, () => {
+    const ta = document.getElementById('bdayMsgInput');
+    const cnt = document.getElementById('bdayMsgCount');
+    const btn = document.getElementById('bdayMsgSendBtn');
+    if (ta && cnt) ta.addEventListener('input', () => { cnt.textContent = `${ta.value.length} / 200`; });
+    if (btn && ta) btn.onclick = async () => {
+      const text = ta.value.trim();
+      if (!text) { showToast('축하 메시지를 입력해 주세요'); ta.focus(); return; }
+      btn.disabled = true;
+      btn.textContent = '보내는 중…';
+      const ok = await sendBirthdayMessage(toUser, text);
+      if (!ok) { btn.disabled = false; btn.textContent = '축하 보내기 🎂'; return; }
+      closeSheet();
+    };
+  });
+}
+
+function checkBirthdayMessagesPopup() {
+  if (!me || alertModalShowing || birthdayModalShowing || v1WelcomeShowing || bdayMsgModalShowing) return;
+  if (!isTodayMyBirthday()) return;
+  const backdropEl = document.getElementById('sheetBackdrop');
+  if (backdropEl && backdropEl.classList.contains('open')) return;
+  const received = bdayMsgsToMe();
+  const unread = received.filter(m => !m.is_read);
+  if (!unread.length) return;
+  const sig = unread.map(m => m.id).sort().join(',');
+  if (bdayPopupSig === sig) return;
+  bdayPopupSig = sig;
+  openBirthdayInboxSheet(received);
+}
+
 let alertModalShowing = false;
 function checkPendingAlert() {
   if (!me || !me.pending_alert || alertModalShowing) return;
@@ -921,8 +1147,8 @@ let birthdayModalShowing = false;
 function checkBirthdayPopup() {
   if (!me || alertModalShowing || birthdayModalShowing) return;
   if (!members || !members.length) return;
-  const backdrop = document.getElementById('sheetBackdrop');
-  if (backdrop && backdrop.classList.contains('open')) return;
+  const backdropEl = document.getElementById('sheetBackdrop');
+  if (backdropEl && backdropEl.classList.contains('open')) return;
   const today = todayStr();
   const mmdd = today.slice(5);
   const seenKey = `ql_bday_seen_${me.id}`;
@@ -932,10 +1158,19 @@ function checkBirthdayPopup() {
   const bdayMembers = members.filter(p => String(p.birthday_mmdd || '').trim() === mmdd);
   if (!bdayMembers.length) return;
   const isMyBday = bdayMembers.some(p => p.id === me.id);
-  const otherNames = bdayMembers.filter(p => p.id !== me.id).map(p => p.name);
+  const otherTargets = bdayMembers.filter(p => p.id !== me.id);
+  const otherNames = otherTargets.map(p => p.name);
   birthdayModalShowing = true;
   try { localStorage.setItem(seenKey, today); } catch {}
   if (isMyBday) {
+    const received = bdayMsgsToMe();
+    const unread = received.filter(m => !m.is_read);
+    if (unread.length) {
+      // 도착한 생일 축하 메시지가 있으면 편지함을 먼저 띄운다
+      bdayPopupSig = unread.map(m => m.id).sort().join(',');
+      openBirthdayInboxSheet(received);
+      return;
+    }
     const alsoNote = otherNames.length
       ? `<div style="margin-top:8px;font-size:13px;color:var(--accent);font-weight:600">함께 생일인 멤버: ${esc(otherNames.join(', '))}님</div>`
       : '';
@@ -947,15 +1182,25 @@ function checkBirthdayPopup() {
         <div style="font-size:13.5px;color:#475569;line-height:1.55">Quiet Log 멤버 모두가 진심으로 축하해요.<br>행복하고 즐거운 하루 보내세요!</div>
         ${alsoNote}
       </div>
+      ${received.length ? `<button class="ghost-btn" id="bdayInboxOpenBtn" type="button" style="width:100%;margin-top:10px;justify-content:center">🎂 받은 축하 (${received.length}) 다시 보기</button>` : ''}
+      ${otherTargets.length ? `<button class="ghost-btn" id="bdaySendOtherBtn" type="button" style="width:100%;margin-top:8px;justify-content:center">💌 함께 생일인 ${esc(otherNames.join(', '))}님에게도 축하 보내기</button>` : ''}
       <div class="sheet-actions"><button class="primary-btn" id="bdayAck" style="width:100%">고마워요! 🎉</button></div>
     `, () => {
       const done = () => { birthdayModalShowing = false; closeSheet(); };
       document.getElementById('bdayAck').onclick = done;
       const cl = document.getElementById('bdayClose');
       if (cl) cl.onclick = done;
+      const inboxBtn = document.getElementById('bdayInboxOpenBtn');
+      if (inboxBtn) inboxBtn.onclick = () => { birthdayModalShowing = false; openBirthdayInboxSheet(bdayMsgsToMe()); };
+      const otherBtn = document.getElementById('bdaySendOtherBtn');
+      if (otherBtn) otherBtn.onclick = () => { birthdayModalShowing = false; openBirthdaySendFlow(otherTargets); };
     });
   } else {
     const namesText = otherNames.join(', ');
+    const sentNotes = otherTargets.map(p => {
+      const n = bdayMsgsFromMeTo(p.id).length;
+      return n ? `${esc(p.name)} 님에게 ${n}통 보냄` : '';
+    }).filter(Boolean);
     openSheet(`
       <div class="sheet-head"><h3 class="sheet-title">🎉 오늘은 생일이에요!</h3><button class="icon-pill" id="bdayClose" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
       <div style="padding:18px 16px;border-radius:14px;background:linear-gradient(135deg,#FFFBEB,#FEF3C7);border:1px solid #FDE68A;text-align:center">
@@ -963,12 +1208,18 @@ function checkBirthdayPopup() {
         <div style="font-size:16.5px;font-weight:800;color:#78350F;margin-bottom:6px">오늘은 ${esc(namesText)}님의 생일이에요!</div>
         <div style="font-size:13.5px;color:#92400E;line-height:1.55">따뜻한 축하 한마디 건네 보는 건 어떨까요?</div>
       </div>
-      <div class="sheet-actions"><button class="primary-btn" id="bdayAck" style="width:100%">확인했어요 🎂</button></div>
+      ${sentNotes.length ? `<div style="margin-top:8px;font-size:12px;color:var(--accent);font-weight:700;text-align:center">✅ ${sentNotes.join(' · ')}</div>` : ''}
+      <div class="sheet-actions">
+        <button class="ghost-btn" id="bdayAck" type="button">확인했어요 🎂</button>
+        <button class="primary-btn" id="bdaySendBtn" type="button">💌 축하 메시지 보내기</button>
+      </div>
     `, () => {
       const done = () => { birthdayModalShowing = false; closeSheet(); };
       document.getElementById('bdayAck').onclick = done;
       const cl = document.getElementById('bdayClose');
       if (cl) cl.onclick = done;
+      const sendBtn = document.getElementById('bdaySendBtn');
+      if (sendBtn) sendBtn.onclick = () => { birthdayModalShowing = false; openBirthdaySendFlow(otherTargets); };
     });
   }
 }
@@ -2411,11 +2662,26 @@ function renderCalendar(root) {
         evList.appendChild(c);
       }
       (ev.dayBdays || []).forEach(name => {
+        const bmem = members.find(p => p.name === name);
+        const isTodayCard = ev.ds === todayYmd;
         const c = document.createElement('div');
         c.className = 'card';
         c.dataset.evDate = ev.ds;
         if (isPastDay) c.style.opacity = '0.7';
-        c.innerHTML = `<div class="item-head"><div><h3 class="item-title">🎂 ${esc(name)} 님 생일</h3><div class="item-meta"><span>${esc(ev.ds)}</span><span>매년 함께 축하해요 🎉</span></div></div><span class="badge pink">생일</span></div>`;
+        let bdayAction = '';
+        if (isTodayCard && bmem) {
+          if (bmem.id === me.id) {
+            bdayAction = `<button type="button" class="mini-btn" data-bday-inbox="${esc(bmem.id)}" style="align-self:flex-start">🎂 받은 축하 (${bdayMsgsToMe().length})</button>`;
+          } else {
+            const sentN = bdayMsgsFromMeTo(bmem.id).length;
+            bdayAction = `<button type="button" class="mini-btn" data-bday-send="${esc(bmem.id)}" style="align-self:flex-start${sentN ? ';background:var(--fill);color:var(--quiet)' : ';background:var(--accent-soft);color:var(--accent);border-color:var(--accent)'}">${sentN ? `💌 보낸 메시지 있음 (${sentN}) · 더 보내기` : '💌 축하 메시지 보내기'}</button>`;
+          }
+        }
+        c.innerHTML = `<div class="item-head"><div><h3 class="item-title">🎂 ${esc(name)} 님 생일</h3><div class="item-meta"><span>${esc(ev.ds)}</span><span>매년 함께 축하해요 🎉</span></div></div><span class="badge pink">생일</span></div>${bdayAction ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px">${bdayAction}</div>` : ''}`;
+        const inboxBtn = c.querySelector('[data-bday-inbox]');
+        if (inboxBtn) inboxBtn.onclick = (e) => { e.stopPropagation(); openBirthdayInboxSheet(bdayMsgsToMe()); };
+        const sendBtn = c.querySelector('[data-bday-send]');
+        if (sendBtn) sendBtn.onclick = (e) => { e.stopPropagation(); openBirthdaySendFlow([bmem]); };
         evList.appendChild(c);
       });
       ev.dayMeetups.forEach(m => {
@@ -3217,6 +3483,7 @@ function renderAll() {
   }
   checkPendingAlert();
   checkBirthdayPopup();
+  checkBirthdayMessagesPopup();
   checkV1WelcomePopup();
 }
 
@@ -3722,6 +3989,21 @@ document.getElementById('membersBtn').onclick = () => {
     </div>
     <div class="field"><label>이름 (성 포함 · 앱에는 이름만 표시)</label><input id="meNameInp" placeholder="예: 홍길동" value="${esc(me.full_name || me.name || '')}"></div>
     <div class="field"><label>생일 (MM-DD · 캘린더에 🎂로 표시돼요)</label><input id="meBday" maxlength="5" inputmode="numeric" placeholder="예: 12-28" value="${esc(me.birthday_mmdd || '')}"></div>
+    ${(() => {
+      const myBdayToday = isTodayMyBirthday();
+      const received = myBdayToday ? bdayMsgsToMe() : [];
+      const targets = todayBirthdayMembers().filter(p => p.id !== me.id);
+      if (!myBdayToday && !targets.length) return '';
+      const unreadN = received.filter(m => !m.is_read).length;
+      return `<div class="mini-section" style="padding:10px 12px">
+        <div class="mini-head"><span>🎂 오늘 생일</span>${myBdayToday ? '<span class="badge pink">오늘 내 생일</span>' : ''}</div>
+        ${myBdayToday ? `<button class="mini-btn" id="meBdayInboxBtn" type="button" style="justify-content:center;${unreadN ? 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent)' : ''}">🎂 받은 축하 (${received.length})${unreadN ? ` · 새 메시지 ${unreadN}통` : ''}</button>` : ''}
+        ${targets.map(p => {
+          const sentN = bdayMsgsFromMeTo(p.id).length;
+          return `<button class="mini-btn" type="button" data-me-bday-send="${esc(p.id)}" style="justify-content:center;margin-top:6px;background:var(--accent-soft);color:var(--accent);border-color:var(--accent)">${sentN ? `💌 ${esc(p.name)} 님에게 보낸 메시지 있음 (${sentN}) · 더 보내기` : `💌 ${esc(p.name)} 님에게 생일 축하 메시지 보내기`}</button>`;
+        }).join('')}
+      </div>`;
+    })()}
     ${(notice.text || '').trim() && isNoticeCollapsed((notice.text || '').trim()) ? `<button class="mini-btn" id="reopenNoticeBtn" type="button" style="align-self:flex-start">📢 오늘 접어둔 공지 다시 보기</button>` : ''}
     <div class="sheet-actions"><button class="ghost-btn" data-close>닫기</button><button class="primary-btn" id="meSaveBday">내 정보 저장</button></div>
     <div class="mini-section">
@@ -3751,6 +4033,14 @@ document.getElementById('membersBtn').onclick = () => {
     </div>` : ''}
     <div class="sheet-actions"><button class="ghost-btn" id="signOutBtn" style="color:#DC2626">로그아웃</button></div>
   `, () => {
+    const meInboxBtn = document.getElementById('meBdayInboxBtn');
+    if (meInboxBtn) meInboxBtn.onclick = () => { closeSheet(); openBirthdayInboxSheet(bdayMsgsToMe()); };
+    sheet.querySelectorAll('[data-me-bday-send]').forEach(b => {
+      b.onclick = () => {
+        const t = members.find(p => p.id === b.dataset.meBdaySend);
+        if (t) { closeSheet(); openBirthdaySendFlow([t]); }
+      };
+    });
     const reopenBtn = document.getElementById('reopenNoticeBtn');
     if (reopenBtn) reopenBtn.onclick = () => {
       setNoticeCollapsed((notice.text || '').trim(), false);
@@ -4693,6 +4983,7 @@ function openEditBucketSheet(b) {
         members.forEach(p => { if (p.birthday_mmdd) memberBirthdays[p.name] = p.birthday_mmdd; });
         meetups = c.meetups || []; trips = c.trips || [];
         board = c.board || []; bucket = c.bucket || [];
+        bdayMsgs = Array.isArray(c.bdayMsgs) ? c.bdayMsgs : [];
         seenTabs = c.seenTabs || {};
         document.getElementById('splash').hidden = true;
         document.getElementById('authScreen').hidden = true;

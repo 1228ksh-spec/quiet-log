@@ -34,16 +34,22 @@ module.exports = async (req, res) => {
     const isAlert = !!body.isAlert;
     const isMention = !!body.isMention;
     const isNewPost = !!body.isNewPost;
+    const isBirthdayMsg = !!body.isBirthdayMsg;
+    const bdayToUserId = isBirthdayMsg ? String(body.toUserId || '').trim() : '';
+    if (isBirthdayMsg && !bdayToUserId) return res.status(400).json({ error: 'Missing toUserId' });
     const excludeUserIds = Array.isArray(body.excludeUserIds)
       ? body.excludeUserIds.map(x => String(x || '').trim()).filter(Boolean)
       : [];
     const rawUrl = String(body.url || '/');
     const safeUrl = rawUrl.startsWith('/') ? rawUrl : '/';
 
-    let filter = targetUserId
+    // Birthday DM: deliver ONLY to the recipient's own devices (never broadcast to other members)
+    let filter = isBirthdayMsg
+      ? `enabled=eq.true&user_id=eq.${encodeURIComponent(bdayToUserId)}`
+      : targetUserId
       ? `enabled=eq.true&user_id=eq.${encodeURIComponent(targetUserId)}`
       : `enabled=eq.true&user_id=neq.${encodeURIComponent(caller.id)}`;
-    if (!targetUserId && excludeUserIds.length) {
+    if (!isBirthdayMsg && !targetUserId && excludeUserIds.length) {
       filter += `&user_id=not.in.(${excludeUserIds.map(encodeURIComponent).join(',')})`;
     }
 
@@ -60,6 +66,11 @@ module.exports = async (req, res) => {
     const sentAt = Date.now();
     const payload = JSON.stringify(isAlert ? {
       title: '⚠️ 관리자 안내',
+      body: commentText,
+      url: safeUrl,
+      sentAt,
+    } : isBirthdayMsg ? {
+      title: `🎂 ${authorName}님이 생일 축하 메시지를 보냈어요!`,
       body: commentText,
       url: safeUrl,
       sentAt,
