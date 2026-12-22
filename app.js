@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.144 (Beta)';
+const APP_VERSION = 'v0.9.0.145 (Beta)';
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
@@ -2232,7 +2232,14 @@ function renderNotices(root) {
     card.appendChild(head);
 
     if (isOpen) {
-      if (p.body) {
+      const isLiveGuide = String(p.title || '').includes('Quiet Log 이용 가이드');
+      if (isLiveGuide) {
+        const gWrap = document.createElement('div');
+        gWrap.style.cssText = 'margin-top:10px';
+        gWrap.innerHTML = buildUserGuideHTML();
+        bindGuideAccordions(gWrap);
+        card.appendChild(gWrap);
+      } else if (p.body) {
         const bodyEl = document.createElement('p');
         bodyEl.className = 'item-body';
         bodyEl.innerHTML = renderLinkedText(p.body);
@@ -2646,7 +2653,7 @@ async function uploadAll(photosArr) {
 }
 
 /* ---------- sheets ---------- */
-function openUserGuideSheet() {
+function buildUserGuideHTML() {
   const row = (tag, text) => `
     <div style="display:flex;align-items:flex-start;gap:8px;line-height:1.55">
       <span style="flex-shrink:0;display:inline-block;min-width:60px;padding:2px 7px;border-radius:999px;background:var(--fill);color:var(--text);font-size:11.5px;font-weight:700;text-align:center">${tag}</span>
@@ -2663,8 +2670,7 @@ function openUserGuideSheet() {
       </summary>
       <div style="padding:0 14px 13px;display:flex;flex-direction:column;gap:7px;border-top:1px solid var(--border);padding-top:10px">${body}</div>
     </details>`;
-  openSheet(`
-    <div class="sheet-head"><h3 class="sheet-title">📖 Quiet Log 이용 가이드</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+  return `
     <p style="margin:0 0 12px;font-size:13px;color:var(--quiet);line-height:1.5">각 항목을 누르면 자세한 안내가 펼쳐져요.</p>
     <div style="display:flex;flex-direction:column;gap:10px">
       <div style="border:1.5px solid var(--accent);border-radius:14px;padding:14px;background:var(--accent-soft);display:flex;flex-direction:column;gap:8px">
@@ -2732,14 +2738,25 @@ function openUserGuideSheet() {
         row('폐쇄형 공간', '초대코드로 가입한 우리 멤버만 내용을 열람할 수 있어요.')
       ].join(''))}
     </div>
-    <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
-  `);
-  sheet.querySelectorAll('details').forEach(d => {
+  `;
+}
+
+function bindGuideAccordions(rootEl) {
+  rootEl.querySelectorAll('details').forEach(d => {
     const arrow = d.querySelector('.guide-arrow');
     const sync = () => { if (arrow) arrow.textContent = d.open ? '▲' : '▼'; };
     sync();
     d.addEventListener('toggle', sync);
   });
+}
+
+function openUserGuideSheet() {
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">📖 Quiet Log 이용 가이드</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    ${buildUserGuideHTML()}
+    <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
+  `);
+  bindGuideAccordions(sheet);
 }
 
 document.getElementById('settingsBtn').onclick = () => {
