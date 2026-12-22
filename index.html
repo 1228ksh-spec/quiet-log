@@ -609,6 +609,15 @@ html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
 .cal-span.mid { margin-left: -7px; margin-right: -7px; border-radius: 0; }
 .cal-span.start:not(.end) { margin-right: -7px; }
 .cal-span.end:not(.start) { margin-left: -7px; }
+.cal-span.trip.has-label { position: relative; overflow: visible; z-index: 2; }
+.cal-span-title {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+}
+.cal-span.trip.has-label .cal-span-title {
+  position: absolute; top: 0; left: 4px; height: 14px; line-height: 14px;
+  max-width: calc(var(--lbl-cols, 1) * 100% + var(--lbl-cols, 1) * 9px - 24px);
+}
+.cal-span.trip.has-label.start.end .cal-span-title { max-width: calc(100% - 8px); }
 
 /* Bucket */
 .kanban-col-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -837,6 +846,6 @@ html, body { touch-action: manipulation; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=173"></script>
+<script src="app.js?v=174"></script>
 </body>
 </html>

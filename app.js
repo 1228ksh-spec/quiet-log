@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.173 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.174 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -2074,6 +2074,24 @@ function getTripDates(t) {
   return out;
 }
 
+// 모임 탭의 ✈️ 여행 일정(category: 'trip')은 출발일 date ~ 돌아오는 날 endDate 를 하루 단위로 펼친다.
+function getMeetupTripDates(m) {
+  const base = String((m && m.date) || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) return [];
+  let end = base;
+  const rawEnd = String((m && m.settle && m.settle.endDate) || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(rawEnd) && rawEnd >= base) end = rawEnd;
+  const [y, mo, da] = base.split('-').map(Number);
+  const [ey, emo, eda] = end.split('-').map(Number);
+  const days = Math.max(1, Math.min(60, Math.round((new Date(ey, emo - 1, eda) - new Date(y, mo - 1, da)) / 86400000) + 1));
+  const out = [];
+  for (let i = 0; i < days; i++) {
+    const dt = new Date(y, mo - 1, da + i);
+    out.push(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`);
+  }
+  return out;
+}
+
 function renderCalendar(root) {
   const filterRow = document.createElement('div');
   filterRow.className = 'cat-chips';
@@ -2113,6 +2131,31 @@ function renderCalendar(root) {
     ? trips
     : trips.filter(t => (t.members || []).includes(calMemberFilter));
 
+  // ✈️ 여행(모임 탭의 여행 일정 + 여행기록)을 하루 단위 구간으로 펼쳐 같은 노란 리본으로 칠한다.
+  const tripSpans = [];
+  filteredMeetups.forEach(m => {
+    if (!isTripMeetup(m)) return;
+    const dates = getMeetupTripDates(m);
+    if (!dates.length) return;
+    tripSpans.push({
+      key: `tm-${m.id}`, kind: 'meetup', title: m.title, place: m.place || '',
+      date: dates[0], endDate: dates[dates.length - 1], dates,
+      firstVisibleDate: (dates.find(x => x.startsWith(ymPrefix)) || dates[0]),
+      durationLabel: calcDurationLabel(dates[0], dates[dates.length - 1])
+    });
+  });
+  filteredTrips.forEach(t => {
+    const dates = getTripDates(t);
+    if (!dates.length) return;
+    tripSpans.push({
+      key: `tr-${t.id}`, kind: 'trip', title: t.title, place: t.place || '',
+      date: dates[0], endDate: dates[dates.length - 1], dates,
+      firstVisibleDate: (dates.find(x => x.startsWith(ymPrefix)) || dates[0]),
+      durationLabel: t.duration || calcDurationLabel(dates[0], dates[dates.length - 1])
+    });
+  });
+  const normalMeetups = filteredMeetups.filter(m => !isTripMeetup(m));
+
   const filteredBirthdays = Object.entries(memberBirthdays)
     .filter(([name, md]) => md && (calMemberFilter === '전체' || calMemberFilter === name));
 
@@ -2128,8 +2171,8 @@ function renderCalendar(root) {
     const prevDs = shiftDateStr(ds, -1);
     const nextDs = shiftDateStr(ds, 1);
     const mmdd = ds.slice(5);
-    const dayMeetups = filteredMeetups.filter(m => (m.date || '').startsWith(ds));
-    const dayTrips = filteredTrips.filter(t => getTripDates(t).includes(ds));
+    const dayMeetups = normalMeetups.filter(m => (m.date || '').slice(0, 10) === ds);
+    const dayTrips = tripSpans.filter(s => s.dates.includes(ds));
     const dayBdays = filteredBirthdays.filter(([, md]) => md === mmdd).map(([name]) => name);
     const holName = KR_HOLIDAYS[ds] || '';
     if (dayMeetups.length || dayTrips.length || dayBdays.length || holName) monthEvents.push({ ds, dayMeetups, dayTrips, dayBdays, holName });
@@ -2149,28 +2192,43 @@ function renderCalendar(root) {
       const hCls = `cal-span hol${hStart ? ' start' : ''}${hEnd ? ' end' : ''}${!hStart && !hEnd ? ' mid' : ''}`;
       holHtml = `<div class="${hCls}">${(!KR_HOLIDAYS[prevDs] || dow === 0) ? esc(holName) : ''}</div>`;
     }
-    const multiTrips = dayTrips.filter(t => getTripDates(t).length >= 2);
-    const singleTrips = dayTrips.filter(t => getTripDates(t).length < 2);
-    const tripBarsHtml = multiTrips.map(t => {
-      const td = getTripDates(t);
-      const tIdx = td.indexOf(ds);
-      const tStart = tIdx === 0 || dow === 0;
-      const tEnd = tIdx === td.length - 1 || dow === 6;
+    // 노란 여행 리본: 제목은 그 달에 처음 보이는 날(출발일, 이전 달에서 넘어온 여행은 1일)에만 적고
+    // 이어지는 날(주가 바뀐 일요일 포함)은 빈 리본만 그린다. 제목은 같은 주 행의 이어지는 노란 칸 위로 한 줄에 뻗는다.
+    const tripBarsHtml = dayTrips.map(s => {
+      const tIdx = s.dates.indexOf(ds);
+      const isLast = tIdx === s.dates.length - 1;
+      const tStart = tIdx === 0 || dow === 0 || d === 1;
+      const tEnd = isLast || dow === 6 || d === daysInMonth;
       const tCls = `cal-span trip${tStart ? ' start' : ''}${tEnd ? ' end' : ''}${!tStart && !tEnd ? ' mid' : ''}`;
-      return `<div class="${tCls}">${(tIdx === 0 || dow === 0) ? esc(t.title) : ''}</div>`;
+      if (ds !== s.firstVisibleDate) return `<div class="${tCls}"></div>`;
+      let lblCols = 1;
+      const depth0 = (holName ? 1 : 0) + dayTrips.indexOf(s);
+      const maxCols = Math.min(s.dates.length - tIdx, 7 - dow, daysInMonth - d + 1);
+      for (let k = 1; k < maxCols; k++) {
+        const nds = `${ymPrefix}-${String(d + k).padStart(2, '0')}`;
+        const depthN = (KR_HOLIDAYS[nds] ? 1 : 0) + tripSpans.filter(x => x.dates.includes(nds)).indexOf(s);
+        if (depthN !== depth0) break;
+        lblCols++;
+      }
+      return `<div class="${tCls} has-label" style="--lbl-cols:${lblCols}"><span class="cal-span-title">${esc(s.title)}</span></div>`;
     }).join('');
 
-    const singleTripsHtml = singleTrips.map(t => `<div class="cal-span trip start end">${esc(t.title)}</div>`).join('');
     const meetupsHtml = dayMeetups.map(m => `<div class="cal-span meetup">${esc(m.title)}</div>`).join('');
 
-    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span>${holHtml}${tripBarsHtml}${singleTripsHtml}${meetupsHtml}`;
+    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span>${holHtml}${tripBarsHtml}${meetupsHtml}`;
     cell.style.cursor = 'pointer';
     cell.onclick = () => {
-      const target = root.querySelector(`[data-ev-date="${ds}"]`);
+      let target = null;
+      const isTripDay = dayTrips.length > 0;
+      if (isTripDay) {
+        const keys = dayTrips.map(s => s.key);
+        target = Array.from(root.querySelectorAll('[data-ev-id]')).find(el => keys.includes(el.dataset.evId)) || null;
+      }
+      if (!target) target = root.querySelector(`[data-ev-date="${ds}"]`);
       if (target) {
         target.scrollIntoView({ behavior: 'smooth', block: 'center' });
         target.style.transition = 'box-shadow 0.25s ease';
-        target.style.boxShadow = '0 0 0 2px var(--accent)';
+        target.style.boxShadow = `0 0 0 2px ${isTripDay ? 'var(--amber)' : 'var(--accent)'}`;
         setTimeout(() => { target.style.boxShadow = ''; }, 1100);
       } else {
         openAddMeetupSheet(ds);
@@ -2188,7 +2246,8 @@ function renderCalendar(root) {
   meetups.forEach(m => {
     if (!m.date || m.date < todayYmd) return;
     if (calMemberFilter !== '전체' && (m.rsvp || {})[calMemberFilter] !== 'going') return;
-    upcomingPool.push({ kind: 'meetup', date: m.date, title: m.title, sub: `${m.date} ${m.time || ''}${m.place ? ' · ' + m.place : ''}`, tab: 'meetups' });
+    const mDuration = isTripMeetup(m) ? calcDurationLabel(m.date, m.settle && m.settle.endDate) : '';
+    upcomingPool.push({ kind: 'meetup', date: m.date, title: m.title, sub: isTripMeetup(m) ? `${m.date} · ${mDuration}${m.place ? ' · ' + m.place : ''}` : `${m.date} ${m.time || ''}${m.place ? ' · ' + m.place : ''}`, tab: 'meetups' });
   });
   trips.forEach(t => {
     if (!t.date || t.date < todayYmd) return;
@@ -2198,8 +2257,8 @@ function renderCalendar(root) {
   upcomingPool.sort((a, b) => a.date.localeCompare(b.date));
   const nearest = upcomingPool.length ? upcomingPool[0] : null;
   const nearestInCurrentMonth = !!(nearest && monthEvents.some(ev => ev.ds === nearest.date && (
-    (nearest.kind === 'meetup' && ev.dayMeetups.some(m => m.title === nearest.title && m.date === nearest.date)) ||
-    (nearest.kind === 'trip' && ev.dayTrips.some(t => t.title === nearest.title && t.date === nearest.date))
+    (nearest.kind === 'meetup' && (ev.dayMeetups.some(m => m.title === nearest.title && m.date === nearest.date) || ev.dayTrips.some(s => s.kind === 'meetup' && s.title === nearest.title && s.date === nearest.date))) ||
+    (nearest.kind === 'trip' && ev.dayTrips.some(s => s.kind === 'trip' && s.title === nearest.title && s.date === nearest.date))
   )));
   if (nearest && !nearestInCurrentMonth) {
     const diffDays = Math.round((new Date(nearest.date + 'T00:00:00') - new Date(todayYmd + 'T00:00:00')) / 86400000);
@@ -2222,7 +2281,7 @@ function renderCalendar(root) {
   if (monthEvents.length) {
     const evList = document.createElement('div');
     evList.className = 'stack';
-    const seenTripIds = new Set();
+    const seenTripKeys = new Set();
     const upcomingEvents = monthEvents.filter(ev => ev.ds >= todayYmd).sort((a, b) => a.ds.localeCompare(b.ds));
     const pastEvents = monthEvents.filter(ev => ev.ds < todayYmd).sort((a, b) => b.ds.localeCompare(a.ds));
     const orderedEvents = [...upcomingEvents, ...pastEvents];
@@ -2273,21 +2332,29 @@ function renderCalendar(root) {
         if (isNearestCard) evList.prepend(c);
         else evList.appendChild(c);
       });
-      ev.dayTrips.forEach(t => {
-        if (seenTripIds.has(t.id)) return;
-        seenTripIds.add(t.id);
-        const isNearestCard = !!(nearest && nearest.kind === 'trip' && nearest.date === t.date && nearest.title === t.title);
+      ev.dayTrips.forEach(s => {
+        if (seenTripKeys.has(s.key)) return;
+        seenTripKeys.add(s.key);
+        const isNearestCard = !!(nearest && nearest.kind === s.kind && nearest.date === s.date && nearest.title === s.title);
+        const isPastTrip = s.endDate < todayYmd;
         const c = document.createElement('div');
         c.className = 'card';
         c.dataset.evDate = ev.ds;
+        c.dataset.evId = s.key;
         c.style.cursor = 'pointer';
         if (isNearestCard) {
           c.style.cssText += ';border:2px solid var(--accent);background:var(--accent-soft)';
-        } else if (isPastDay) {
+        } else if (isPastDay || isPastTrip) {
           c.style.opacity = '0.75';
         }
-        c.innerHTML = `${isNearestCard ? renderNearestTag(t.date) : ''}<div class="item-head"><div><h3 class="item-title">${esc(t.title)}</h3><div class="item-meta"><span>${esc(t.date)} · ${esc(t.duration || '당일')}</span><span>${esc(t.place || '')}</span></div></div><span class="badge amber">${isPastDay ? '지난 여행' : '여행'}</span></div>`;
-        c.onclick = () => { switchTab('trips'); };
+        const metaRange = s.dates.length > 1 ? `${s.date} ~ ${s.endDate} · ${s.durationLabel}` : `${s.date} · ${s.durationLabel}`;
+        const badgeHtml = s.kind === 'meetup'
+          ? (isPastTrip
+            ? '<span class="badge" style="background:var(--fill);color:var(--muted)">지난 여행</span>'
+            : `<span class="badge amber" style="font-weight:800">✈️ 여행 · ${esc(s.durationLabel)}</span>`)
+          : `<span class="badge amber">${isPastDay ? '지난 여행' : '여행'}</span>`;
+        c.innerHTML = `${isNearestCard ? renderNearestTag(s.date) : ''}<div class="item-head"><div><h3 class="item-title">${esc(s.title)}</h3><div class="item-meta"><span>${esc(metaRange)}</span><span>${esc(s.place || '')}</span></div></div>${badgeHtml}</div>`;
+        c.onclick = () => { switchTab(s.kind === 'meetup' ? 'meetups' : 'trips'); };
         if (isNearestCard) evList.prepend(c);
         else evList.appendChild(c);
       });
