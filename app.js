@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.143 (Beta)';
+const APP_VERSION = 'v0.9.0.144 (Beta)';
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
@@ -2706,7 +2706,7 @@ function openUserGuideSheet() {
         row('접기 보기', '댓글이 5개 이상이면 최근 4개만 먼저 보이고, 위 버튼으로 이전 댓글을 펼쳐요.')
       ].join(''))}
 
-      ${sec('05', '내 폰 캘린더에 자동 연동하기', [
+      ${sec('05', '내 폰 캘린더에 자동 연동하기 <span style="display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:var(--accent);color:#fff;font-size:10.5px;font-weight:800;vertical-align:middle">추천</span>', [
         row('아이폰', '캘린더 탭 맨 아래 <b>🍎 아이폰 캘린더 바로 추가</b> → 구독하기'),
         row('구글·갤럭시', '<b>📅 구글 캘린더 바로 추가</b> → 사용할 구글 계정 선택'),
         row('네이버', '<b>주소 복사</b> 후 PC 웹(calendar.naver.com) 구독 캘린더(+) → URL로 구독하기')
