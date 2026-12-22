@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.160 (Beta)';
+  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.168 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -3827,7 +3827,9 @@ function openAddMeetupSheet(prefillDate) {
     mDInp.onchange = syncMDur;
     mEndInp.onchange = syncMDur;
     syncMDur();
+    let mSubmitting = false;
     document.getElementById('mS').onclick = async () => {
+      if (mSubmitting) return;
       const title = document.getElementById('mT').value.trim();
       if (!title) { showToast('제목을 입력해 주세요'); return; }
       const date = normalizeDateStr(document.getElementById('mD').value);
@@ -3839,17 +3841,26 @@ function openAddMeetupSheet(prefillDate) {
       if (selectedCat === 'trip' && endRaw && endRaw < date) {
         showToast('돌아오는 날짜는 출발일 이후로 선택해 주세요'); return;
       }
-      const settleObj = selectedCat === 'trip'
-        ? { done: false, by: '', category: 'trip', endDate: endRaw || date }
-        : { done: false, by: '' };
-      const ok = await insertRow('meetups', {
-        id: uid(), title, date, time: selectedCat === 'trip' ? '' : document.getElementById('mTm').value.trim(),
-        place: document.getElementById('mP').value.trim() || '장소 미정',
-        note: document.getElementById('mN').value.trim(),
-        author_id: me.id, author_name: me.name,
-        rsvp: { [me.name]: 'yes' }, settle: settleObj, comments: [], created_at: Date.now()
-      });
-      if (ok) { closeSheet(); showToast(selectedCat === 'trip' ? '여행 일정을 등록했어요' : '모임을 등록했어요'); }
+      const btn = document.getElementById('mS');
+      mSubmitting = true;
+      btn.disabled = true;
+      btn.textContent = '등록 중…';
+      try {
+        const settleObj = selectedCat === 'trip'
+          ? { done: false, by: '', category: 'trip', endDate: endRaw || date }
+          : { done: false, by: '' };
+        const ok = await insertRow('meetups', {
+          id: uid(), title, date, time: selectedCat === 'trip' ? '' : document.getElementById('mTm').value.trim(),
+          place: document.getElementById('mP').value.trim() || '장소 미정',
+          note: document.getElementById('mN').value.trim(),
+          author_id: me.id, author_name: me.name,
+          rsvp: { [me.name]: 'yes' }, settle: settleObj, comments: [], created_at: Date.now()
+        });
+        if (ok) { closeSheet(); showToast(selectedCat === 'trip' ? '여행 일정을 등록했어요' : '모임을 등록했어요'); }
+      } finally {
+        mSubmitting = false;
+        if (btn.isConnected) { btn.disabled = false; btn.textContent = '등록'; }
+      }
     };
   });
 }
@@ -4071,15 +4082,26 @@ function openAddBucketSheet() {
       });
     }
     drawCatChips();
+    let bSubmitting = false;
     document.getElementById('bS').onclick = async () => {
+      if (bSubmitting) return;
       const title = document.getElementById('bT').value.trim();
       if (!title) { showToast('내용을 입력해 주세요'); return; }
-      const ok = await insertRow('bucket', {
-        id: uid(), title, body: document.getElementById('bB').value.trim(), category: pickedCat,
-        author_id: me.id, author_name: me.name, votes: [me.name], done: false,
-        comments: [], created_at: Date.now()
-      });
-      if (ok) { closeSheet(); showToast('버킷리스트에 추가했어요'); }
+      const btn = document.getElementById('bS');
+      bSubmitting = true;
+      btn.disabled = true;
+      btn.textContent = '등록 중…';
+      try {
+        const ok = await insertRow('bucket', {
+          id: uid(), title, body: document.getElementById('bB').value.trim(), category: pickedCat,
+          author_id: me.id, author_name: me.name, votes: [me.name], done: false,
+          comments: [], created_at: Date.now()
+        });
+        if (ok) { closeSheet(); showToast('버킷리스트에 추가했어요'); }
+      } finally {
+        bSubmitting = false;
+        if (btn.isConnected) { btn.disabled = false; btn.textContent = '등록'; }
+      }
     };
   });
 }
