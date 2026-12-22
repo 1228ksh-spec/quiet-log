@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.168 (Beta)';
+  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.169 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -2697,6 +2697,7 @@ function renderNotices(root) {
         const urlMatches = rawBody.match(/https?:\/\/[^\s]+/g) || [];
         const textOnly = rawBody
           .replace(/https?:\/\/[^\s]+/g, '')
+          .replace(/구독\s*주소\s*:\s*$/gm, '')
           .replace(/아래\s*주소를\s*누르면\s*바로\s*열립니다!?/g, '')
           .replace(/\n{3,}/g, '\n\n')
           .trim();
@@ -2710,6 +2711,43 @@ function renderNotices(root) {
           const linkWrap = document.createElement('div');
           linkWrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-top:10px';
           urlMatches.forEach(u => {
+            const isIcs = /\.ics(\?|$)/i.test(u);
+            if (isIcs) {
+              const webcalUrl = u.replace(/^https?:/i, 'webcal:');
+              const gcalAddUrl = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcalUrl)}`;
+              const box = document.createElement('div');
+              box.style.cssText = 'display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;background:var(--fill);border:1px solid var(--line)';
+              const lbl = document.createElement('div');
+              lbl.style.cssText = 'font-size:12px;font-weight:700;color:var(--text)';
+              lbl.textContent = '📅 캘린더 구독 주소';
+              const urlLine = document.createElement('div');
+              urlLine.style.cssText = 'font-size:12.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--accent);background:var(--surface);padding:8px 10px;border-radius:8px;border:1px solid var(--line);word-break:break-all;user-select:all;-webkit-user-select:all';
+              urlLine.textContent = u;
+              const btnRow = document.createElement('div');
+              btnRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
+              const aIcal = document.createElement('a');
+              aIcal.href = webcalUrl;
+              aIcal.className = 'mini-btn';
+              aIcal.style.cssText = 'text-decoration:none;font-weight:700';
+              aIcal.textContent = '🍎 아이폰 캘린더 추가';
+              const aGcal = document.createElement('a');
+              aGcal.href = gcalAddUrl;
+              aGcal.target = '_blank';
+              aGcal.rel = 'noopener noreferrer';
+              aGcal.className = 'mini-btn';
+              aGcal.style.cssText = 'text-decoration:none;font-weight:700';
+              aGcal.textContent = '📅 구글 캘린더 추가';
+              const cBtn = document.createElement('button');
+              cBtn.type = 'button';
+              cBtn.className = 'mini-btn';
+              cBtn.style.cssText = 'font-weight:700';
+              cBtn.textContent = '주소 복사';
+              cBtn.onclick = () => copySummary(u);
+              btnRow.append(aIcal, aGcal, cBtn);
+              box.append(lbl, urlLine, btnRow);
+              linkWrap.appendChild(box);
+              return;
+            }
             const isDrive = /drive\.google\.com/i.test(u);
             const label = isDrive ? '📁 사진 · 영상 클라우드 열기 ↗' : '🔗 링크 열기 ↗';
             const row = document.createElement('div');
