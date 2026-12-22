@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.170 (Beta)';
+  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.171 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -3812,7 +3812,7 @@ function openAddMeetupSheet(prefillDate) {
     <div class="field"><label>제목</label><input id="mT" placeholder="예: 급 만남"></div>
     <div class="field"><label id="mDLabel">날짜</label><input id="mD" type="date" value=""></div>
     <div class="field" id="mEndField" style="display:none"><label>돌아오는 날짜 <span id="mDurBadge" style="margin-left:6px;font-weight:700;color:var(--accent)">당일치기</span></label><input id="mEndD" type="date" min="${defDate}"></div>
-    <div class="field" id="mTimeField"><label>시간 <span style="color:var(--quiet);font-weight:500">(선택 · 안 써도 돼요)</span></label><input id="mTm" placeholder="예: 18:30 (미정이면 비워 두세요)"></div>
+    <div class="field" id="mTimeField"><label>시간 <span style="color:var(--quiet);font-weight:500">(선택사항)</span></label><input id="mTm" placeholder="예: 18:30"></div>
     <div class="field">
       <label>장소</label>
       <input id="mP" placeholder="예: 지축">
@@ -4159,7 +4159,7 @@ function openEditMeetupSheet(m) {
     <div class="field"><label>제목</label><input id="emT" value="${esc(m.title)}" placeholder="${selectedCat === 'trip' ? '예: 속초 2박 3일' : '예: 급 만남'}"></div>
     <div class="field"><label id="emDLabel">${selectedCat === 'trip' ? '출발일' : '날짜'}</label><input id="emD" type="date" value="${esc(m.date || '')}"></div>
     <div class="field" id="emEndField" style="display:${selectedCat === 'trip' ? 'block' : 'none'}"><label>돌아오는 날짜 <span id="emDurBadge" style="margin-left:6px;font-weight:700;color:var(--accent)">${esc(calcDurationLabel(m.date, curEnd))}</span></label><input id="emEndD" type="date" min="${esc(m.date || '')}" value="${esc(curEnd)}"></div>
-    <div class="field" id="emTimeField" style="display:${selectedCat === 'trip' ? 'none' : 'block'}"><label>시간 <span style="color:var(--quiet);font-weight:500">(선택 · 안 써도 돼요)</span></label><input id="emTm" value="${esc(m.time || '')}" placeholder="예: 18:30 (미정이면 비워 두세요)"></div>
+    <div class="field" id="emTimeField" style="display:${selectedCat === 'trip' ? 'none' : 'block'}"><label>시간 <span style="color:var(--quiet);font-weight:500">(선택사항)</span></label><input id="emTm" value="${esc(m.time || '')}" placeholder="예: 18:30"></div>
     <div class="field">
       <label>장소</label>
       <input id="emP" value="${esc(m.place || '')}" placeholder="${selectedCat === 'trip' ? '예: 속초' : '예: 지축'}">
