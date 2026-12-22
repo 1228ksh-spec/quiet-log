@@ -584,13 +584,13 @@ button:active { transform: scale(0.97); }
   min-width: 0; min-height: 52px; border-radius: 10px; padding: 5px; display: flex; flex-direction: column;
   align-items: flex-start; gap: 3px; border: 1px solid transparent;
 }
-.cal-cell.today { border: 2px solid var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-soft); }
+.cal-cell.today { border: 2px solid var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-soft); padding: 4px; }
 .cal-cell.today .cal-day {
   background: var(--accent); color: #fff !important; width: 22px; height: 22px; border-radius: 999px;
   display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 11.5px;
 }
 .cal-cell.has-event { background: var(--fill); }
-.cal-day { font-size: 12px; font-weight: 600; }
+.cal-day { font-size: 12px; font-weight: 600; height: 22px; display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .cal-dot-row { display: flex; gap: 3px; flex-wrap: wrap; }
 .cal-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--accent); }
 .cal-dot.trip { background: var(--amber); }
@@ -598,26 +598,27 @@ button:active { transform: scale(0.97); }
 .cal-span {
   height: 14px; line-height: 14px; font-size: 9px; font-weight: 700;
   padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  align-self: stretch;
+  align-self: stretch; position: relative; z-index: 2; flex: none;
 }
+.cal-span-spacer { display: block; height: 14px; align-self: stretch; flex: none; }
 .cal-span.hol { background: #FEE2E2; color: #DC2626; }
 .cal-span.trip { background: var(--amber-bg); color: var(--amber); }
 .cal-span.meetup { background: var(--accent-soft); color: var(--accent); border-radius: 5px; }
 html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
 .cal-span.start { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
 .cal-span.end { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
-.cal-span.mid { margin-left: -7px; margin-right: -7px; border-radius: 0; }
-.cal-span.start:not(.end) { margin-right: -7px; }
-.cal-span.end:not(.start) { margin-left: -7px; }
-.cal-span.trip.has-label { position: relative; overflow: visible; z-index: 2; }
+.cal-span.mid { margin-left: -8px; margin-right: -8px; border-radius: 0; }
+.cal-span.start:not(.end) { margin-right: -8px; }
+.cal-span.end:not(.start) { margin-left: -8px; }
+.cal-span.trip.has-label { overflow: visible; z-index: 3; }
 .cal-span-title {
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
 }
 .cal-span.trip.has-label .cal-span-title {
   position: absolute; top: 0; left: 4px; height: 14px; line-height: 14px;
-  max-width: calc(var(--lbl-cols, 1) * 100% + var(--lbl-cols, 1) * 9px - 24px);
+  width: calc(var(--lbl-cols, 1) * 100% + var(--lbl-cols, 1) * 8px - 24px);
 }
-.cal-span.trip.has-label.start.end .cal-span-title { max-width: calc(100% - 8px); }
+.cal-span.trip.has-label.start.end .cal-span-title { width: calc(100% - 8px); }
 
 /* Bucket */
 .kanban-col-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -846,6 +847,6 @@ html, body { touch-action: manipulation; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=174"></script>
+<script src="app.js?v=175"></script>
 </body>
 </html>

@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.174 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.175 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -2165,19 +2165,120 @@ function renderCalendar(root) {
     return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
   };
 
+  // 날짜별 일정 정보를 먼저 모은다.
+  const dayInfos = [];
   const monthEvents = [];
   for (let d = 1; d <= daysInMonth; d++) {
     const ds = `${ymPrefix}-${String(d).padStart(2, '0')}`;
-    const prevDs = shiftDateStr(ds, -1);
-    const nextDs = shiftDateStr(ds, 1);
     const mmdd = ds.slice(5);
     const dayMeetups = normalMeetups.filter(m => (m.date || '').slice(0, 10) === ds);
     const dayTrips = tripSpans.filter(s => s.dates.includes(ds));
     const dayBdays = filteredBirthdays.filter(([, md]) => md === mmdd).map(([name]) => name);
     const holName = KR_HOLIDAYS[ds] || '';
     if (dayMeetups.length || dayTrips.length || dayBdays.length || holName) monthEvents.push({ ds, dayMeetups, dayTrips, dayBdays, holName });
-
     const dow = (firstDay + d - 1) % 7;
+    const weekIdx = Math.floor((firstDay + d - 1) / 7);
+    dayInfos.push({ d, ds, dow, weekIdx, dayMeetups, dayTrips, dayBdays, holName });
+  }
+
+  // 연달아 있는 공휴일(예: 설날 연휴)은 하나의 칩 구간으로 묶는다.
+  const holidayRuns = [];
+  dayInfos.forEach(di => {
+    if (!di.holName) return;
+    const last = holidayRuns[holidayRuns.length - 1];
+    if (last && shiftDateStr(last.dates[last.dates.length - 1], 1) === di.ds) last.dates.push(di.ds);
+    else holidayRuns.push({ dates: [di.ds] });
+  });
+
+  // 주 행(일~토) 단위 레인 배치:
+  // - 여러 날 이어지는 여행 리본을 먼저 (출발일 빠른 순 → 긴 순) 레인 0,1,2... 에 놓아
+  //   같은 주 행의 모든 날에서 리본이 정확히 같은 레인(높이)에 오게 한다.
+  // - 연휴 구간도 같은 방식으로 이어 붙이고, 마지막으로 하루짜리 칩(공휴일·당일 여행·모임)을
+  //   그 날짜에서 비어 있는 가장 낮은 레인에 넣는다.
+  // - 빈 레인 자리는 .cal-span 과 똑같은 높이의 스페이서로 채워 레인 k 의 세로 위치가
+  //   그 주 행의 모든 칸에서 픽셀까지 같아진다.
+  const numWeeks = Math.max(1, Math.ceil((firstDay + daysInMonth) / 7));
+  const dayLaneHtml = new Map();
+  const dayLaneUsed = new Map();
+  const multiDayHolDates = new Set();
+  dayInfos.forEach(di => { dayLaneHtml.set(di.ds, []); dayLaneUsed.set(di.ds, new Set()); });
+
+  for (let w = 0; w < numWeeks; w++) {
+    const weekDates = dayInfos.filter(di => di.weekIdx === w).map(di => di.ds);
+    const occurrences = [];
+    tripSpans.forEach(s => {
+      if (s.dates.length < 2) return;
+      const wd = weekDates.filter(ds => s.dates.includes(ds));
+      if (!wd.length) return;
+      occurrences.push({ kind: 'trip', span: s, key: s.key, weekDates: wd, order: 0, sortStart: s.date, sortLen: -s.dates.length });
+    });
+    holidayRuns.forEach(run => {
+      const wd = weekDates.filter(ds => run.dates.includes(ds));
+      if (wd.length < 2) return;
+      wd.forEach(ds => multiDayHolDates.add(ds));
+      occurrences.push({ kind: 'hol', key: `hol-${run.dates[0]}`, weekDates: wd, order: 1, sortStart: run.dates[0], sortLen: -run.dates.length });
+    });
+    occurrences.sort((a, b) => a.order - b.order
+      || a.sortStart.localeCompare(b.sortStart)
+      || a.sortLen - b.sortLen
+      || a.key.localeCompare(b.key));
+
+    occurrences.forEach(o => {
+      let lane = 0;
+      while (o.weekDates.some(ds => dayLaneUsed.get(ds).has(lane))) lane++;
+      const firstDs = o.weekDates[0];
+      const lastDs = o.weekDates[o.weekDates.length - 1];
+      o.weekDates.forEach(ds => {
+        dayLaneUsed.get(ds).add(lane);
+        let html;
+        if (o.kind === 'trip') {
+          const s = o.span;
+          const tStart = ds === firstDs;
+          const tEnd = ds === lastDs;
+          const tCls = `cal-span trip${tStart ? ' start' : ''}${tEnd ? ' end' : ''}${!tStart && !tEnd ? ' mid' : ''}`;
+          if (ds === s.firstVisibleDate) {
+            const lblCols = o.weekDates.length - o.weekDates.indexOf(ds);
+            html = `<div class="${tCls} has-label" style="--lbl-cols:${lblCols}"><span class="cal-span-title">${esc(s.title)}</span></div>`;
+          } else {
+            html = `<div class="${tCls}"></div>`;
+          }
+        } else {
+          const hStart = ds === firstDs;
+          const hEnd = ds === lastDs;
+          const hCls = `cal-span hol${hStart ? ' start' : ''}${hEnd ? ' end' : ''}${!hStart && !hEnd ? ' mid' : ''}`;
+          html = `<div class="${hCls}">${ds === firstDs ? esc(KR_HOLIDAYS[ds] || '') : ''}</div>`;
+        }
+        dayLaneHtml.get(ds)[lane] = html;
+      });
+    });
+  }
+
+  // 하루짜리 칩(단일 공휴일 · 당일 여행 · 일반 모임)은 그 날짜에서 비어 있는 가장 낮은 레인에 넣는다.
+  dayInfos.forEach(di => {
+    const ds = di.ds;
+    const used = dayLaneUsed.get(ds);
+    const slots = dayLaneHtml.get(ds);
+    const singles = [];
+    if (di.holName && !multiDayHolDates.has(ds)) {
+      singles.push(`<div class="cal-span hol start end">${esc(di.holName)}</div>`);
+    }
+    tripSpans.forEach(s => {
+      if (s.dates.length !== 1 || s.dates[0] !== ds) return;
+      singles.push(`<div class="cal-span trip start end">${esc(s.title)}</div>`);
+    });
+    di.dayMeetups.forEach(m => {
+      singles.push(`<div class="cal-span meetup">${esc(m.title)}</div>`);
+    });
+    singles.forEach(html => {
+      let lane = 0;
+      while (used.has(lane)) lane++;
+      used.add(lane);
+      slots[lane] = html;
+    });
+  });
+
+  dayInfos.forEach(di => {
+    const { d, ds, dow, dayMeetups, dayTrips, dayBdays, holName } = di;
     const dayColor = (holName || dow === 0) ? 'color:#EF4444' : dow === 6 ? 'color:#2563EB' : '';
     const cell = document.createElement('div');
     cell.className = 'cal-cell'
@@ -2185,37 +2286,15 @@ function renderCalendar(root) {
       + (dayBdays.length ? ' birthday' : '')
       + (ds === today ? ' today' : '');
 
-    let holHtml = '';
-    if (holName) {
-      const hStart = !KR_HOLIDAYS[prevDs] || dow === 0;
-      const hEnd = !KR_HOLIDAYS[nextDs] || dow === 6;
-      const hCls = `cal-span hol${hStart ? ' start' : ''}${hEnd ? ' end' : ''}${!hStart && !hEnd ? ' mid' : ''}`;
-      holHtml = `<div class="${hCls}">${(!KR_HOLIDAYS[prevDs] || dow === 0) ? esc(holName) : ''}</div>`;
+    const slots = dayLaneHtml.get(ds);
+    let maxLane = -1;
+    for (let k = slots.length - 1; k >= 0; k--) { if (slots[k] !== undefined) { maxLane = k; break; } }
+    let lanesHtml = '';
+    for (let k = 0; k <= maxLane; k++) {
+      lanesHtml += slots[k] !== undefined ? slots[k] : '<span class="cal-span-spacer" aria-hidden="true"></span>';
     }
-    // 노란 여행 리본: 제목은 그 달에 처음 보이는 날(출발일, 이전 달에서 넘어온 여행은 1일)에만 적고
-    // 이어지는 날(주가 바뀐 일요일 포함)은 빈 리본만 그린다. 제목은 같은 주 행의 이어지는 노란 칸 위로 한 줄에 뻗는다.
-    const tripBarsHtml = dayTrips.map(s => {
-      const tIdx = s.dates.indexOf(ds);
-      const isLast = tIdx === s.dates.length - 1;
-      const tStart = tIdx === 0 || dow === 0 || d === 1;
-      const tEnd = isLast || dow === 6 || d === daysInMonth;
-      const tCls = `cal-span trip${tStart ? ' start' : ''}${tEnd ? ' end' : ''}${!tStart && !tEnd ? ' mid' : ''}`;
-      if (ds !== s.firstVisibleDate) return `<div class="${tCls}"></div>`;
-      let lblCols = 1;
-      const depth0 = (holName ? 1 : 0) + dayTrips.indexOf(s);
-      const maxCols = Math.min(s.dates.length - tIdx, 7 - dow, daysInMonth - d + 1);
-      for (let k = 1; k < maxCols; k++) {
-        const nds = `${ymPrefix}-${String(d + k).padStart(2, '0')}`;
-        const depthN = (KR_HOLIDAYS[nds] ? 1 : 0) + tripSpans.filter(x => x.dates.includes(nds)).indexOf(s);
-        if (depthN !== depth0) break;
-        lblCols++;
-      }
-      return `<div class="${tCls} has-label" style="--lbl-cols:${lblCols}"><span class="cal-span-title">${esc(s.title)}</span></div>`;
-    }).join('');
 
-    const meetupsHtml = dayMeetups.map(m => `<div class="cal-span meetup">${esc(m.title)}</div>`).join('');
-
-    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span>${holHtml}${tripBarsHtml}${meetupsHtml}`;
+    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span>${lanesHtml}`;
     cell.style.cursor = 'pointer';
     cell.onclick = () => {
       let target = null;
@@ -2235,7 +2314,7 @@ function renderCalendar(root) {
       }
     };
     grid.appendChild(cell);
-  }
+  });
   root.appendChild(card);
 
   card.querySelector('#prevMon').onclick = () => { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderAll(); };
@@ -2244,49 +2323,77 @@ function renderCalendar(root) {
   const todayYmd = todayLocalYMD();
   const upcomingPool = [];
   meetups.forEach(m => {
-    if (!m.date || m.date < todayYmd) return;
+    if (!m.date) return;
     if (calMemberFilter !== '전체' && (m.rsvp || {})[calMemberFilter] !== 'going') return;
+    const dates = isTripMeetup(m) ? getMeetupTripDates(m) : [(m.date || '').slice(0, 10)];
+    if (!dates.length) return;
+    const start = dates[0], end = dates[dates.length - 1];
+    if (end < todayYmd) return;
+    // 오늘이 여행 기간 안이면 출발일이 지났어도 오늘 기준으로 '진행 중' 일정이 된다.
+    const active = start <= todayYmd && todayYmd <= end;
+    const effDate = active ? todayYmd : start;
     const mDuration = isTripMeetup(m) ? calcDurationLabel(m.date, m.settle && m.settle.endDate) : '';
-    upcomingPool.push({ kind: 'meetup', date: m.date, title: m.title, sub: isTripMeetup(m) ? `${m.date} · ${mDuration}${m.place ? ' · ' + m.place : ''}` : `${m.date} ${m.time || ''}${m.place ? ' · ' + m.place : ''}`, tab: 'meetups' });
+    upcomingPool.push({
+      key: isTripMeetup(m) ? `tm-${m.id}` : `mm-${m.id}`,
+      kind: 'meetup', date: start, endDate: end, effDate, active,
+      title: m.title,
+      sub: isTripMeetup(m) ? `${m.date} · ${mDuration}${m.place ? ' · ' + m.place : ''}` : `${m.date} ${m.time || ''}${m.place ? ' · ' + m.place : ''}`,
+      tab: 'meetups'
+    });
   });
   trips.forEach(t => {
-    if (!t.date || t.date < todayYmd) return;
+    if (!t.date) return;
     if (calMemberFilter !== '전체' && !(t.members || []).includes(calMemberFilter)) return;
-    upcomingPool.push({ kind: 'trip', date: t.date, title: t.title, sub: `${t.date} · ${t.duration || '당일'}${t.place ? ' · ' + t.place : ''}`, tab: 'trips' });
+    const dates = getTripDates(t);
+    if (!dates.length) return;
+    const start = dates[0], end = dates[dates.length - 1];
+    if (end < todayYmd) return;
+    const active = start <= todayYmd && todayYmd <= end;
+    const effDate = active ? todayYmd : start;
+    upcomingPool.push({
+      key: `tr-${t.id}`,
+      kind: 'trip', date: start, endDate: end, effDate, active,
+      title: t.title,
+      sub: `${t.date} · ${t.duration || '당일'}${t.place ? ' · ' + t.place : ''}`,
+      tab: 'trips'
+    });
   });
-  upcomingPool.sort((a, b) => a.date.localeCompare(b.date));
-  const nearest = upcomingPool.length ? upcomingPool[0] : null;
-  const nearestInCurrentMonth = !!(nearest && monthEvents.some(ev => ev.ds === nearest.date && (
-    (nearest.kind === 'meetup' && (ev.dayMeetups.some(m => m.title === nearest.title && m.date === nearest.date) || ev.dayTrips.some(s => s.kind === 'meetup' && s.title === nearest.title && s.date === nearest.date))) ||
-    (nearest.kind === 'trip' && ev.dayTrips.some(s => s.kind === 'trip' && s.title === nearest.title && s.date === nearest.date))
-  )));
-  if (nearest && !nearestInCurrentMonth) {
-    const diffDays = Math.round((new Date(nearest.date + 'T00:00:00') - new Date(todayYmd + 'T00:00:00')) / 86400000);
-    const isToday = diffDays === 0;
-    const spot = document.createElement('div');
-    spot.className = 'card';
-    spot.style.cssText = 'border:2px solid var(--accent);background:var(--accent-soft);padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:4px';
-    spot.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <span style="font-size:12px;font-weight:800;color:var(--accent)">${isToday ? '📍 오늘 일정' : '⏳ 다음 일정'}</span>
-        <span class="badge" style="background:${isToday ? '#16A34A' : 'var(--accent)'};color:#fff;font-weight:800">${isToday ? 'D-DAY' : `D-${diffDays}`}</span>
-      </div>
-      <div style="font-size:15px;font-weight:700;color:var(--text)">${esc(nearest.title)}</div>
-      <div style="font-size:12.5px;color:var(--muted)">${esc(nearest.sub)}</div>
-    `;
-    spot.onclick = () => { switchTab(nearest.tab); };
-    root.appendChild(spot);
+  upcomingPool.sort((a, b) => a.effDate.localeCompare(b.effDate) || a.date.localeCompare(b.date) || String(a.title).localeCompare(String(b.title)));
+  // 가장 가까운 날짜(오늘 진행 중인 여행은 오늘)와 그 날짜에 걸린 모든 일정을 함께 대표로 표시한다.
+  const nearestDate = upcomingPool.length ? upcomingPool[0].effDate : null;
+  const nearestDiffDays = nearestDate ? Math.round((new Date(nearestDate + 'T00:00:00') - new Date(todayYmd + 'T00:00:00')) / 86400000) : 0;
+  const pinnedPool = nearestDate ? upcomingPool.filter(p => p.effDate === nearestDate) : [];
+  const pinnedKeys = new Set(pinnedPool.map(p => p.key));
+  const nearestInCurrentMonth = !!(nearestDate && nearestDate.startsWith(ymPrefix));
+  if (pinnedPool.length && !nearestInCurrentMonth) {
+    pinnedPool.forEach(item => {
+      const isToday = nearestDiffDays === 0;
+      const spot = document.createElement('div');
+      spot.className = 'card';
+      spot.dataset.evId = item.key;
+      spot.style.cssText = 'border:2px solid var(--accent);background:var(--accent-soft);padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:4px';
+      spot.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <span style="font-size:12px;font-weight:800;color:var(--accent)">${isToday ? '📍 오늘 일정' : '⏳ 다음 일정'}</span>
+          <span class="badge" style="background:${isToday ? '#16A34A' : 'var(--accent)'};color:#fff;font-weight:800">${isToday ? 'D-DAY' : `D-${nearestDiffDays}`}</span>
+        </div>
+        <div style="font-size:15px;font-weight:700;color:var(--text)">${esc(item.title)}</div>
+        <div style="font-size:12.5px;color:var(--muted)">${esc(item.sub)}</div>
+      `;
+      spot.onclick = () => { switchTab(item.tab); };
+      root.appendChild(spot);
+    });
   }
 
   if (monthEvents.length) {
     const evList = document.createElement('div');
     evList.className = 'stack';
     const seenTripKeys = new Set();
+    const pinnedCards = [];
     const upcomingEvents = monthEvents.filter(ev => ev.ds >= todayYmd).sort((a, b) => a.ds.localeCompare(b.ds));
     const pastEvents = monthEvents.filter(ev => ev.ds < todayYmd).sort((a, b) => b.ds.localeCompare(a.ds));
     const orderedEvents = [...upcomingEvents, ...pastEvents];
-    const renderNearestTag = (evDate) => {
-      const diffDays = Math.round((new Date(evDate + 'T00:00:00') - new Date(todayYmd + 'T00:00:00')) / 86400000);
+    const renderNearestTag = (diffDays) => {
       const isToday = diffDays === 0;
       return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
         <span style="font-size:11.5px;font-weight:800;color:var(--accent)">${isToday ? '📍 오늘 일정' : '⏳ 다음 일정'}</span>
@@ -2312,7 +2419,7 @@ function renderCalendar(root) {
         evList.appendChild(c);
       });
       ev.dayMeetups.forEach(m => {
-        const isNearestCard = !!(nearest && nearest.kind === 'meetup' && nearest.date === m.date && nearest.title === m.title);
+        const isNearestCard = pinnedKeys.has(`mm-${m.id}`);
         const c = document.createElement('div');
         c.className = 'card';
         c.dataset.evDate = ev.ds;
@@ -2327,15 +2434,15 @@ function renderCalendar(root) {
           : (isTripMeetup(m)
             ? `<span class="badge" style="background:#EEF2FF;color:#4F46E5;font-weight:800">✈️ 여행 · ${esc(calcDurationLabel(m.date, m.settle && m.settle.endDate))}</span>`
             : '<span class="badge blue">예정 모임</span>');
-        c.innerHTML = `${isNearestCard ? renderNearestTag(m.date) : ''}<div class="item-head"><div><h3 class="item-title">${esc(m.title)}</h3><div class="item-meta"><span>${esc(m.date)} ${esc(m.time || '')}</span><span>${esc(m.place || '')}</span></div></div>${badgeHtml}</div>`;
+        c.innerHTML = `${isNearestCard ? renderNearestTag(nearestDiffDays) : ''}<div class="item-head"><div><h3 class="item-title">${esc(m.title)}</h3><div class="item-meta"><span>${esc(m.date)} ${esc(m.time || '')}</span><span>${esc(m.place || '')}</span></div></div>${badgeHtml}</div>`;
         c.onclick = () => { switchTab('meetups'); };
-        if (isNearestCard) evList.prepend(c);
+        if (isNearestCard) pinnedCards.push(c);
         else evList.appendChild(c);
       });
       ev.dayTrips.forEach(s => {
         if (seenTripKeys.has(s.key)) return;
         seenTripKeys.add(s.key);
-        const isNearestCard = !!(nearest && nearest.kind === s.kind && nearest.date === s.date && nearest.title === s.title);
+        const isNearestCard = pinnedKeys.has(s.key);
         const isPastTrip = s.endDate < todayYmd;
         const c = document.createElement('div');
         c.className = 'card';
@@ -2344,7 +2451,7 @@ function renderCalendar(root) {
         c.style.cursor = 'pointer';
         if (isNearestCard) {
           c.style.cssText += ';border:2px solid var(--accent);background:var(--accent-soft)';
-        } else if (isPastDay || isPastTrip) {
+        } else if (isPastTrip) {
           c.style.opacity = '0.75';
         }
         const metaRange = s.dates.length > 1 ? `${s.date} ~ ${s.endDate} · ${s.durationLabel}` : `${s.date} · ${s.durationLabel}`;
@@ -2352,13 +2459,15 @@ function renderCalendar(root) {
           ? (isPastTrip
             ? '<span class="badge" style="background:var(--fill);color:var(--muted)">지난 여행</span>'
             : `<span class="badge amber" style="font-weight:800">✈️ 여행 · ${esc(s.durationLabel)}</span>`)
-          : `<span class="badge amber">${isPastDay ? '지난 여행' : '여행'}</span>`;
-        c.innerHTML = `${isNearestCard ? renderNearestTag(s.date) : ''}<div class="item-head"><div><h3 class="item-title">${esc(s.title)}</h3><div class="item-meta"><span>${esc(metaRange)}</span><span>${esc(s.place || '')}</span></div></div>${badgeHtml}</div>`;
+          : `<span class="badge amber">${isPastTrip ? '지난 여행' : '여행'}</span>`;
+        c.innerHTML = `${isNearestCard ? renderNearestTag(nearestDiffDays) : ''}<div class="item-head"><div><h3 class="item-title">${esc(s.title)}</h3><div class="item-meta"><span>${esc(metaRange)}</span><span>${esc(s.place || '')}</span></div></div>${badgeHtml}</div>`;
         c.onclick = () => { switchTab(s.kind === 'meetup' ? 'meetups' : 'trips'); };
-        if (isNearestCard) evList.prepend(c);
+        if (isNearestCard) pinnedCards.push(c);
         else evList.appendChild(c);
       });
     });
+    // 가장 가까운 날짜에 걸린 모든 일정(동점)을 순서 그대로 목록 맨 위에 고정한다.
+    pinnedCards.slice().reverse().forEach(c => evList.prepend(c));
     root.appendChild(evList);
   } else if (calMemberFilter !== '전체') {
     root.appendChild(emptyCard(`${calYear}년 ${calMonth + 1}월에 ${calMemberFilter} 님이 참석한 일정이 아직 없어요.`));
