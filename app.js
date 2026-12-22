@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.154 (Beta)';
+  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.155 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -841,11 +841,18 @@ function openV1WelcomeModal(isPreview = false) {
         <div style="font-size:12px;color:var(--quiet);line-height:1.45;margin-top:2px">${desc}</div>
       </div>
     </div>`;
+  const joinedBefore2027 = (() => {
+    const raw = me && me.created_at ? String(me.created_at) : '';
+    return raw ? raw.slice(0, 10) < '2027-01-01' : false;
+  })();
+  const welcomeSub = joinedBefore2027
+    ? '테스트 기간 동안 함께 다듬어 주셔서 고마워요.<br>각 공간 특징을 한눈에 정리했어요.'
+    : 'Quiet Log에 오신 걸 환영해요!<br>각 공간 특징을 한눈에 정리했어요.';
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title" style="color:var(--accent)">🎉 Quiet Log v1.0 정식 오픈${isPreview ? ' (미리보기)' : ''}</h3><button class="icon-pill" id="v1Close" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div style="padding:14px;border-radius:14px;background:linear-gradient(135deg,#EEF2FF,#F5F3FF);border:1px solid #E0E7FF;margin-bottom:12px;text-align:center">
       <div style="font-size:15.5px;font-weight:800;color:#1E1B4B;margin-bottom:4px">2027년 정식 버전이 시작됐어요!</div>
-      <div style="font-size:12.5px;color:#475569;line-height:1.5">테스트 기간 동안 함께 다듬어 주셔서 고마워요.<br>각 공간 특징을 한눈에 정리했어요.</div>
+      <div style="font-size:12.5px;color:#475569;line-height:1.5">${welcomeSub}</div>
     </div>
     <div style="display:flex;flex-direction:column;gap:7px">
       ${row('📅', '캘린더', '모임·여행 일정이 한눈에 뜨고, <b>내 폰 캘린더(아이폰·갤럭시·네이버)</b>에 자동 추가할 수 있어요.')}
