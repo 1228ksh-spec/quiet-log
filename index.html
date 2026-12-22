@@ -585,12 +585,18 @@ button:active { transform: scale(0.97); }
   align-items: flex-start; gap: 3px; border: 1px solid transparent;
 }
 .cal-cell.today { border: 2px solid var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-soft); padding: 4px; }
-.cal-cell.today .cal-day {
-  background: var(--accent); color: #fff !important; width: 22px; height: 22px; border-radius: 999px;
-  display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 11.5px;
-}
-.cal-cell.has-event { background: var(--fill); }
+.cal-cell.has-event { background: #F3F4F6; }
+.cal-cell.has-event:not(.today):not(.birthday) { border-color: rgba(17, 24, 39, 0.06); }
+html.dark .cal-cell.has-event { background: rgba(255, 255, 255, 0.07); }
+html.dark .cal-cell.has-event:not(.today):not(.birthday) { border-color: rgba(255, 255, 255, 0.07); }
 .cal-day { font-size: 12px; font-weight: 600; height: 22px; display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.cal-day-num { display: inline-flex; align-items: center; }
+.cal-cell.today .cal-day { color: var(--accent) !important; font-weight: 800; font-size: 12.5px; }
+.cal-cell.today .cal-day-num { position: relative; height: 22px; }
+.cal-cell.today .cal-day-num::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 2px; height: 3px; border-radius: 999px;
+  background: var(--accent);
+}
 .cal-dot-row { display: flex; gap: 3px; flex-wrap: wrap; }
 .cal-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--accent); }
 .cal-dot.trip { background: var(--amber); }
@@ -603,8 +609,9 @@ button:active { transform: scale(0.97); }
 .cal-span-spacer { display: block; height: 14px; align-self: stretch; flex: none; }
 .cal-span.hol { background: #FEE2E2; color: #DC2626; }
 .cal-span.trip { background: var(--amber-bg); color: var(--amber); }
-.cal-span.meetup { background: var(--accent-soft); color: var(--accent); border-radius: 5px; }
+.cal-span.meetup { background: #E0E7FF; color: #3730A3; border-radius: 5px; }
 html.dark .cal-span.hol { background: rgba(239,68,68,0.22); color: #FCA5A5; }
+html.dark .cal-span.meetup { background: rgba(99, 102, 241, 0.28); color: #C7D2FE; }
 .cal-span.start { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
 .cal-span.end { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
 .cal-span.mid { margin-left: -8px; margin-right: -8px; border-radius: 0; }
@@ -847,6 +854,6 @@ html, body { touch-action: manipulation; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=175"></script>
+<script src="app.js?v=176"></script>
 </body>
 </html>

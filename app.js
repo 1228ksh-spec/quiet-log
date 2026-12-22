@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.175 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.176 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -2294,7 +2294,7 @@ function renderCalendar(root) {
       lanesHtml += slots[k] !== undefined ? slots[k] : '<span class="cal-span-spacer" aria-hidden="true"></span>';
     }
 
-    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}>${d}${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span>${lanesHtml}`;
+    cell.innerHTML = `<span class="cal-day"${dayColor ? ` style="${dayColor}"` : ''}><span class="cal-day-num">${d}</span>${dayBdays.length ? ' <span class="cal-bday">🎂</span>' : ''}</span>${lanesHtml}`;
     cell.style.cursor = 'pointer';
     cell.onclick = () => {
       let target = null;
