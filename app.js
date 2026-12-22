@@ -1686,17 +1686,40 @@ function collectUnreadComments() {
   return results;
 }
 
+function getUnansweredMeetups() {
+  if (!me || !Array.isArray(meetups) || !meetups.length) return [];
+  const today = todayStr();
+  return meetups
+    .filter(m => m && m.date && m.date >= today && !(m.rsvp && m.rsvp[me.name]))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+}
+
 function openNewCommentsSheet() {
+  const unanswered = getUnansweredMeetups();
   const list = collectUnreadComments();
-  if (!list.length) {
+  if (!unanswered.length && !list.length) {
     openSheet(`
-      <div class="sheet-head"><h3 class="sheet-title">💬 새 댓글 모아보기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-      <div class="empty-card" style="padding:28px 12px">지금 안 읽은 새 댓글이 없어요! 😊</div>
+      <div class="sheet-head"><h3 class="sheet-title">💬 확인할 알림</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+      <div class="empty-card" style="padding:28px 12px">지금 미선택 일정이나 새 댓글이 없어요! 😊</div>
       <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
     `);
     return;
   }
-  const rowsHtml = list.map((entry, idx) => {
+  const rsvpRowsHtml = unanswered.length ? `
+    <div style="font-size:11.5px;font-weight:800;color:#92400E;padding:2px 2px 0">⏳ 참석 미선택 (${unanswered.length}건)</div>
+    ${unanswered.map((m, idx) => `
+      <button type="button" class="nc-rsvp-row" data-ridx="${idx}" style="width:100%;text-align:left;padding:10px 12px;border-radius:12px;border:1.5px solid #FCD34D;background:#FFFBEB;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div style="min-width:0;flex:1">
+          <div style="font-size:11px;font-weight:700;color:#B45309">${esc(m.date || '')}${isTripMeetup(m) ? ' · ✈️ 여행' : ''}</div>
+          <div style="font-size:13.5px;font-weight:800;color:#78350F;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.title || '')}</div>
+        </div>
+        <span style="flex-shrink:0;font-size:11.5px;font-weight:800;color:#B45309">선택 →</span>
+      </button>
+    `).join('')}
+  ` : '';
+  const rowsHtml = list.length ? `
+    <div style="font-size:11.5px;font-weight:800;color:var(--accent);padding:${unanswered.length ? '8px' : '2px'} 2px 0">💬 새 댓글 (${list.length}개)</div>
+    ${list.map((entry, idx) => {
     const { tab, item, comment } = entry;
     const cName = displayAuthor(comment.author, comment.author_id);
     const cHex = memberColorOf(cName, comment.author_id);
@@ -1719,15 +1742,27 @@ function openNewCommentsSheet() {
         </div>
       </button>
     `;
-  }).join('');
+  }).join('')}
+  ` : '';
+  const totalCnt = unanswered.length + list.length;
   openSheet(`
-    <div class="sheet-head"><h3 class="sheet-title">💬 새 댓글 (${list.length}개)</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-    <div style="display:flex;flex-direction:column;gap:8px;max-height:56vh;overflow-y:auto;padding-right:2px">${rowsHtml}</div>
+    <div class="sheet-head"><h3 class="sheet-title">💬 확인할 알림 (${totalCnt})</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div style="display:flex;flex-direction:column;gap:8px;max-height:56vh;overflow-y:auto;padding-right:2px">${rsvpRowsHtml}${rowsHtml}</div>
     <div class="sheet-actions">
-      <button class="ghost-btn" id="ncReadAllBtn" type="button">모두 읽음</button>
-      <button class="primary-btn" data-close type="button">닫기</button>
+      ${list.length ? '<button class="ghost-btn" id="ncReadAllBtn" type="button">댓글 모두 읽음</button>' : ''}
+      <button class="primary-btn" data-close type="button" style="${list.length ? '' : 'width:100%'}">닫기</button>
     </div>
   `, () => {
+    sheet.querySelectorAll('.nc-rsvp-row').forEach(btn => {
+      btn.onclick = () => {
+        const m = unanswered[Number(btn.dataset.ridx)];
+        if (!m) return;
+        closeSheet();
+        currentTab = 'meetups';
+        pendingFocusItemId = m.id;
+        renderAll();
+      };
+    });
     sheet.querySelectorAll('.nc-row').forEach(btn => {
       btn.onclick = () => {
         const entry = list[Number(btn.dataset.idx)];
@@ -1749,7 +1784,7 @@ function openNewCommentsSheet() {
         tabs.forEach(t => markTabSeen(t));
         closeSheet();
         renderHeaderAndNav();
-        showToast('새 댓글을 모두 읽음 처리했어요');
+        showToast('새 댓글을 모두 읽음 처리했어요 (미선택 일정은 유지돼요)');
       };
     }
   });
@@ -1795,7 +1830,7 @@ function renderHeaderAndNav() {
     ncBtn.hidden = !showNewCommentsBtn;
     if (showNewCommentsBtn) {
       ncBtn.onclick = openNewCommentsSheet;
-      const unreadTotal = collectUnreadComments().length;
+      const unreadTotal = collectUnreadComments().length + getUnansweredMeetups().length;
       if (ncCnt) {
         if (unreadTotal > 0) {
           ncCnt.textContent = unreadTotal > 99 ? '99+' : String(unreadTotal);
