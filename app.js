@@ -6,8 +6,24 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.153 (Beta)';
+  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.154 (Beta)';
 })();
+
+function clearPushAppBadge() {
+  try {
+    if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  } catch {}
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_BADGE' });
+    }
+  } catch {}
+}
+window.addEventListener('focus', clearPushAppBadge);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') clearPushAppBadge();
+});
+clearPushAppBadge();
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 let showNewCommentsBtn = (() => { try { return localStorage.getItem('ql_show_new_comments_btn') === '1'; } catch { return false; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
