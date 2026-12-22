@@ -2257,7 +2257,8 @@ function renderCalendar(root) {
             : '<span class="badge blue">예정 모임</span>');
         c.innerHTML = `${isNearestCard ? renderNearestTag(m.date) : ''}<div class="item-head"><div><h3 class="item-title">${esc(m.title)}</h3><div class="item-meta"><span>${esc(m.date)} ${esc(m.time || '')}</span><span>${esc(m.place || '')}</span></div></div>${badgeHtml}</div>`;
         c.onclick = () => { switchTab('meetups'); };
-        evList.appendChild(c);
+        if (isNearestCard) evList.prepend(c);
+        else evList.appendChild(c);
       });
       ev.dayTrips.forEach(t => {
         if (seenTripIds.has(t.id)) return;
@@ -2274,7 +2275,8 @@ function renderCalendar(root) {
         }
         c.innerHTML = `${isNearestCard ? renderNearestTag(t.date) : ''}<div class="item-head"><div><h3 class="item-title">${esc(t.title)}</h3><div class="item-meta"><span>${esc(t.date)} · ${esc(t.duration || '당일')}</span><span>${esc(t.place || '')}</span></div></div><span class="badge amber">${isPastDay ? '지난 여행' : '여행'}</span></div>`;
         c.onclick = () => { switchTab('trips'); };
-        evList.appendChild(c);
+        if (isNearestCard) evList.prepend(c);
+        else evList.appendChild(c);
       });
     });
     root.appendChild(evList);
