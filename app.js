@@ -1696,11 +1696,11 @@ function getUnansweredMeetups() {
 
 function openNewCommentsSheet() {
   const unanswered = getUnansweredMeetups();
-  const list = collectUnreadComments();
+  const list = showNewCommentsBtn ? collectUnreadComments() : [];
   if (!unanswered.length && !list.length) {
     openSheet(`
       <div class="sheet-head"><h3 class="sheet-title">💬 확인할 알림</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-      <div class="empty-card" style="padding:28px 12px">지금 미선택 일정이나 새 댓글이 없어요! 😊</div>
+      <div class="empty-card" style="padding:28px 12px">${showNewCommentsBtn ? '지금 미선택 일정이나 새 댓글이 없어요! 😊' : '지금 참석 미선택 일정이 없어요! 😊<br><span style="font-size:12px;color:var(--muted)">새 댓글도 같이 보려면 ⚙️ 개인 설정에서 켜 주세요.</span>'}</div>
       <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
     `);
     return;
@@ -1827,19 +1827,17 @@ function renderHeaderAndNav() {
   const ncBtn = document.getElementById('newCommentsBtn');
   const ncCnt = document.getElementById('newCommentsCnt');
   if (ncBtn) {
-    ncBtn.hidden = !showNewCommentsBtn;
-    if (showNewCommentsBtn) {
-      ncBtn.onclick = openNewCommentsSheet;
-      const unreadTotal = collectUnreadComments().length + getUnansweredMeetups().length;
-      if (ncCnt) {
-        if (unreadTotal > 0) {
-          ncCnt.textContent = unreadTotal > 99 ? '99+' : String(unreadTotal);
-          ncCnt.hidden = false;
-          ncCnt.style.display = 'inline-flex';
-        } else {
-          ncCnt.hidden = true;
-          ncCnt.style.display = 'none';
-        }
+    ncBtn.hidden = false;
+    ncBtn.onclick = openNewCommentsSheet;
+    const unreadTotal = getUnansweredMeetups().length + (showNewCommentsBtn ? collectUnreadComments().length : 0);
+    if (ncCnt) {
+      if (unreadTotal > 0) {
+        ncCnt.textContent = unreadTotal > 99 ? '99+' : String(unreadTotal);
+        ncCnt.hidden = false;
+        ncCnt.style.display = 'inline-flex';
+      } else {
+        ncCnt.hidden = true;
+        ncCnt.style.display = 'none';
       }
     }
   }
@@ -3328,8 +3326,8 @@ document.getElementById('settingsBtn').onclick = () => {
     <div class="mini-section" style="padding:10px 12px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
         <div>
-          <div style="font-size:13px;font-weight:700">💬 새 댓글 모아보기 버튼</div>
-          <div id="setNcBtnHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">${showNewCommentsBtn ? '상단 내 정보 왼쪽에 💬 버튼을 표시해요' : '기본은 꺼짐 · 켜면 상단에 💬 버튼이 보여요'}</div>
+          <div style="font-size:13px;font-weight:700">💬 알림창에 새 댓글 포함</div>
+          <div id="setNcBtnHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">${showNewCommentsBtn ? '상단 💬에 참석 미선택 + 새 댓글을 같이 표시해요' : '기본은 꺼짐 · 참석 미선택만 표시 (켜면 새 댓글도 함께)'}</div>
         </div>
         <button class="mini-btn" id="setNcBtnToggle" type="button" style="${showNewCommentsBtn ? 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent)' : ''}">${showNewCommentsBtn ? '켜짐' : '꺼짐'}</button>
       </div>
@@ -3409,7 +3407,7 @@ document.getElementById('settingsBtn').onclick = () => {
         ncToggle.style.background = showNewCommentsBtn ? 'var(--accent-soft)' : '';
         ncToggle.style.color = showNewCommentsBtn ? 'var(--accent)' : '';
         ncToggle.style.borderColor = showNewCommentsBtn ? 'var(--accent)' : '';
-        ncHint.textContent = showNewCommentsBtn ? '상단 내 정보 왼쪽에 💬 버튼을 표시해요' : '기본은 꺼짐 · 켜면 상단에 💬 버튼이 보여요';
+        ncHint.textContent = showNewCommentsBtn ? '상단 💬에 참석 미선택 + 새 댓글을 같이 표시해요' : '기본은 꺼짐 · 참석 미선택만 표시 (켜면 새 댓글도 함께)';
         renderHeaderAndNav();
       };
     }
