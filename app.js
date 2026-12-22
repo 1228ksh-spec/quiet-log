@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.152 (Beta)';
+  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.153 (Beta)';
 })();
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 let showNewCommentsBtn = (() => { try { return localStorage.getItem('ql_show_new_comments_btn') === '1'; } catch { return false; } })();
@@ -2629,7 +2629,7 @@ function renderBucket(root) {
           <div class="item-meta"><span>제안 · ${esc(displayAuthor(b.author, b.author_id))}</span></div>
           ${b.body ? `<div class="item-body" style="margin-top:6px">${renderLinkedText(b.body)}</div>` : ''}
         </div>
-        <button class="vote-btn ${voted ? 'voted' : ''}"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-heart"></use></svg>${votes.length}</button>
+        <button class="vote-btn ${voted ? 'voted' : ''}"><svg class="glyph" style="width:14px;height:14px;fill:${voted ? 'currentColor' : 'none'}"><use href="#glyph-heart"></use></svg>${votes.length}</button>
       `;
       top.querySelector('.check-btn').onclick = async () => { await patchItem('bucket', b.id, { done: !b.done }); };
       top.querySelector('.vote-btn').onclick = async () => {
