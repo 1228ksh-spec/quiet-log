@@ -1936,13 +1936,15 @@ function renderMeetups(root) {
     card.innerHTML = `
       <div class="item-head">
         <div>
-          <div class="${barCls}">
-            <svg class="glyph" style="width:15px;height:15px"><use href="#glyph-calendar"></use></svg>
-            <span>${esc(dInfo.label)}</span>
-            ${isTripMeetup(m) ? `<span class="badge" style="background:#EEF2FF;color:#4F46E5;font-weight:800">✈️ 여행 · ${esc(calcDurationLabel(m.date, m.settle && m.settle.endDate))}</span>` : ''}
-            ${dInfo.dday ? `<span class="meetup-dday">${esc(dInfo.dday)}</span>` : ''}
+          <div class="${barCls}" style="white-space:nowrap">
+            <svg class="glyph" style="width:15px;height:15px;flex-shrink:0"><use href="#glyph-calendar"></use></svg>
+            <span style="white-space:nowrap">${esc(dInfo.label)}</span>
+            ${dInfo.dday ? `<span class="meetup-dday" style="flex-shrink:0">${esc(dInfo.dday)}</span>` : ''}
           </div>
-          <h3 class="item-title">${esc(m.title)}</h3>
+          <h3 class="item-title" style="display:flex;align-items:center;flex-wrap:wrap;gap:6px">
+            <span>${esc(m.title)}</span>
+            ${isTripMeetup(m) ? `<span class="badge" style="background:#EEF2FF;color:#4F46E5;font-weight:800;font-size:11px;padding:3px 8px;white-space:nowrap">✈️ 여행 · ${esc(calcDurationLabel(m.date, m.settle && m.settle.endDate))}</span>` : ''}
+          </h3>
           <div class="item-meta">
             <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-map-pin"></use></svg>${renderPlaceLink(m.place, '장소 미정')}</span>
             <span class="meta-piece">작성 · ${esc(displayAuthor(m.author, m.author_id))}</span>
