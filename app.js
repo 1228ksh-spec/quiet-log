@@ -48,7 +48,7 @@ function highlightMemberMentions(escapedSegment) {
     const primaryNick = nicks[0] || '';
     const full = String(p.name).trim();
     const sh = shortName(full);
-    const displayFor = (raw) => primaryNick || raw;
+    const displayFor = (raw) => raw;
     if (full.length >= 2) aliasMap.set(full, { color, display: displayFor(full) });
     if (sh && sh.length >= 2) aliasMap.set(sh, { color, display: displayFor(sh) });
     nicks.forEach(nick => {
