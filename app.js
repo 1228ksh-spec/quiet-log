@@ -3769,7 +3769,7 @@ function openAddMeetupSheet(prefillDate) {
     </div>
     <div class="field"><label>제목</label><input id="mT" placeholder="예: 2월 스키장 1박 2일"></div>
     <div class="field"><label>날짜</label><input id="mD" type="date" value="${defDate}"></div>
-    <div class="field" id="mEndField" style="display:none"><label>종료일 (비우면 당일치기)</label><input id="mEndD" type="date" min="${defDate}"></div>
+    <div class="field" id="mEndField" style="display:none"><label>돌아오는 날짜 <span id="mDurBadge" style="margin-left:6px;font-weight:700;color:var(--accent)">당일치기</span></label><input id="mEndD" type="date" min="${defDate}"></div>
     <div class="field"><label>시간</label><input id="mTm" placeholder="예: 18:30"></div>
     <div class="field">
       <label>장소</label>
@@ -3803,6 +3803,17 @@ function openAddMeetupSheet(prefillDate) {
     };
     mpInp.addEventListener('input', syncMp);
     syncMp();
+    const mDInp = document.getElementById('mD');
+    const mEndInp = document.getElementById('mEndD');
+    const mDurBadge = document.getElementById('mDurBadge');
+    const syncMDur = () => {
+      if (mDInp.value) mEndInp.min = mDInp.value;
+      if (mEndInp.value && mDInp.value && mEndInp.value < mDInp.value) mEndInp.value = mDInp.value;
+      if (mDurBadge) mDurBadge.textContent = calcDurationLabel(mDInp.value, mEndInp.value);
+    };
+    mDInp.onchange = syncMDur;
+    mEndInp.onchange = syncMDur;
+    syncMDur();
     document.getElementById('mS').onclick = async () => {
       const title = document.getElementById('mT').value.trim();
       if (!title) { showToast('제목을 입력해 주세요'); return; }
@@ -3810,7 +3821,10 @@ function openAddMeetupSheet(prefillDate) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜를 선택해 주세요'); return; }
       const endRaw = normalizeDateStr(document.getElementById('mEndD').value);
       if (selectedCat === 'trip' && endRaw && !/^\d{4}-\d{2}-\d{2}$/.test(endRaw)) {
-        showToast('종료일은 YYYY-MM-DD 형식으로 입력해 주세요'); return;
+        showToast('돌아오는 날짜를 선택해 주세요'); return;
+      }
+      if (selectedCat === 'trip' && endRaw && endRaw < date) {
+        showToast('돌아오는 날짜는 출발일 이후로 선택해 주세요'); return;
       }
       const settleObj = selectedCat === 'trip'
         ? { done: false, by: '', category: 'trip', endDate: endRaw || date }
@@ -4071,7 +4085,7 @@ function openEditMeetupSheet(m) {
     </div>
     <div class="field"><label>제목</label><input id="emT" value="${esc(m.title)}"></div>
     <div class="field"><label>날짜</label><input id="emD" type="date" value="${esc(m.date || '')}"></div>
-    <div class="field" id="emEndField" style="display:${selectedCat === 'trip' ? 'block' : 'none'}"><label>종료일 (비우면 당일치기)</label><input id="emEndD" type="date" min="${esc(m.date || '')}" value="${esc(curEnd)}"></div>
+    <div class="field" id="emEndField" style="display:${selectedCat === 'trip' ? 'block' : 'none'}"><label>돌아오는 날짜 <span id="emDurBadge" style="margin-left:6px;font-weight:700;color:var(--accent)">${esc(calcDurationLabel(m.date, curEnd))}</span></label><input id="emEndD" type="date" min="${esc(m.date || '')}" value="${esc(curEnd)}"></div>
     <div class="field"><label>시간</label><input id="emTm" value="${esc(m.time || '')}"></div>
     <div class="field">
       <label>장소</label>
@@ -4103,6 +4117,17 @@ function openEditMeetupSheet(m) {
     };
     empInp.addEventListener('input', syncEmp);
     syncEmp();
+    const emDInp = document.getElementById('emD');
+    const emEndInp = document.getElementById('emEndD');
+    const emDurBadge = document.getElementById('emDurBadge');
+    const syncEmDur = () => {
+      if (emDInp.value) emEndInp.min = emDInp.value;
+      if (emEndInp.value && emDInp.value && emEndInp.value < emDInp.value) emEndInp.value = emDInp.value;
+      if (emDurBadge) emDurBadge.textContent = calcDurationLabel(emDInp.value, emEndInp.value);
+    };
+    emDInp.onchange = syncEmDur;
+    emEndInp.onchange = syncEmDur;
+    syncEmDur();
     document.getElementById('emS').onclick = async () => {
       const title = document.getElementById('emT').value.trim();
       if (!title) { showToast('제목을 입력해 주세요'); return; }
@@ -4110,7 +4135,10 @@ function openEditMeetupSheet(m) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜를 선택해 주세요'); return; }
       const endRaw = normalizeDateStr(document.getElementById('emEndD').value);
       if (selectedCat === 'trip' && endRaw && !/^\d{4}-\d{2}-\d{2}$/.test(endRaw)) {
-        showToast('종료일은 YYYY-MM-DD 형식으로 입력해 주세요'); return;
+        showToast('돌아오는 날짜를 선택해 주세요'); return;
+      }
+      if (selectedCat === 'trip' && endRaw && endRaw < date) {
+        showToast('돌아오는 날짜는 출발일 이후로 선택해 주세요'); return;
       }
       const nextSettle = { ...(m.settle || { done: false, by: '' }) };
       if (selectedCat === 'trip') {
