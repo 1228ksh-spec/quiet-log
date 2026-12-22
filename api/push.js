@@ -57,23 +57,31 @@ module.exports = async (req, res) => {
     if (!Array.isArray(subs) || !subs.length) return res.status(200).json({ sent: 0 });
 
     webpush.setVapidDetails(vapidSub, vapidPub, vapidPriv);
+    const sentAt = Date.now();
     const payload = JSON.stringify(isAlert ? {
       title: '⚠️ 관리자 안내',
       body: commentText,
       url: safeUrl,
+      sentAt,
     } : isMention ? {
       title: `🔔 ${authorName}님이 언급했어요 · ${targetTitle}`,
       body: commentText,
       url: safeUrl,
+      sentAt,
     } : isNewPost ? {
       title: `📝 ${targetTitle}`,
       body: `${authorName}: ${commentText}`,
       url: safeUrl,
+      sentAt,
     } : {
       title: `💬 ${targetTitle}`,
       body: `${authorName}: ${commentText}`,
       url: safeUrl,
+      sentAt,
     });
+
+    // Expire undelivered pushes after 30 min so offline PCs don't get flooded hours later
+    const pushOptions = { TTL: 1800 };
 
     let sent = 0;
     const staleIds = [];
@@ -81,7 +89,8 @@ module.exports = async (req, res) => {
       try {
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          payload
+          payload,
+          pushOptions
         );
         sent++;
       } catch (err) {

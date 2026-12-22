@@ -61,6 +61,10 @@ self.addEventListener('push', (event) => {
     if (event.data) data = Object.assign(data, event.data.json());
   } catch {}
   event.waitUntil((async () => {
+    // Drop stale pushes older than 30 min (e.g., PC turned back on after being off all day)
+    if (data.sentAt && (Date.now() - Number(data.sentAt) > 30 * 60 * 1000)) {
+      return;
+    }
     const nextCount = (await getBadgeCount()) + 1;
     await self.registration.showNotification(data.title || 'Quiet Log', {
       body: data.body || '새 댓글이 달렸어요!',
