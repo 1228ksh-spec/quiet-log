@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.149 (Beta)';
+const APP_VERSION = 'v0.9.0.150 (Beta)';
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 let showNewCommentsBtn = (() => { try { return localStorage.getItem('ql_show_new_comments_btn') === '1'; } catch { return false; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
@@ -2694,9 +2694,25 @@ function maybeBackgroundRefresh() {
 }
 
 /* ---------- photos ---------- */
+let heic2anyPromise = null;
+function loadHeic2Any() {
+  if (typeof window.heic2any === 'function') return Promise.resolve(window.heic2any);
+  if (!heic2anyPromise) {
+    heic2anyPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
+      s.onload = () => typeof window.heic2any === 'function' ? resolve(window.heic2any) : reject(new Error('heic2any_missing'));
+      s.onerror = () => { heic2anyPromise = null; reject(new Error('heic2any_load_fail')); };
+      document.head.appendChild(s);
+    });
+  }
+  return heic2anyPromise;
+}
+
 async function compressImageBlob(file, maxW = 1000, quality = 0.78) {
   const isHeic = /heic|heif/i.test(file.type || '') || /\.(heic|heif)$/i.test(file.name || '');
-  if (typeof createImageBitmap === 'function') {
+  let srcBlob = file;
+  if (typeof createImageBitmap === 'function' && !isHeic) {
     try {
       const bitmap = await createImageBitmap(file);
       const scale = Math.min(1, maxW / bitmap.width);
@@ -2709,9 +2725,9 @@ async function compressImageBlob(file, maxW = 1000, quality = 0.78) {
       if (blob) return blob;
     } catch {}
   }
-  // Use object URL (far lighter RAM than base64 data URL on Galaxy/Android huge photos)
+  // Try native decode first (works on iOS Safari even for HEIC)
   try {
-    const objUrl = URL.createObjectURL(file);
+    const objUrl = URL.createObjectURL(srcBlob);
     try {
       const blob = await new Promise((resolve, reject) => {
         const img = new Image();
@@ -2731,13 +2747,42 @@ async function compressImageBlob(file, maxW = 1000, quality = 0.78) {
       URL.revokeObjectURL(objUrl);
     }
   } catch {}
+  // Lazy-load HEIC decoder ONLY when needed (Galaxy/Android Chrome HEIC photos)
+  if (isHeic) {
+    try {
+      const heic2any = await loadHeic2Any();
+      const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality: Math.min(0.88, quality + 0.08) });
+      const jpegBlob = Array.isArray(converted) ? converted[0] : converted;
+      if (jpegBlob) {
+        srcBlob = jpegBlob;
+        const objUrl = URL.createObjectURL(srcBlob);
+        try {
+          const resized = await new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('heic_decode_fail'));
+            img.onload = () => {
+              const scale = Math.min(1, maxW / img.width);
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, Math.round(img.width * scale));
+              canvas.height = Math.max(1, Math.round(img.height * scale));
+              canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+              canvas.toBlob(b => b ? resolve(b) : reject(new Error('canvas_fail')), 'image/jpeg', quality);
+            };
+            img.src = objUrl;
+          });
+          if (resized) return resized;
+        } finally {
+          URL.revokeObjectURL(objUrl);
+        }
+        return jpegBlob;
+      }
+    } catch {}
+    throw new Error('HEIC 사진 자동 변환에 실패했어요. 스크린샷으로 올리거나 잠시 후 다시 시도해 주세요');
+  }
   // Last-resort: if it's a normal JPEG/PNG/WebP under 8MB, upload original directly!
   const isStandard = /^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.type || '') || /\.(jpe?g|png|webp|gif)$/i.test(file.name || '');
   if (isStandard && file.size > 0 && file.size <= 8 * 1024 * 1024) {
     return file;
-  }
-  if (isHeic) {
-    throw new Error('갤럭시 HEIC(고효율) 사진은 지원되지 않아요. 스크린샷으로 올리거나 카메라의 [고효율 사진]을 꺼 주세요');
   }
   throw new Error('이미지를 불러오지 못했어요 (용량이 너무 크거나 지원하지 않는 형식이에요)');
 }
