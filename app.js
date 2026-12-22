@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.159 (Beta)';
+  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.160 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -497,6 +497,7 @@ async function refreshAll(silent) {
   if (bi.data) bucket = bi.data.map(normalizeBucket);
   saveBootCache();
   if (!document.getElementById('appShell').hidden) renderAll();
+  if (!silent) autoPromoteEndedTrips();
 }
 
 function saveBootCache() {
@@ -1566,6 +1567,100 @@ function renderNotice() {
   }
 }
 
+function isTripMeetup(m) {
+  return !!(m && m.settle && m.settle.category === 'trip');
+}
+
+function calcDurationLabel(startStr, endStr) {
+  if (!startStr || !endStr || endStr <= startStr) return '당일치기';
+  const s = new Date(startStr + 'T00:00:00');
+  const e = new Date(endStr + 'T00:00:00');
+  const days = Math.round((e - s) / 86400000) + 1;
+  if (days <= 1) return '당일치기';
+  return `${days - 1}박 ${days}일`;
+}
+
+let promotingTrips = false;
+async function autoPromoteEndedTrips() {
+  if (promotingTrips || !me || !Array.isArray(meetups) || !meetups.length) return;
+  const today = todayStr();
+  const ended = meetups.filter(m => {
+    if (!isTripMeetup(m)) return false;
+    const end = (m.settle && /^\d{4}-\d{2}-\d{2}$/.test(m.settle.endDate || '')) ? m.settle.endDate : m.date;
+    return end && /^\d{4}-\d{2}-\d{2}$/.test(end) && end < today;
+  });
+  if (!ended.length) return;
+  promotingTrips = true;
+  try {
+    let moved = 0;
+    for (const m of ended) {
+      const tripId = `trip-from-${m.id}`;
+      const alreadyExists = trips.some(t => t.id === tripId);
+      if (!alreadyExists) {
+        const endDate = (m.settle && m.settle.endDate) || m.date;
+        const yesMembers = Object.entries(m.rsvp || {}).filter(([, st]) => st === 'yes').map(([name]) => name);
+        const { error: insErr } = await sb.from('trips').insert({
+          id: tripId,
+          title: m.title,
+          date: m.date,
+          duration: calcDurationLabel(m.date, endDate),
+          place: m.place || '장소 미정',
+          budget: '',
+          body: m.note || '',
+          author_id: m.author_id || me.id,
+          author_name: m.author || me.name,
+          members: yesMembers,
+          photos: [],
+          packing: [],
+          settle: { done: !!(m.settle && m.settle.done), by: (m.settle && m.settle.by) || '' },
+          comments: [],
+          created_at: Date.now()
+        });
+        if (insErr && !String(insErr.message || '').toLowerCase().includes('duplicate')) continue;
+      }
+      await sb.from('meetups').delete().eq('id', m.id);
+      moved++;
+    }
+    if (moved > 0) {
+      showToast(`✈️ 종료된 여행 ${moved}건을 여행기록으로 자동 이동했어요!`);
+      await refreshAll(true);
+    }
+  } finally {
+    promotingTrips = false;
+  }
+}
+
+function loadSeenItems() {
+  try {
+    const raw = localStorage.getItem('ql_seen_items_v1');
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+}
+function saveSeenItems(map) {
+  try { localStorage.setItem('ql_seen_items_v1', JSON.stringify(map)); } catch {}
+}
+let seenItems = loadSeenItems();
+function markItemCommentsSeen(tab, itemId) {
+  if (!tab || !itemId) return;
+  seenItems[`${tab}:${itemId}`] = Date.now();
+  saveSeenItems(seenItems);
+}
+
+function loadCollectorBaseline() {
+  try {
+    const raw = Number(localStorage.getItem('ql_nc_baseline_v1') || 0);
+    if (raw > 0) return raw;
+    const init = Date.now();
+    localStorage.setItem('ql_nc_baseline_v1', String(init));
+    return init;
+  } catch { return Date.now(); }
+}
+let collectorBaseline = loadCollectorBaseline();
+function markAllCollectorRead() {
+  collectorBaseline = Date.now();
+  try { localStorage.setItem('ql_nc_baseline_v1', String(collectorBaseline)); } catch {}
+}
+
 function collectUnreadComments() {
   if (!me) return [];
   const results = [];
@@ -1577,8 +1672,9 @@ function collectUnreadComments() {
     { tab: 'bucket', list: Array.isArray(bucket) ? bucket : [] },
   ];
   sources.forEach(({ tab, list }) => {
-    const lastSeen = seenTabs[tab] || 0;
     list.forEach(item => {
+      const itemSeen = seenItems[`${tab}:${item.id}`] || 0;
+      const lastSeen = Math.max(collectorBaseline, itemSeen);
       (item.comments || []).forEach(c => {
         if ((c.createdAt || 0) > lastSeen && c.author_id !== me.id) {
           results.push({ tab, item, comment: c });
@@ -1637,16 +1733,18 @@ function openNewCommentsSheet() {
         const entry = list[Number(btn.dataset.idx)];
         if (!entry) return;
         closeSheet();
+        markItemCommentsSeen(entry.tab, entry.item.id);
         if (entry.tab === 'notices') expandedNotices[entry.item.id] = true;
         currentTab = entry.tab;
         pendingFocusItemId = entry.item.id;
-        markTabSeen(entry.tab);
         renderAll();
       };
     });
     const readAllBtn = document.getElementById('ncReadAllBtn');
     if (readAllBtn) {
       readAllBtn.onclick = () => {
+        list.forEach(x => markItemCommentsSeen(x.tab, x.item.id));
+        markAllCollectorRead();
         const tabs = new Set(list.map(x => x.tab));
         tabs.forEach(t => markTabSeen(t));
         closeSheet();
@@ -1802,6 +1900,7 @@ function renderMeetups(root) {
           <div class="${barCls}">
             <svg class="glyph" style="width:15px;height:15px"><use href="#glyph-calendar"></use></svg>
             <span>${esc(dInfo.label)}</span>
+            ${isTripMeetup(m) ? '<span class="badge" style="background:#EEF2FF;color:#4F46E5;font-weight:800">✈️ 여행</span>' : ''}
             ${dInfo.dday ? `<span class="meetup-dday">${esc(dInfo.dday)}</span>` : ''}
           </div>
           <h3 class="item-title">${esc(m.title)}</h3>
@@ -3582,10 +3681,20 @@ function openAddMeetupSheet(prefillDate) {
   const defDate = (typeof prefillDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(prefillDate))
     ? prefillDate
     : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  let selectedCat = 'meetup';
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">새 모임 잡기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field">
+      <label>유형</label>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="cat-chip on" id="mCatMeetup" style="flex:1;justify-content:center">🍻 일반 모임</button>
+        <button type="button" class="cat-chip" id="mCatTrip" style="flex:1;justify-content:center">✈️ 여행</button>
+      </div>
+      <div id="mTripHint" style="display:none;margin-top:5px;font-size:11.5px;color:var(--accent);line-height:1.45">종료일 다음 날 자동으로 <b>여행기록</b> 탭으로 이동해요. (댓글 제외 · 참석자·날짜·장소·메모 연동)</div>
+    </div>
     <div class="field"><label>제목</label><input id="mT" placeholder="예: 2월 스키장 1박 2일"></div>
     <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="mD" value="${defDate}"></div>
+    <div class="field" id="mEndField" style="display:none"><label>종료일 (YYYY-MM-DD · 비우면 당일치기)</label><input id="mEndD" placeholder="예: ${defDate}"></div>
     <div class="field"><label>시간</label><input id="mTm" placeholder="예: 18:30"></div>
     <div class="field">
       <label>장소</label>
@@ -3598,6 +3707,18 @@ function openAddMeetupSheet(prefillDate) {
     <div class="field"><label>메모</label><textarea id="mN" placeholder="하고 싶은 말"></textarea></div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="mS">등록</button></div>
   `, () => {
+    const cMeet = document.getElementById('mCatMeetup');
+    const cTrip = document.getElementById('mCatTrip');
+    const tHint = document.getElementById('mTripHint');
+    const endField = document.getElementById('mEndField');
+    const syncCat = () => {
+      cMeet.classList.toggle('on', selectedCat === 'meetup');
+      cTrip.classList.toggle('on', selectedCat === 'trip');
+      tHint.style.display = selectedCat === 'trip' ? 'block' : 'none';
+      endField.style.display = selectedCat === 'trip' ? 'block' : 'none';
+    };
+    cMeet.onclick = () => { selectedCat = 'meetup'; syncCat(); };
+    cTrip.onclick = () => { selectedCat = 'trip'; syncCat(); };
     const mpInp = document.getElementById('mP');
     const mpMap = document.getElementById('mPMap');
     const syncMp = () => {
@@ -3612,14 +3733,21 @@ function openAddMeetupSheet(prefillDate) {
       if (!title) { showToast('제목을 입력해 주세요'); return; }
       const date = document.getElementById('mD').value.trim() || defDate;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜는 YYYY-MM-DD 형식으로 입력해 주세요'); return; }
+      const endRaw = document.getElementById('mEndD').value.trim();
+      if (selectedCat === 'trip' && endRaw && !/^\d{4}-\d{2}-\d{2}$/.test(endRaw)) {
+        showToast('종료일은 YYYY-MM-DD 형식으로 입력해 주세요'); return;
+      }
+      const settleObj = selectedCat === 'trip'
+        ? { done: false, by: '', category: 'trip', endDate: endRaw || date }
+        : { done: false, by: '' };
       const ok = await insertRow('meetups', {
         id: uid(), title, date, time: document.getElementById('mTm').value.trim(),
         place: document.getElementById('mP').value.trim() || '장소 미정',
         note: document.getElementById('mN').value.trim(),
         author_id: me.id, author_name: me.name,
-        rsvp: { [me.name]: 'yes' }, settle: { done: false, by: '' }, comments: [], created_at: Date.now()
+        rsvp: { [me.name]: 'yes' }, settle: settleObj, comments: [], created_at: Date.now()
       });
-      if (ok) { closeSheet(); showToast('모임을 등록했어요'); }
+      if (ok) { closeSheet(); showToast(selectedCat === 'trip' ? '여행 일정을 등록했어요' : '모임을 등록했어요'); }
     };
   });
 }
@@ -3842,10 +3970,20 @@ function openAddBucketSheet() {
 }
 
 function openEditMeetupSheet(m) {
+  let selectedCat = isTripMeetup(m) ? 'trip' : 'meetup';
+  const curEnd = (m.settle && m.settle.endDate) || m.date || '';
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">모임 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div class="field">
+      <label>유형</label>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="cat-chip ${selectedCat === 'meetup' ? 'on' : ''}" id="emCatMeetup" style="flex:1;justify-content:center">🍻 일반 모임</button>
+        <button type="button" class="cat-chip ${selectedCat === 'trip' ? 'on' : ''}" id="emCatTrip" style="flex:1;justify-content:center">✈️ 여행</button>
+      </div>
+    </div>
     <div class="field"><label>제목</label><input id="emT" value="${esc(m.title)}"></div>
     <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="emD" value="${esc(m.date || '')}"></div>
+    <div class="field" id="emEndField" style="display:${selectedCat === 'trip' ? 'block' : 'none'}"><label>종료일 (YYYY-MM-DD · 비우면 당일치기)</label><input id="emEndD" value="${esc(curEnd)}"></div>
     <div class="field"><label>시간</label><input id="emTm" value="${esc(m.time || '')}"></div>
     <div class="field">
       <label>장소</label>
@@ -3858,6 +3996,16 @@ function openEditMeetupSheet(m) {
     <div class="field"><label>메모</label><textarea id="emN">${esc(m.note || '')}</textarea></div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="emS">저장</button></div>
   `, () => {
+    const cMeet = document.getElementById('emCatMeetup');
+    const cTrip = document.getElementById('emCatTrip');
+    const endField = document.getElementById('emEndField');
+    const syncCat = () => {
+      cMeet.classList.toggle('on', selectedCat === 'meetup');
+      cTrip.classList.toggle('on', selectedCat === 'trip');
+      endField.style.display = selectedCat === 'trip' ? 'block' : 'none';
+    };
+    cMeet.onclick = () => { selectedCat = 'meetup'; syncCat(); };
+    cTrip.onclick = () => { selectedCat = 'trip'; syncCat(); };
     const empInp = document.getElementById('emP');
     const empMap = document.getElementById('emPMap');
     const syncEmp = () => {
@@ -3872,11 +4020,24 @@ function openEditMeetupSheet(m) {
       if (!title) { showToast('제목을 입력해 주세요'); return; }
       const date = document.getElementById('emD').value.trim();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜는 YYYY-MM-DD 형식으로 입력해 주세요'); return; }
+      const endRaw = document.getElementById('emEndD').value.trim();
+      if (selectedCat === 'trip' && endRaw && !/^\d{4}-\d{2}-\d{2}$/.test(endRaw)) {
+        showToast('종료일은 YYYY-MM-DD 형식으로 입력해 주세요'); return;
+      }
+      const nextSettle = { ...(m.settle || { done: false, by: '' }) };
+      if (selectedCat === 'trip') {
+        nextSettle.category = 'trip';
+        nextSettle.endDate = endRaw || date;
+      } else {
+        delete nextSettle.category;
+        delete nextSettle.endDate;
+      }
       const ok = await patchItem('meetups', m.id, {
         title, date,
         time: document.getElementById('emTm').value.trim(),
         place: document.getElementById('emP').value.trim() || '장소 미정',
-        note: document.getElementById('emN').value.trim()
+        note: document.getElementById('emN').value.trim(),
+        settle: nextSettle
       });
       if (ok) { closeSheet(); showToast('모임을 수정했어요'); }
     };
