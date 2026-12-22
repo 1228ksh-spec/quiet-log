@@ -3834,8 +3834,8 @@ function openAddTripSheet() {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">여행기록 남기기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>여행 제목</label><input id="tT" placeholder="예: 삿포로 3박 4일"></div>
-    <div class="field"><label>날짜</label><input id="tD" type="date" value="${todayStr()}"></div>
-    <div class="field"><label>기간</label><input id="tDur" placeholder="예: 1박 2일"></div>
+    <div class="field"><label>출발일</label><input id="tD" type="date" value="${todayStr()}"></div>
+    <div class="field"><label>돌아오는 날짜 <span id="tDurBadge" style="margin-left:6px;font-weight:700;color:var(--accent)">당일치기</span></label><input id="tEndD" type="date" min="${todayStr()}" value=""></div>
     <div class="field"><label>장소</label><input id="tP" placeholder="예: 강원도 강릉"></div>
     <div class="field"><label>참여 인원</label><div class="attendees" id="tMembersPick"></div></div>
     <div class="field"><label>경비 메모 (선택)</label><input id="tB" placeholder="예: 1인당 12만원"></div>
@@ -3865,18 +3865,31 @@ function openAddTripSheet() {
     };
     drawM();
     bindPhotoPicker('tPh', 'tPrev', photos);
+    const tD = document.getElementById('tD');
+    const tEndD = document.getElementById('tEndD');
+    const tDurBadge = document.getElementById('tDurBadge');
+    const syncTDur = () => {
+      if (tD.value) tEndD.min = tD.value;
+      if (tEndD.value && tD.value && tEndD.value < tD.value) tEndD.value = tD.value;
+      tDurBadge.textContent = calcDurationLabel(tD.value, tEndD.value);
+    };
+    tD.onchange = syncTDur;
+    tEndD.onchange = syncTDur;
     document.getElementById('tS').onclick = async () => {
       const title = document.getElementById('tT').value.trim();
       if (!title) { showToast('여행 제목을 입력해 주세요'); return; }
       const date = normalizeDateStr(document.getElementById('tD').value) || todayStr();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜를 선택해 주세요'); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('출발일을 선택해 주세요'); return; }
+      const endDate = normalizeDateStr(document.getElementById('tEndD').value);
+      if (endDate && endDate < date) { showToast('돌아오는 날짜는 출발일 이후로 선택해 주세요'); return; }
+      const duration = calcDurationLabel(date, endDate);
       const btn = document.getElementById('tS');
       btn.disabled = true;
       try {
         btn.textContent = photos.length ? '사진 올리는 중…' : '저장 중…';
         const photoUrls = await uploadAll(photos);
         const ok = await insertRow('trips', {
-          id: uid(), title, date, duration: document.getElementById('tDur').value.trim() || '당일',
+          id: uid(), title, date, duration,
           place: document.getElementById('tP').value.trim() || '-', budget: document.getElementById('tB').value.trim(),
           body: document.getElementById('tBd').value.trim(),
           author_id: me.id, author_name: me.name,
@@ -4127,8 +4140,8 @@ function openEditTripSheet(t) {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">여행 기록 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>여행 제목</label><input id="etT" value="${esc(t.title)}"></div>
-    <div class="field"><label>날짜</label><input id="etD" type="date" value="${esc(t.date || '')}"></div>
-    <div class="field"><label>기간</label><input id="etDur" value="${esc(t.duration || '')}"></div>
+    <div class="field"><label>출발일</label><input id="etD" type="date" value="${esc(t.date || '')}"></div>
+    <div class="field"><label>돌아오는 날짜 <span id="etDurBadge" style="margin-left:6px;font-weight:700;color:var(--accent)">${esc(t.duration || '당일치기')}</span></label><input id="etEndD" type="date" min="${esc(t.date || '')}" value=""></div>
     <div class="field"><label>장소</label><input id="etP" value="${esc(t.place || '')}"></div>
     <div class="field"><label>참여 인원</label><div class="attendees" id="etMembersPick"></div></div>
     <div class="field"><label>경비 메모 (선택)</label><input id="etB" value="${esc(t.budget || '')}"></div>
@@ -4171,11 +4184,24 @@ function openEditTripSheet(t) {
     };
     drawOld();
     bindPhotoPicker('etPh', 'etPrev', newPhotos);
+    const etD = document.getElementById('etD');
+    const etEndD = document.getElementById('etEndD');
+    const etDurBadge = document.getElementById('etDurBadge');
+    const syncEtDur = () => {
+      if (etD.value) etEndD.min = etD.value;
+      if (etEndD.value && etD.value && etEndD.value < etD.value) etEndD.value = etD.value;
+      etDurBadge.textContent = etEndD.value ? calcDurationLabel(etD.value, etEndD.value) : (t.duration || '당일치기');
+    };
+    etD.onchange = syncEtDur;
+    etEndD.onchange = syncEtDur;
     document.getElementById('etS').onclick = async () => {
       const title = document.getElementById('etT').value.trim();
       if (!title) { showToast('여행 제목을 입력해 주세요'); return; }
       const date = normalizeDateStr(document.getElementById('etD').value);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜를 선택해 주세요'); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('출발일을 선택해 주세요'); return; }
+      const endDate = normalizeDateStr(document.getElementById('etEndD').value);
+      if (endDate && endDate < date) { showToast('돌아오는 날짜는 출발일 이후로 선택해 주세요'); return; }
+      const duration = endDate ? calcDurationLabel(date, endDate) : (t.duration || '당일치기');
       const btn = document.getElementById('etS');
       btn.disabled = true;
       try {
@@ -4183,7 +4209,7 @@ function openEditTripSheet(t) {
         const allPhotos = keptUrls.concat(uploaded).slice(0, 4);
         const ok = await patchItem('trips', t.id, {
           title, date,
-          duration: document.getElementById('etDur').value.trim() || '당일',
+          duration,
           place: document.getElementById('etP').value.trim() || '-',
           budget: document.getElementById('etB').value.trim(),
           body: document.getElementById('etBd').value.trim(),
