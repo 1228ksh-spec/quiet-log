@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.155 (Beta)';
+  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.156 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -3293,6 +3293,39 @@ document.getElementById('membersBtn').onclick = () => {
       } else {
         const renderAdminRows = (pushSet) => {
           adminList.innerHTML = '';
+          const openNickSheet = (target) => {
+            openSheet(`
+              <div class="sheet-head"><h3 class="sheet-title">🏷️ ${esc(target.name)} 님 멘션 별명</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+              <div class="field"><label>별명 (쉼표로 여러 개 입력 가능 · @별명으로 멘션 연동)</label><input id="admNickInp" value="${esc(target.nickname || '')}" placeholder="예: 대장, 멍충이"></div>
+              <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="admNickSave">저장</button></div>
+            `, () => {
+              document.getElementById('admNickSave').onclick = async () => {
+                const nk = document.getElementById('admNickInp').value.split(',').map(s => s.trim()).filter(Boolean).join(', ');
+                const { error } = await sb.rpc('set_member_nickname', { target_id: target.id, new_nickname: nk });
+                if (error) { showToast('저장 실패: ' + error.message); return; }
+                showToast(nk ? `별명을 저장했어요 (@${nk.split(',')[0].trim()} 멘션 가능!)` : '별명을 비웠어요');
+                closeSheet();
+                await refreshAll(true);
+              };
+            });
+          };
+          const meEntry = members.find(p => p.id === me.id);
+          if (meEntry) {
+            const myRow = document.createElement('div');
+            myRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:10px;background:var(--accent-soft)';
+            const myPushBadge = pushSet
+              ? (pushSet.has(meEntry.id)
+                ? '<span style="font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:#DCFCE7;color:#15803D;margin-left:4px">🔔</span>'
+                : '<span style="font-size:11px;padding:1px 6px;border-radius:999px;background:var(--fill);color:var(--muted);margin-left:4px">🔕</span>')
+              : '';
+            myRow.innerHTML = `<span style="font-size:13px;font-weight:700;flex:1">${esc(meEntry.full_name || meEntry.name)} <span style="font-size:11px;color:var(--accent)">(나)</span>${myPushBadge}</span>`;
+            const myNickBtn = document.createElement('button');
+            myNickBtn.className = 'mini-btn';
+            myNickBtn.textContent = meEntry.nickname ? `별명: ${meEntry.nickname}` : '별명';
+            myNickBtn.onclick = () => openNickSheet(meEntry);
+            myRow.appendChild(myNickBtn);
+            adminList.appendChild(myRow);
+          }
           others.forEach(p => {
             const row = document.createElement('div');
             row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:10px;background:var(--card)';
@@ -3326,22 +3359,7 @@ document.getElementById('membersBtn').onclick = () => {
             const nickBtn = document.createElement('button');
             nickBtn.className = 'mini-btn';
             nickBtn.textContent = p.nickname ? `별명: ${p.nickname}` : '별명';
-            nickBtn.onclick = () => {
-              openSheet(`
-                <div class="sheet-head"><h3 class="sheet-title">🏷️ ${esc(p.name)} 님 멘션 별명</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-                <div class="field"><label>별명 (쉼표로 여러 개 입력 가능 · @별명으로 멘션 연동)</label><input id="admNickInp" value="${esc(p.nickname || '')}" placeholder="예: 대장, 멍충이"></div>
-                <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="admNickSave">저장</button></div>
-              `, () => {
-                document.getElementById('admNickSave').onclick = async () => {
-                  const nk = document.getElementById('admNickInp').value.split(',').map(s => s.trim()).filter(Boolean).join(', ');
-                  const { error } = await sb.rpc('set_member_nickname', { target_id: p.id, new_nickname: nk });
-                  if (error) { showToast('저장 실패: ' + error.message); return; }
-                  showToast(nk ? `별명을 저장했어요 (@${nk.split(',')[0].trim()} 멘션 가능!)` : '별명을 비웠어요');
-                  closeSheet();
-                  await refreshAll(true);
-                };
-              });
-            };
+            nickBtn.onclick = () => openNickSheet(p);
             row.appendChild(nickBtn);
             const warnBtn = document.createElement('button');
             warnBtn.className = 'mini-btn';
