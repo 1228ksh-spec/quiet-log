@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.148 (Beta)';
+const APP_VERSION = 'v0.9.0.149 (Beta)';
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 let showNewCommentsBtn = (() => { try { return localStorage.getItem('ql_show_new_comments_btn') === '1'; } catch { return false; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
@@ -2695,6 +2695,7 @@ function maybeBackgroundRefresh() {
 
 /* ---------- photos ---------- */
 async function compressImageBlob(file, maxW = 1000, quality = 0.78) {
+  const isHeic = /heic|heif/i.test(file.type || '') || /\.(heic|heif)$/i.test(file.name || '');
   if (typeof createImageBitmap === 'function') {
     try {
       const bitmap = await createImageBitmap(file);
@@ -2708,29 +2709,44 @@ async function compressImageBlob(file, maxW = 1000, quality = 0.78) {
       if (blob) return blob;
     } catch {}
   }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('파일을 읽지 못했어요'));
-    reader.onload = ev => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('이미지를 불러오지 못했어요'));
-      img.onload = () => {
-        const scale = Math.min(1, maxW / img.width);
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(b => b ? resolve(b) : reject(new Error('이미지 변환에 실패했어요')), 'image/jpeg', quality);
-      };
-      img.src = ev.target.result;
-    };
-    reader.readAsDataURL(file);
-  });
+  // Use object URL (far lighter RAM than base64 data URL on Galaxy/Android huge photos)
+  try {
+    const objUrl = URL.createObjectURL(file);
+    try {
+      const blob = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('decode_fail'));
+        img.onload = () => {
+          const scale = Math.min(1, maxW / img.width);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob(b => b ? resolve(b) : reject(new Error('canvas_fail')), 'image/jpeg', quality);
+        };
+        img.src = objUrl;
+      });
+      if (blob) return blob;
+    } finally {
+      URL.revokeObjectURL(objUrl);
+    }
+  } catch {}
+  // Last-resort: if it's a normal JPEG/PNG/WebP under 8MB, upload original directly!
+  const isStandard = /^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.type || '') || /\.(jpe?g|png|webp|gif)$/i.test(file.name || '');
+  if (isStandard && file.size > 0 && file.size <= 8 * 1024 * 1024) {
+    return file;
+  }
+  if (isHeic) {
+    throw new Error('갤럭시 HEIC(고효율) 사진은 지원되지 않아요. 스크린샷으로 올리거나 카메라의 [고효율 사진]을 꺼 주세요');
+  }
+  throw new Error('이미지를 불러오지 못했어요 (용량이 너무 크거나 지원하지 않는 형식이에요)');
 }
 
 async function uploadPhotoBlob(blob) {
-  const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
-  const { error } = await sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: false });
+  const mime = (blob && blob.type && /^image\//.test(blob.type)) ? blob.type : 'image/jpeg';
+  const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : mime.includes('gif') ? 'gif' : 'jpg';
+  const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error } = await sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: mime, cacheControl: '31536000', upsert: false });
   if (error) throw new Error('사진 업로드 실패: ' + error.message);
   const { data } = sb.storage.from(PHOTO_BUCKET).getPublicUrl(path);
   return data.publicUrl;
