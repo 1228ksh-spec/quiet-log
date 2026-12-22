@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.145 (Beta)';
+const APP_VERSION = 'v0.9.0.146 (Beta)';
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
@@ -12,6 +12,11 @@ document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive:
 const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
+
+function parseNicknames(raw) {
+  if (!raw) return [];
+  return String(raw).split(',').map(s => s.trim()).filter(Boolean);
+}
 
 function highlightMemberMentions(escapedSegment) {
   if (!escapedSegment || typeof members === 'undefined' || !Array.isArray(members) || !members.length) return escapedSegment;
@@ -23,6 +28,9 @@ function highlightMemberMentions(escapedSegment) {
     const sh = shortName(full);
     if (full.length >= 2) nameToColor.set(full, c);
     if (sh && sh.length >= 2) nameToColor.set(sh, c);
+    parseNicknames(p.nickname).forEach(nick => {
+      if (nick.length >= 1) nameToColor.set(nick, c);
+    });
   });
   if (!nameToColor.size) return escapedSegment;
   const names = Array.from(nameToColor.keys()).sort((a, b) => b.length - a.length);
@@ -693,6 +701,9 @@ function extractMentionedMemberIds(text) {
     const sh = shortName(full);
     if (full.length >= 2) nameToId.set(full, p.id);
     if (sh && sh.length >= 2) nameToId.set(sh, p.id);
+    parseNicknames(p.nickname).forEach(nick => {
+      if (nick.length >= 1) nameToId.set(nick, p.id);
+    });
   });
   if (!nameToId.size) return [];
   const names = Array.from(nameToId.keys()).sort((a, b) => b.length - a.length);
@@ -3001,6 +3012,26 @@ document.getElementById('membersBtn').onclick = () => {
               });
             };
             row.appendChild(renBtn);
+            const nickBtn = document.createElement('button');
+            nickBtn.className = 'mini-btn';
+            nickBtn.textContent = p.nickname ? `별명: ${p.nickname}` : '별명';
+            nickBtn.onclick = () => {
+              openSheet(`
+                <div class="sheet-head"><h3 class="sheet-title">🏷️ ${esc(p.name)} 님 멘션 별명</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+                <div class="field"><label>별명 (쉼표로 여러 개 입력 가능 · @별명으로 멘션 연동)</label><input id="admNickInp" value="${esc(p.nickname || '')}" placeholder="예: 대장, 멍충이"></div>
+                <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="admNickSave">저장</button></div>
+              `, () => {
+                document.getElementById('admNickSave').onclick = async () => {
+                  const nk = document.getElementById('admNickInp').value.split(',').map(s => s.trim()).filter(Boolean).join(', ');
+                  const { error } = await sb.from('profiles').update({ nickname: nk }).eq('id', p.id);
+                  if (error) { showToast('저장 실패: ' + error.message); return; }
+                  showToast(nk ? `별명을 저장했어요 (@${nk.split(',')[0].trim()} 멘션 가능!)` : '별명을 비웠어요');
+                  closeSheet();
+                  await refreshAll(true);
+                };
+              });
+            };
+            row.appendChild(nickBtn);
             const warnBtn = document.createElement('button');
             warnBtn.className = 'mini-btn';
             warnBtn.style.cssText = 'color:#B45309;border-color:#FCD34D;background:#FEF3C7';
