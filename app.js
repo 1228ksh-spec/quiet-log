@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.156 (Beta)';
+  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.157 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -3310,34 +3310,50 @@ document.getElementById('membersBtn').onclick = () => {
             });
           };
           const meEntry = members.find(p => p.id === me.id);
+          const btnMiniCss = 'flex-shrink:0;white-space:nowrap;padding:0 8px;min-height:28px;font-size:11.5px';
           if (meEntry) {
             const myRow = document.createElement('div');
-            myRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:10px;background:var(--accent-soft)';
+            myRow.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:10px;background:var(--accent-soft)';
+            const myTop = document.createElement('div');
+            myTop.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px';
             const myPushBadge = pushSet
               ? (pushSet.has(meEntry.id)
                 ? '<span style="font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:#DCFCE7;color:#15803D;margin-left:4px">🔔</span>'
                 : '<span style="font-size:11px;padding:1px 6px;border-radius:999px;background:var(--fill);color:var(--muted);margin-left:4px">🔕</span>')
               : '';
-            myRow.innerHTML = `<span style="font-size:13px;font-weight:700;flex:1">${esc(meEntry.full_name || meEntry.name)} <span style="font-size:11px;color:var(--accent)">(나)</span>${myPushBadge}</span>`;
+            myTop.innerHTML = `<span style="font-size:13px;font-weight:700;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(meEntry.full_name || meEntry.name)} <span style="font-size:11px;color:var(--accent)">(나)</span>${myPushBadge}</span>`;
             const myNickBtn = document.createElement('button');
             myNickBtn.className = 'mini-btn';
-            myNickBtn.textContent = meEntry.nickname ? `별명: ${meEntry.nickname}` : '별명';
+            myNickBtn.style.cssText = btnMiniCss;
+            myNickBtn.textContent = '별명';
             myNickBtn.onclick = () => openNickSheet(meEntry);
-            myRow.appendChild(myNickBtn);
+            myTop.appendChild(myNickBtn);
+            myRow.appendChild(myTop);
+            if (meEntry.nickname) {
+              const myNickLine = document.createElement('div');
+              myNickLine.style.cssText = 'font-size:11.5px;color:var(--quiet);line-height:1.4;word-break:break-word';
+              myNickLine.textContent = `🏷️ ${meEntry.nickname}`;
+              myRow.appendChild(myNickLine);
+            }
             adminList.appendChild(myRow);
           }
           others.forEach(p => {
             const row = document.createElement('div');
-            row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:10px;background:var(--card)';
+            row.style.cssText = 'display:flex;flex-direction:column;gap:5px;padding:8px 10px;border-radius:10px;background:var(--card)';
+            const topLine = document.createElement('div');
+            topLine.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px';
             const pushBadge = pushSet
               ? (pushSet.has(p.id)
-                ? '<span style="font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:#DCFCE7;color:#15803D;margin-left:4px">🔔</span>'
-                : '<span style="font-size:11px;padding:1px 6px;border-radius:999px;background:var(--fill);color:var(--muted);margin-left:4px">🔕</span>')
+                ? '<span style="font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:#DCFCE7;color:#15803D;margin-left:3px">🔔</span>'
+                : '<span style="font-size:11px;padding:1px 6px;border-radius:999px;background:var(--fill);color:var(--muted);margin-left:3px">🔕</span>')
               : '';
-            row.innerHTML = `<span style="font-size:13px;font-weight:600;flex:1">${esc(p.full_name || p.name)}${p.birthday_mmdd ? ` <span style="color:var(--muted);font-weight:500">(${esc(p.birthday_mmdd)})</span>` : ''}${pushBadge}</span>`;
+            topLine.innerHTML = `<span style="font-size:13px;font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.full_name || p.name)}${p.birthday_mmdd ? ` <span style="color:var(--muted);font-weight:500;font-size:12px">(${esc(p.birthday_mmdd)})</span>` : ''}${pushBadge}</span>`;
+            const btnGrp = document.createElement('div');
+            btnGrp.style.cssText = 'display:flex;align-items:center;gap:4px;flex-shrink:0';
             const renBtn = document.createElement('button');
             renBtn.className = 'mini-btn';
-            renBtn.textContent = '이름 수정';
+            renBtn.style.cssText = btnMiniCss;
+            renBtn.textContent = '이름';
             renBtn.onclick = () => {
               openSheet(`
                 <div class="sheet-head"><h3 class="sheet-title">멤버 이름 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
@@ -3355,15 +3371,16 @@ document.getElementById('membersBtn').onclick = () => {
                 };
               });
             };
-            row.appendChild(renBtn);
+            btnGrp.appendChild(renBtn);
             const nickBtn = document.createElement('button');
             nickBtn.className = 'mini-btn';
-            nickBtn.textContent = p.nickname ? `별명: ${p.nickname}` : '별명';
+            nickBtn.style.cssText = btnMiniCss;
+            nickBtn.textContent = '별명';
             nickBtn.onclick = () => openNickSheet(p);
-            row.appendChild(nickBtn);
+            btnGrp.appendChild(nickBtn);
             const warnBtn = document.createElement('button');
             warnBtn.className = 'mini-btn';
-            warnBtn.style.cssText = 'color:#B45309;border-color:#FCD34D;background:#FEF3C7';
+            warnBtn.style.cssText = btnMiniCss + ';color:#B45309;border-color:#FCD34D;background:#FEF3C7';
             warnBtn.textContent = '경고';
             warnBtn.onclick = () => {
               openSheet(`
@@ -3394,12 +3411,21 @@ document.getElementById('membersBtn').onclick = () => {
                 };
               });
             };
-            row.appendChild(warnBtn);
+            btnGrp.appendChild(warnBtn);
             const delBtn = document.createElement('button');
             delBtn.className = 'mini-btn danger';
+            delBtn.style.cssText = btnMiniCss;
             delBtn.textContent = '삭제';
             delBtn.onclick = () => removeMemberWithConfirm(p);
-            row.appendChild(delBtn);
+            btnGrp.appendChild(delBtn);
+            topLine.appendChild(btnGrp);
+            row.appendChild(topLine);
+            if (p.nickname) {
+              const nickLine = document.createElement('div');
+              nickLine.style.cssText = 'font-size:11.5px;color:var(--quiet);line-height:1.4;word-break:break-word';
+              nickLine.textContent = `🏷️ ${p.nickname}`;
+              row.appendChild(nickLine);
+            }
             adminList.appendChild(row);
           });
         };
