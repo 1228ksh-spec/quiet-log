@@ -805,6 +805,7 @@ html, body { touch-action: manipulation; }
         <h1 class="top-title" id="topTitle">Quiet Log · 모임 & 참석</h1>
       </div>
       <div class="top-actions">
+        <button class="icon-pill" id="newCommentsBtn" aria-label="새 댓글 모아보기" title="새 댓글 모아보기" hidden style="position:relative;font-size:15px">💬<span id="newCommentsCnt" hidden style="position:absolute;top:-3px;right:-3px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--accent);color:#fff;font-size:10px;font-weight:800;line-height:16px;text-align:center;display:none;align-items:center;justify-content:center"></span></button>
         <button class="icon-pill" id="membersBtn" aria-label="내 프로필 · 멤버" style="width:auto;padding:0 10px;gap:5px;font-size:12.5px;font-weight:700"><svg class="glyph" style="width:15px;height:15px"><use href="#glyph-user"></use></svg><span id="myProfileLabel">수호</span></button>
         <button class="icon-pill" id="settingsBtn" aria-label="개인 설정"><svg class="glyph"><use href="#glyph-settings"></use></svg></button>
       </div>
@@ -836,6 +837,6 @@ html, body { touch-action: manipulation; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=147"></script>
+<script src="app.js?v=148"></script>
 </body>
 </html>

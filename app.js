@@ -4,8 +4,9 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.147 (Beta)';
+const APP_VERSION = 'v0.9.0.148 (Beta)';
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
+let showNewCommentsBtn = (() => { try { return localStorage.getItem('ql_show_new_comments_btn') === '1'; } catch { return false; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -1416,6 +1417,97 @@ function renderNotice() {
   }
 }
 
+function collectUnreadComments() {
+  if (!me) return [];
+  const results = [];
+  const sources = [
+    { tab: 'meetups', list: Array.isArray(meetups) ? meetups : [] },
+    { tab: 'trips', list: Array.isArray(trips) ? trips : [] },
+    { tab: 'board', list: Array.isArray(board) ? board.filter(p => p.tag !== '공지') : [] },
+    { tab: 'notices', list: Array.isArray(board) ? board.filter(p => p.tag === '공지') : [] },
+    { tab: 'bucket', list: Array.isArray(bucket) ? bucket : [] },
+  ];
+  sources.forEach(({ tab, list }) => {
+    const lastSeen = seenTabs[tab] || 0;
+    list.forEach(item => {
+      (item.comments || []).forEach(c => {
+        if ((c.createdAt || 0) > lastSeen && c.author_id !== me.id) {
+          results.push({ tab, item, comment: c });
+        }
+      });
+    });
+  });
+  results.sort((a, b) => (b.comment.createdAt || 0) - (a.comment.createdAt || 0));
+  return results;
+}
+
+function openNewCommentsSheet() {
+  const list = collectUnreadComments();
+  if (!list.length) {
+    openSheet(`
+      <div class="sheet-head"><h3 class="sheet-title">💬 새 댓글 모아보기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+      <div class="empty-card" style="padding:28px 12px">지금 안 읽은 새 댓글이 없어요! 😊</div>
+      <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
+    `);
+    return;
+  }
+  const rowsHtml = list.map((entry, idx) => {
+    const { tab, item, comment } = entry;
+    const cName = displayAuthor(comment.author, comment.author_id);
+    const cHex = memberColorOf(cName, comment.author_id);
+    const tLabel = TAB_LABELS[tab] || tab;
+    const dt = comment.createdAt ? new Date(comment.createdAt) : null;
+    const timeStr = dt ? `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}` : '';
+    const preview = comment.text ? renderLinkedText(comment.text) : '<span style="color:var(--quiet)">📷 사진 댓글</span>';
+    return `
+      <button type="button" class="nc-row" data-idx="${idx}" style="width:100%;text-align:left;padding:11px 12px;border-radius:12px;border:1px solid var(--border);background:var(--card);cursor:pointer;display:flex;flex-direction:column;gap:5px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1">
+            <span class="badge" style="background:var(--accent-soft);color:var(--accent);font-size:10.5px;flex-shrink:0">${esc(tLabel)}</span>
+            <span style="font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(item.title || '')}</span>
+          </div>
+          <span style="font-size:11px;color:var(--quiet);flex-shrink:0">${esc(timeStr)}</span>
+        </div>
+        <div style="display:flex;align-items:flex-start;gap:6px">
+          <span style="flex-shrink:0;padding:2px 7px;border-radius:8px;background:${hexToRgba(cHex, 0.14)};border:1px solid ${hexToRgba(cHex, 0.3)};color:${cHex};font-size:11px;font-weight:700">${esc(cName)}</span>
+          <span style="font-size:13px;color:var(--text);line-height:1.4;min-width:0;flex:1;word-break:break-word">${preview}</span>
+        </div>
+      </button>
+    `;
+  }).join('');
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">💬 새 댓글 (${list.length}개)</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <div style="display:flex;flex-direction:column;gap:8px;max-height:56vh;overflow-y:auto;padding-right:2px">${rowsHtml}</div>
+    <div class="sheet-actions">
+      <button class="ghost-btn" id="ncReadAllBtn" type="button">모두 읽음</button>
+      <button class="primary-btn" data-close type="button">닫기</button>
+    </div>
+  `, () => {
+    sheet.querySelectorAll('.nc-row').forEach(btn => {
+      btn.onclick = () => {
+        const entry = list[Number(btn.dataset.idx)];
+        if (!entry) return;
+        closeSheet();
+        if (entry.tab === 'notices') expandedNotices[entry.item.id] = true;
+        currentTab = entry.tab;
+        pendingFocusItemId = entry.item.id;
+        markTabSeen(entry.tab);
+        renderAll();
+      };
+    });
+    const readAllBtn = document.getElementById('ncReadAllBtn');
+    if (readAllBtn) {
+      readAllBtn.onclick = () => {
+        const tabs = new Set(list.map(x => x.tab));
+        tabs.forEach(t => markTabSeen(t));
+        closeSheet();
+        renderHeaderAndNav();
+        showToast('새 댓글을 모두 읽음 처리했어요');
+      };
+    }
+  });
+}
+
 function renderHeaderAndNav() {
   document.getElementById('sideTitle').textContent = groupName;
   document.getElementById('sideSub').textContent = `멤버 ${members.length}명`;
@@ -1449,6 +1541,26 @@ function renderHeaderAndNav() {
       }
     }
   });
+
+  const ncBtn = document.getElementById('newCommentsBtn');
+  const ncCnt = document.getElementById('newCommentsCnt');
+  if (ncBtn) {
+    ncBtn.hidden = !showNewCommentsBtn;
+    if (showNewCommentsBtn) {
+      ncBtn.onclick = openNewCommentsSheet;
+      const unreadTotal = collectUnreadComments().length;
+      if (ncCnt) {
+        if (unreadTotal > 0) {
+          ncCnt.textContent = unreadTotal > 99 ? '99+' : String(unreadTotal);
+          ncCnt.hidden = false;
+          ncCnt.style.display = 'inline-flex';
+        } else {
+          ncCnt.hidden = true;
+          ncCnt.style.display = 'none';
+        }
+      }
+    }
+  }
 
   const myLbl = document.getElementById('myProfileLabel');
   if (myLbl) {
@@ -2803,6 +2915,15 @@ document.getElementById('settingsBtn').onclick = () => {
         <button class="mini-btn" id="setCmtBadgeBtn" type="button" style="${showCommentBadge ? 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent)' : ''}">${showCommentBadge ? '켜짐' : '꺼짐'}</button>
       </div>
     </div>
+    <div class="mini-section" style="padding:10px 12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div>
+          <div style="font-size:13px;font-weight:700">💬 새 댓글 모아보기 버튼</div>
+          <div id="setNcBtnHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">${showNewCommentsBtn ? '상단 내 정보 왼쪽에 💬 버튼을 표시해요' : '기본은 꺼짐 · 켜면 상단에 💬 버튼이 보여요'}</div>
+        </div>
+        <button class="mini-btn" id="setNcBtnToggle" type="button" style="${showNewCommentsBtn ? 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent)' : ''}">${showNewCommentsBtn ? '켜짐' : '꺼짐'}</button>
+      </div>
+    </div>
     <div class="field">
       <label>🎨 내 대표 색</label>
       <div style="font-size:11.5px;color:var(--muted);line-height:1.45;margin:-2px 0 6px">댓글 말풍선과 내 이름 등 나를 한눈에 구분하는 고유 색이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.</div>
@@ -2863,6 +2984,20 @@ document.getElementById('settingsBtn').onclick = () => {
         cbBtn.style.color = showCommentBadge ? 'var(--accent)' : '';
         cbBtn.style.borderColor = showCommentBadge ? 'var(--accent)' : '';
         cbHint.textContent = showCommentBadge ? '탭에 안 읽은 댓글 개수를 표시해요' : '탭에 댓글 숫자를 표시하지 않아요';
+        renderHeaderAndNav();
+      };
+    }
+    const ncToggle = document.getElementById('setNcBtnToggle');
+    const ncHint = document.getElementById('setNcBtnHint');
+    if (ncToggle && ncHint) {
+      ncToggle.onclick = () => {
+        showNewCommentsBtn = !showNewCommentsBtn;
+        try { localStorage.setItem('ql_show_new_comments_btn', showNewCommentsBtn ? '1' : '0'); } catch {}
+        ncToggle.textContent = showNewCommentsBtn ? '켜짐' : '꺼짐';
+        ncToggle.style.background = showNewCommentsBtn ? 'var(--accent-soft)' : '';
+        ncToggle.style.color = showNewCommentsBtn ? 'var(--accent)' : '';
+        ncToggle.style.borderColor = showNewCommentsBtn ? 'var(--accent)' : '';
+        ncHint.textContent = showNewCommentsBtn ? '상단 내 정보 왼쪽에 💬 버튼을 표시해요' : '기본은 꺼짐 · 켜면 상단에 💬 버튼이 보여요';
         renderHeaderAndNav();
       };
     }
