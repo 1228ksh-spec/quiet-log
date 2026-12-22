@@ -3767,13 +3767,13 @@ function openAddMeetupSheet(prefillDate) {
       </div>
       <div id="mTripHint" style="display:none;margin-top:5px;font-size:11.5px;color:var(--accent);line-height:1.45">종료일 다음 날 자동으로 <b>여행기록</b> 탭으로 이동해요. (댓글 제외 · 참석자·날짜·장소·메모 연동)</div>
     </div>
-    <div class="field"><label>제목</label><input id="mT" placeholder="예: 2월 스키장 1박 2일"></div>
-    <div class="field"><label>날짜</label><input id="mD" type="date" value="${defDate}"></div>
+    <div class="field"><label>제목</label><input id="mT" placeholder="예: 급 만남"></div>
+    <div class="field"><label id="mDLabel">날짜</label><input id="mD" type="date" value=""></div>
     <div class="field" id="mEndField" style="display:none"><label>돌아오는 날짜 <span id="mDurBadge" style="margin-left:6px;font-weight:700;color:var(--accent)">당일치기</span></label><input id="mEndD" type="date" min="${defDate}"></div>
-    <div class="field"><label>시간</label><input id="mTm" placeholder="예: 18:30"></div>
+    <div class="field" id="mTimeField"><label>시간</label><input id="mTm" placeholder="예: 18:30"></div>
     <div class="field">
       <label>장소</label>
-      <input id="mP" placeholder="예: 쿠우쿠우 골드 고양점">
+      <input id="mP" placeholder="예: 지축">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;font-size:11.5px;color:var(--muted)">
         <span>🗺️ 국내는 네이버지도, 해외 지명은 구글맵으로 자동 연결돼요.</span>
         <a id="mPMap" href="https://map.naver.com/p/" target="_blank" rel="noopener" style="flex-shrink:0;color:var(--accent);font-weight:700;text-decoration:none;display:none">지도 확인 ↗</a>
@@ -3786,11 +3786,20 @@ function openAddMeetupSheet(prefillDate) {
     const cTrip = document.getElementById('mCatTrip');
     const tHint = document.getElementById('mTripHint');
     const endField = document.getElementById('mEndField');
+    const timeField = document.getElementById('mTimeField');
+    const mTInp = document.getElementById('mT');
+    const mDLabel = document.getElementById('mDLabel');
+    const mPInp = document.getElementById('mP');
     const syncCat = () => {
-      cMeet.classList.toggle('on', selectedCat === 'meetup');
-      cTrip.classList.toggle('on', selectedCat === 'trip');
-      tHint.style.display = selectedCat === 'trip' ? 'block' : 'none';
-      endField.style.display = selectedCat === 'trip' ? 'block' : 'none';
+      const isTrip = selectedCat === 'trip';
+      cMeet.classList.toggle('on', !isTrip);
+      cTrip.classList.toggle('on', isTrip);
+      tHint.style.display = isTrip ? 'block' : 'none';
+      endField.style.display = isTrip ? 'block' : 'none';
+      if (timeField) timeField.style.display = isTrip ? 'none' : 'block';
+      if (mTInp) mTInp.placeholder = isTrip ? '예: 속초 2박 3일' : '예: 급 만남';
+      if (mDLabel) mDLabel.textContent = isTrip ? '출발일' : '날짜';
+      if (mPInp) mPInp.placeholder = isTrip ? '예: 속초' : '예: 지축';
     };
     cMeet.onclick = () => { selectedCat = 'meetup'; syncCat(); };
     cTrip.onclick = () => { selectedCat = 'trip'; syncCat(); };
@@ -3817,8 +3826,8 @@ function openAddMeetupSheet(prefillDate) {
     document.getElementById('mS').onclick = async () => {
       const title = document.getElementById('mT').value.trim();
       if (!title) { showToast('제목을 입력해 주세요'); return; }
-      const date = normalizeDateStr(document.getElementById('mD').value) || defDate;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜를 선택해 주세요'); return; }
+      const date = normalizeDateStr(document.getElementById('mD').value);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast(selectedCat === 'trip' ? '출발일을 선택해 주세요' : '날짜를 선택해 주세요'); return; }
       const endRaw = normalizeDateStr(document.getElementById('mEndD').value);
       if (selectedCat === 'trip' && endRaw && !/^\d{4}-\d{2}-\d{2}$/.test(endRaw)) {
         showToast('돌아오는 날짜를 선택해 주세요'); return;
@@ -3830,7 +3839,7 @@ function openAddMeetupSheet(prefillDate) {
         ? { done: false, by: '', category: 'trip', endDate: endRaw || date }
         : { done: false, by: '' };
       const ok = await insertRow('meetups', {
-        id: uid(), title, date, time: document.getElementById('mTm').value.trim(),
+        id: uid(), title, date, time: selectedCat === 'trip' ? '' : document.getElementById('mTm').value.trim(),
         place: document.getElementById('mP').value.trim() || '장소 미정',
         note: document.getElementById('mN').value.trim(),
         author_id: me.id, author_name: me.name,
@@ -4083,13 +4092,13 @@ function openEditMeetupSheet(m) {
         <button type="button" class="cat-chip ${selectedCat === 'trip' ? 'on' : ''}" id="emCatTrip" style="flex:1;justify-content:center">✈️ 여행</button>
       </div>
     </div>
-    <div class="field"><label>제목</label><input id="emT" value="${esc(m.title)}"></div>
-    <div class="field"><label>날짜</label><input id="emD" type="date" value="${esc(m.date || '')}"></div>
+    <div class="field"><label>제목</label><input id="emT" value="${esc(m.title)}" placeholder="${selectedCat === 'trip' ? '예: 속초 2박 3일' : '예: 급 만남'}"></div>
+    <div class="field"><label id="emDLabel">${selectedCat === 'trip' ? '출발일' : '날짜'}</label><input id="emD" type="date" value="${esc(m.date || '')}"></div>
     <div class="field" id="emEndField" style="display:${selectedCat === 'trip' ? 'block' : 'none'}"><label>돌아오는 날짜 <span id="emDurBadge" style="margin-left:6px;font-weight:700;color:var(--accent)">${esc(calcDurationLabel(m.date, curEnd))}</span></label><input id="emEndD" type="date" min="${esc(m.date || '')}" value="${esc(curEnd)}"></div>
-    <div class="field"><label>시간</label><input id="emTm" value="${esc(m.time || '')}"></div>
+    <div class="field" id="emTimeField" style="display:${selectedCat === 'trip' ? 'none' : 'block'}"><label>시간</label><input id="emTm" value="${esc(m.time || '')}" placeholder="예: 18:30"></div>
     <div class="field">
       <label>장소</label>
-      <input id="emP" value="${esc(m.place || '')}" placeholder="예: 쿠우쿠우 골드 고양점">
+      <input id="emP" value="${esc(m.place || '')}" placeholder="${selectedCat === 'trip' ? '예: 속초' : '예: 지축'}">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;font-size:11.5px;color:var(--muted)">
         <span>🗺️ 국내는 네이버지도, 해외 지명은 구글맵으로 자동 연결돼요.</span>
         <a id="emPMap" href="https://map.naver.com/p/" target="_blank" rel="noopener" style="flex-shrink:0;color:var(--accent);font-weight:700;text-decoration:none;display:none">지도 확인 ↗</a>
@@ -4101,10 +4110,19 @@ function openEditMeetupSheet(m) {
     const cMeet = document.getElementById('emCatMeetup');
     const cTrip = document.getElementById('emCatTrip');
     const endField = document.getElementById('emEndField');
+    const emTimeField = document.getElementById('emTimeField');
+    const emTInp = document.getElementById('emT');
+    const emDLabel = document.getElementById('emDLabel');
+    const emPInp = document.getElementById('emP');
     const syncCat = () => {
-      cMeet.classList.toggle('on', selectedCat === 'meetup');
-      cTrip.classList.toggle('on', selectedCat === 'trip');
-      endField.style.display = selectedCat === 'trip' ? 'block' : 'none';
+      const isTrip = selectedCat === 'trip';
+      cMeet.classList.toggle('on', !isTrip);
+      cTrip.classList.toggle('on', isTrip);
+      endField.style.display = isTrip ? 'block' : 'none';
+      if (emTimeField) emTimeField.style.display = isTrip ? 'none' : 'block';
+      if (emTInp) emTInp.placeholder = isTrip ? '예: 속초 2박 3일' : '예: 급 만남';
+      if (emDLabel) emDLabel.textContent = isTrip ? '출발일' : '날짜';
+      if (emPInp) emPInp.placeholder = isTrip ? '예: 속초' : '예: 지축';
     };
     cMeet.onclick = () => { selectedCat = 'meetup'; syncCat(); };
     cTrip.onclick = () => { selectedCat = 'trip'; syncCat(); };
