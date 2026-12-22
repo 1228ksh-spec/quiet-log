@@ -2183,8 +2183,12 @@ function renderCalendar(root) {
     upcomingPool.push({ kind: 'trip', date: t.date, title: t.title, sub: `${t.date} · ${t.duration || '당일'}${t.place ? ' · ' + t.place : ''}`, tab: 'trips' });
   });
   upcomingPool.sort((a, b) => a.date.localeCompare(b.date));
-  if (upcomingPool.length) {
-    const nearest = upcomingPool[0];
+  const nearest = upcomingPool.length ? upcomingPool[0] : null;
+  const nearestInCurrentMonth = !!(nearest && monthEvents.some(ev => ev.ds === nearest.date && (
+    (nearest.kind === 'meetup' && ev.dayMeetups.some(m => m.title === nearest.title && m.date === nearest.date)) ||
+    (nearest.kind === 'trip' && ev.dayTrips.some(t => t.title === nearest.title && t.date === nearest.date))
+  )));
+  if (nearest && !nearestInCurrentMonth) {
     const diffDays = Math.round((new Date(nearest.date + 'T00:00:00') - new Date(todayYmd + 'T00:00:00')) / 86400000);
     const isToday = diffDays === 0;
     const spot = document.createElement('div');
@@ -2206,12 +2210,24 @@ function renderCalendar(root) {
     const evList = document.createElement('div');
     evList.className = 'stack';
     const seenTripIds = new Set();
-    monthEvents.forEach(ev => {
+    const upcomingEvents = monthEvents.filter(ev => ev.ds >= todayYmd).sort((a, b) => a.ds.localeCompare(b.ds));
+    const pastEvents = monthEvents.filter(ev => ev.ds < todayYmd).sort((a, b) => b.ds.localeCompare(a.ds));
+    const orderedEvents = [...upcomingEvents, ...pastEvents];
+    const renderNearestTag = (evDate) => {
+      const diffDays = Math.round((new Date(evDate + 'T00:00:00') - new Date(todayYmd + 'T00:00:00')) / 86400000);
+      const isToday = diffDays === 0;
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+        <span style="font-size:11.5px;font-weight:800;color:var(--accent)">${isToday ? '📍 오늘 일정' : '⏳ 다음 일정'}</span>
+        <span class="badge" style="background:${isToday ? '#16A34A' : 'var(--accent)'};color:#fff;font-weight:800">${isToday ? 'D-DAY' : `D-${diffDays}`}</span>
+      </div>`;
+    };
+    orderedEvents.forEach(ev => {
+      const isPastDay = ev.ds < todayYmd;
       if (ev.holName) {
         const c = document.createElement('div');
         c.className = 'card';
         c.dataset.evDate = ev.ds;
-        c.style.padding = '10px 14px';
+        c.style.cssText = `padding:10px 14px${isPastDay ? ';opacity:0.7' : ''}`;
         c.innerHTML = `<div class="item-head"><div><h3 class="item-title" style="color:#EF4444;font-size:14px">🗓️ ${esc(ev.holName)}</h3><div class="item-meta"><span>${esc(ev.ds)}</span></div></div><span class="badge" style="background:#FEE2E2;color:#DC2626">공휴일</span></div>`;
         evList.appendChild(c);
       }
@@ -2219,26 +2235,44 @@ function renderCalendar(root) {
         const c = document.createElement('div');
         c.className = 'card';
         c.dataset.evDate = ev.ds;
+        if (isPastDay) c.style.opacity = '0.7';
         c.innerHTML = `<div class="item-head"><div><h3 class="item-title">🎂 ${esc(name)} 님 생일</h3><div class="item-meta"><span>${esc(ev.ds)}</span><span>매년 함께 축하해요 🎉</span></div></div><span class="badge pink">생일</span></div>`;
         evList.appendChild(c);
       });
       ev.dayMeetups.forEach(m => {
+        const isNearestCard = !!(nearest && nearest.kind === 'meetup' && nearest.date === m.date && nearest.title === m.title);
         const c = document.createElement('div');
         c.className = 'card';
         c.dataset.evDate = ev.ds;
         c.style.cursor = 'pointer';
-        c.innerHTML = `<div class="item-head"><div><h3 class="item-title">${esc(m.title)}</h3><div class="item-meta"><span>${esc(m.date)} ${esc(m.time || '')}</span><span>${esc(m.place || '')}</span></div></div><span class="badge blue">예정 모임</span></div>`;
+        if (isNearestCard) {
+          c.style.cssText += ';border:2px solid var(--accent);background:var(--accent-soft)';
+        } else if (isPastDay) {
+          c.style.opacity = '0.75';
+        }
+        const badgeHtml = isPastDay
+          ? '<span class="badge" style="background:var(--fill);color:var(--muted)">지난 모임</span>'
+          : (isTripMeetup(m)
+            ? '<span class="badge" style="background:#EEF2FF;color:#4F46E5;font-weight:800">✈️ 여행</span>'
+            : '<span class="badge blue">예정 모임</span>');
+        c.innerHTML = `${isNearestCard ? renderNearestTag(m.date) : ''}<div class="item-head"><div><h3 class="item-title">${esc(m.title)}</h3><div class="item-meta"><span>${esc(m.date)} ${esc(m.time || '')}</span><span>${esc(m.place || '')}</span></div></div>${badgeHtml}</div>`;
         c.onclick = () => { switchTab('meetups'); };
         evList.appendChild(c);
       });
       ev.dayTrips.forEach(t => {
         if (seenTripIds.has(t.id)) return;
         seenTripIds.add(t.id);
+        const isNearestCard = !!(nearest && nearest.kind === 'trip' && nearest.date === t.date && nearest.title === t.title);
         const c = document.createElement('div');
         c.className = 'card';
         c.dataset.evDate = ev.ds;
         c.style.cursor = 'pointer';
-        c.innerHTML = `<div class="item-head"><div><h3 class="item-title">${esc(t.title)}</h3><div class="item-meta"><span>${esc(t.date)} · ${esc(t.duration || '당일')}</span><span>${esc(t.place || '')}</span></div></div><span class="badge amber">여행</span></div>`;
+        if (isNearestCard) {
+          c.style.cssText += ';border:2px solid var(--accent);background:var(--accent-soft)';
+        } else if (isPastDay) {
+          c.style.opacity = '0.75';
+        }
+        c.innerHTML = `${isNearestCard ? renderNearestTag(t.date) : ''}<div class="item-head"><div><h3 class="item-title">${esc(t.title)}</h3><div class="item-meta"><span>${esc(t.date)} · ${esc(t.duration || '당일')}</span><span>${esc(t.place || '')}</span></div></div><span class="badge amber">${isPastDay ? '지난 여행' : '여행'}</span></div>`;
         c.onclick = () => { switchTab('trips'); };
         evList.appendChild(c);
       });
