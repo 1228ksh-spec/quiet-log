@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.150 (Beta)';
+const APP_VERSION = 'v0.9.0.151 (Beta)';
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 let showNewCommentsBtn = (() => { try { return localStorage.getItem('ql_show_new_comments_btn') === '1'; } catch { return false; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
@@ -3222,7 +3222,7 @@ document.getElementById('membersBtn').onclick = () => {
               `, () => {
                 document.getElementById('admNickSave').onclick = async () => {
                   const nk = document.getElementById('admNickInp').value.split(',').map(s => s.trim()).filter(Boolean).join(', ');
-                  const { error } = await sb.from('profiles').update({ nickname: nk }).eq('id', p.id);
+                  const { error } = await sb.rpc('set_member_nickname', { target_id: p.id, new_nickname: nk });
                   if (error) { showToast('저장 실패: ' + error.message); return; }
                   showToast(nk ? `별명을 저장했어요 (@${nk.split(',')[0].trim()} 멘션 가능!)` : '별명을 비웠어요');
                   closeSheet();
