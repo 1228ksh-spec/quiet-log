@@ -33,6 +33,12 @@ const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '
 const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
 
+function normalizeDateStr(raw) {
+  const s = String(raw || '').trim();
+  if (/^\d{8}$/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+  return s;
+}
+
 function parseNicknames(raw) {
   if (!raw) return [];
   return String(raw).split(',').map(s => s.trim()).filter(Boolean);
@@ -3762,8 +3768,8 @@ function openAddMeetupSheet(prefillDate) {
       <div id="mTripHint" style="display:none;margin-top:5px;font-size:11.5px;color:var(--accent);line-height:1.45">종료일 다음 날 자동으로 <b>여행기록</b> 탭으로 이동해요. (댓글 제외 · 참석자·날짜·장소·메모 연동)</div>
     </div>
     <div class="field"><label>제목</label><input id="mT" placeholder="예: 2월 스키장 1박 2일"></div>
-    <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="mD" value="${defDate}"></div>
-    <div class="field" id="mEndField" style="display:none"><label>종료일 (YYYY-MM-DD · 비우면 당일치기)</label><input id="mEndD" placeholder="예: ${defDate}"></div>
+    <div class="field"><label>날짜</label><input id="mD" type="date" value="${defDate}"></div>
+    <div class="field" id="mEndField" style="display:none"><label>종료일 (비우면 당일치기)</label><input id="mEndD" type="date" min="${defDate}"></div>
     <div class="field"><label>시간</label><input id="mTm" placeholder="예: 18:30"></div>
     <div class="field">
       <label>장소</label>
@@ -3800,9 +3806,9 @@ function openAddMeetupSheet(prefillDate) {
     document.getElementById('mS').onclick = async () => {
       const title = document.getElementById('mT').value.trim();
       if (!title) { showToast('제목을 입력해 주세요'); return; }
-      const date = document.getElementById('mD').value.trim() || defDate;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜는 YYYY-MM-DD 형식으로 입력해 주세요'); return; }
-      const endRaw = document.getElementById('mEndD').value.trim();
+      const date = normalizeDateStr(document.getElementById('mD').value) || defDate;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜를 선택해 주세요'); return; }
+      const endRaw = normalizeDateStr(document.getElementById('mEndD').value);
       if (selectedCat === 'trip' && endRaw && !/^\d{4}-\d{2}-\d{2}$/.test(endRaw)) {
         showToast('종료일은 YYYY-MM-DD 형식으로 입력해 주세요'); return;
       }
@@ -3828,7 +3834,7 @@ function openAddTripSheet() {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">여행기록 남기기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>여행 제목</label><input id="tT" placeholder="예: 삿포로 3박 4일"></div>
-    <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="tD" value="${todayStr()}"></div>
+    <div class="field"><label>날짜</label><input id="tD" type="date" value="${todayStr()}"></div>
     <div class="field"><label>기간</label><input id="tDur" placeholder="예: 1박 2일"></div>
     <div class="field"><label>장소</label><input id="tP" placeholder="예: 강원도 강릉"></div>
     <div class="field"><label>참여 인원</label><div class="attendees" id="tMembersPick"></div></div>
@@ -3862,8 +3868,8 @@ function openAddTripSheet() {
     document.getElementById('tS').onclick = async () => {
       const title = document.getElementById('tT').value.trim();
       if (!title) { showToast('여행 제목을 입력해 주세요'); return; }
-      const date = document.getElementById('tD').value.trim() || todayStr();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜는 YYYY-MM-DD 형식으로 입력해 주세요'); return; }
+      const date = normalizeDateStr(document.getElementById('tD').value) || todayStr();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜를 선택해 주세요'); return; }
       const btn = document.getElementById('tS');
       btn.disabled = true;
       try {
@@ -4051,8 +4057,8 @@ function openEditMeetupSheet(m) {
       </div>
     </div>
     <div class="field"><label>제목</label><input id="emT" value="${esc(m.title)}"></div>
-    <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="emD" value="${esc(m.date || '')}"></div>
-    <div class="field" id="emEndField" style="display:${selectedCat === 'trip' ? 'block' : 'none'}"><label>종료일 (YYYY-MM-DD · 비우면 당일치기)</label><input id="emEndD" value="${esc(curEnd)}"></div>
+    <div class="field"><label>날짜</label><input id="emD" type="date" value="${esc(m.date || '')}"></div>
+    <div class="field" id="emEndField" style="display:${selectedCat === 'trip' ? 'block' : 'none'}"><label>종료일 (비우면 당일치기)</label><input id="emEndD" type="date" min="${esc(m.date || '')}" value="${esc(curEnd)}"></div>
     <div class="field"><label>시간</label><input id="emTm" value="${esc(m.time || '')}"></div>
     <div class="field">
       <label>장소</label>
@@ -4087,9 +4093,9 @@ function openEditMeetupSheet(m) {
     document.getElementById('emS').onclick = async () => {
       const title = document.getElementById('emT').value.trim();
       if (!title) { showToast('제목을 입력해 주세요'); return; }
-      const date = document.getElementById('emD').value.trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜는 YYYY-MM-DD 형식으로 입력해 주세요'); return; }
-      const endRaw = document.getElementById('emEndD').value.trim();
+      const date = normalizeDateStr(document.getElementById('emD').value);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜를 선택해 주세요'); return; }
+      const endRaw = normalizeDateStr(document.getElementById('emEndD').value);
       if (selectedCat === 'trip' && endRaw && !/^\d{4}-\d{2}-\d{2}$/.test(endRaw)) {
         showToast('종료일은 YYYY-MM-DD 형식으로 입력해 주세요'); return;
       }
@@ -4121,7 +4127,7 @@ function openEditTripSheet(t) {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">여행 기록 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>여행 제목</label><input id="etT" value="${esc(t.title)}"></div>
-    <div class="field"><label>날짜 (YYYY-MM-DD)</label><input id="etD" value="${esc(t.date || '')}"></div>
+    <div class="field"><label>날짜</label><input id="etD" type="date" value="${esc(t.date || '')}"></div>
     <div class="field"><label>기간</label><input id="etDur" value="${esc(t.duration || '')}"></div>
     <div class="field"><label>장소</label><input id="etP" value="${esc(t.place || '')}"></div>
     <div class="field"><label>참여 인원</label><div class="attendees" id="etMembersPick"></div></div>
@@ -4168,8 +4174,8 @@ function openEditTripSheet(t) {
     document.getElementById('etS').onclick = async () => {
       const title = document.getElementById('etT').value.trim();
       if (!title) { showToast('여행 제목을 입력해 주세요'); return; }
-      const date = document.getElementById('etD').value.trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜는 YYYY-MM-DD 형식으로 입력해 주세요'); return; }
+      const date = normalizeDateStr(document.getElementById('etD').value);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('날짜를 선택해 주세요'); return; }
       const btn = document.getElementById('etS');
       btn.disabled = true;
       try {
