@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.157 (Beta)';
+  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.158 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -2448,10 +2448,46 @@ function renderNotices(root) {
         bindGuideAccordions(gWrap);
         card.appendChild(gWrap);
       } else if (p.body) {
-        const bodyEl = document.createElement('p');
-        bodyEl.className = 'item-body';
-        bodyEl.innerHTML = renderLinkedText(p.body);
-        card.appendChild(bodyEl);
+        const rawBody = String(p.body);
+        const urlMatches = rawBody.match(/https?:\/\/[^\s]+/g) || [];
+        const textOnly = rawBody
+          .replace(/https?:\/\/[^\s]+/g, '')
+          .replace(/아래\s*주소를\s*누르면\s*바로\s*열립니다!?/g, '')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+        if (textOnly) {
+          const bodyEl = document.createElement('p');
+          bodyEl.className = 'item-body';
+          bodyEl.innerHTML = renderLinkedText(textOnly);
+          card.appendChild(bodyEl);
+        }
+        if (urlMatches.length) {
+          const linkWrap = document.createElement('div');
+          linkWrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-top:10px';
+          urlMatches.forEach(u => {
+            const isDrive = /drive\.google\.com/i.test(u);
+            const label = isDrive ? '📁 사진 · 영상 클라우드 열기 ↗' : '🔗 링크 열기 ↗';
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;gap:8px';
+            const a = document.createElement('a');
+            a.href = u;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.className = 'primary-btn';
+            a.style.cssText = 'flex:1;justify-content:center;text-decoration:none;min-height:42px;font-size:13.5px;font-weight:700';
+            a.textContent = label;
+            const cBtn = document.createElement('button');
+            cBtn.type = 'button';
+            cBtn.className = 'ghost-btn';
+            cBtn.style.cssText = 'flex-shrink:0;min-height:42px;padding:0 12px;font-size:12.5px;white-space:nowrap';
+            cBtn.textContent = '주소 복사';
+            cBtn.onclick = () => copySummary(u);
+            row.appendChild(a);
+            row.appendChild(cBtn);
+            linkWrap.appendChild(row);
+          });
+          card.appendChild(linkWrap);
+        }
       }
       const nStrip = buildPhotoStrip(p.photos);
       if (nStrip) card.appendChild(nStrip);
