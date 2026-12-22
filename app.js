@@ -1943,7 +1943,9 @@ function renderMeetups(root) {
           </div>
           <h3 class="item-title" style="display:flex;align-items:center;flex-wrap:wrap;gap:6px">
             <span>${esc(m.title)}</span>
-            ${isTripMeetup(m) ? `<span class="badge" style="background:#EEF2FF;color:#4F46E5;font-weight:800;font-size:11px;padding:3px 8px;white-space:nowrap">✈️ 여행 · ${esc(calcDurationLabel(m.date, m.settle && m.settle.endDate))}</span>` : ''}
+            ${isTripMeetup(m)
+              ? `<span class="badge" style="background:#EEF2FF;color:#4F46E5;font-weight:800;font-size:11px;padding:3px 8px;white-space:nowrap">✈️ 여행 · ${esc(calcDurationLabel(m.date, m.settle && m.settle.endDate))}</span>`
+              : '<span class="badge" style="background:#FEF3C7;color:#B45309;font-weight:800;font-size:11px;padding:3px 8px;white-space:nowrap">🍻 일반 모임</span>'}
           </h3>
           <div class="item-meta">
             <span class="meta-piece"><svg class="glyph" style="width:14px;height:14px"><use href="#glyph-map-pin"></use></svg>${renderPlaceLink(m.place, '장소 미정')}</span>
