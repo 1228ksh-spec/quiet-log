@@ -4,7 +4,7 @@ const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
 const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = 'v0.9.0.146 (Beta)';
+const APP_VERSION = 'v0.9.0.147 (Beta)';
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
@@ -20,27 +20,30 @@ function parseNicknames(raw) {
 
 function highlightMemberMentions(escapedSegment) {
   if (!escapedSegment || typeof members === 'undefined' || !Array.isArray(members) || !members.length) return escapedSegment;
-  const nameToColor = new Map();
+  const aliasMap = new Map();
   members.forEach(p => {
     if (!p || !p.name) return;
-    const c = memberColorOf(p.name, p.id);
+    const color = memberColorOf(p.name, p.id);
+    const nicks = parseNicknames(p.nickname);
+    const primaryNick = nicks[0] || '';
     const full = String(p.name).trim();
     const sh = shortName(full);
-    if (full.length >= 2) nameToColor.set(full, c);
-    if (sh && sh.length >= 2) nameToColor.set(sh, c);
-    parseNicknames(p.nickname).forEach(nick => {
-      if (nick.length >= 1) nameToColor.set(nick, c);
+    const displayFor = (raw) => primaryNick || raw;
+    if (full.length >= 2) aliasMap.set(full, { color, display: displayFor(full) });
+    if (sh && sh.length >= 2) aliasMap.set(sh, { color, display: displayFor(sh) });
+    nicks.forEach(nick => {
+      if (nick.length >= 1) aliasMap.set(nick, { color, display: nick });
     });
   });
-  if (!nameToColor.size) return escapedSegment;
-  const names = Array.from(nameToColor.keys()).sort((a, b) => b.length - a.length);
+  if (!aliasMap.size) return escapedSegment;
+  const names = Array.from(aliasMap.keys()).sort((a, b) => b.length - a.length);
   const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`(^|[^가-힣A-Za-z0-9_])(@(?:${names.map(escRe).join('|')}))`, 'g');
   return escapedSegment.replace(re, (_, prefix, token) => {
     const rawName = token.startsWith('@') ? token.slice(1) : token;
-    const color = nameToColor.get(rawName);
-    if (!color) return prefix + token;
-    return `${prefix}<span style="color:${color};font-weight:700">${rawName}</span>`;
+    const info = aliasMap.get(rawName);
+    if (!info) return prefix + token;
+    return `${prefix}<span style="color:${info.color};font-weight:700">${esc(info.display)}</span>`;
   });
 }
 
