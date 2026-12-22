@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.172 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.173 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -636,11 +636,12 @@ function drawAuthEmail(email) {
 }
 
 async function markTabSeen(tab) {
-  if (!me) return;
+  if (!me || !ALL_TABS.includes(tab)) return;
   const now = Date.now();
   if ((seenTabs[tab] || 0) >= now - 300) return; // avoid redundant writes
-  seenTabs[tab] = now;
-  await sb.from('tab_reads').upsert({ user_id: me.id, tab, last_seen: now });
+  seenTabs[tab] = now; // synchronous: badges clear on the very next render
+  saveBootCache();
+  try { await sb.from('tab_reads').upsert({ user_id: me.id, tab, last_seen: now }); } catch {}
 }
 
 function isAdmin() { return !!(me && me.role === 'admin'); }
@@ -1765,6 +1766,7 @@ function openNewCommentsSheet() {
         if (!m) return;
         closeSheet();
         currentTab = 'meetups';
+        markTabSeen('meetups');
         pendingFocusItemId = m.id;
         renderAll();
       };
@@ -1777,6 +1779,7 @@ function openNewCommentsSheet() {
         markItemCommentsSeen(entry.tab, entry.item.id);
         if (entry.tab === 'notices') expandedNotices[entry.item.id] = true;
         currentTab = entry.tab;
+        markTabSeen(entry.tab);
         pendingFocusItemId = entry.item.id;
         renderAll();
       };
@@ -3008,6 +3011,9 @@ function renderBucket(root) {
 /* ---------- render all / tabs ---------- */
 function renderAll() {
   if (!me) return;
+  // Whatever route showed this tab (tab click, swipe, notification sheet, deep link, push, restore),
+  // showing it counts as accessing it → clear its NEW / comment badges immediately.
+  if (document.visibilityState === 'visible' && !document.getElementById('appShell').hidden) markTabSeen(currentTab);
   renderHeaderAndNav();
   renderNotice();
   const main = document.getElementById('mainArea');
@@ -3039,9 +3045,10 @@ function renderAll() {
 }
 
 function switchTab(tab) {
+  if (!ALL_TABS.includes(tab)) return;
   currentTab = tab;
-  renderAll();
   markTabSeen(tab);
+  renderAll();
   refreshAll(true);
 }
 
