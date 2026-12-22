@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.158 (Beta)';
+  return y >= 2027 ? 'v1.0.0.0' : 'v0.9.0.159 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -170,8 +170,6 @@ function applyTheme() {
   const btn = document.getElementById('authThemeBtn');
   if (btn) btn.textContent = darkMode ? '라이트모드' : '다크모드';
 }
-const _themeBtn = document.getElementById('themeBtn');
-if (_themeBtn) _themeBtn.onclick = () => { darkMode = !darkMode; saveLS('dark', darkMode); applyTheme(); };
 (function setupPullToRefresh() {
   const ptr = document.getElementById('ptrPill');
   if (!ptr) return;
@@ -550,6 +548,22 @@ async function insertRow(kind, row) {
   return true;
 }
 
+function extractStoragePath(url) {
+  if (!url || typeof url !== 'string') return '';
+  const marker = `/storage/v1/object/public/${PHOTO_BUCKET}/`;
+  const idx = url.indexOf(marker);
+  if (idx === -1) return '';
+  return decodeURIComponent(url.slice(idx + marker.length).split('?')[0]);
+}
+
+async function removeStoragePhotos(urls) {
+  try {
+    const paths = Array.from(new Set((urls || []).map(extractStoragePath).filter(Boolean)));
+    if (!paths.length) return;
+    await sb.storage.from(PHOTO_BUCKET).remove(paths);
+  } catch {}
+}
+
 async function deleteRow(kind, id) {
   const arr = listOfKind(kind);
   const idx = arr ? arr.findIndex(x => x.id === id) : -1;
@@ -560,6 +574,12 @@ async function deleteRow(kind, id) {
     if (prev && idx > -1) { arr.splice(idx, 0, prev); renderAll(); }
     showToast('삭제 실패: ' + error.message);
     return false;
+  }
+  if (prev) {
+    const urls = [];
+    if (Array.isArray(prev.photos)) urls.push(...prev.photos);
+    if (Array.isArray(prev.comments)) prev.comments.forEach(c => { if (c && c.photo) urls.push(c.photo); });
+    if (urls.length) removeStoragePhotos(urls);
   }
   return true;
 }
@@ -1282,8 +1302,10 @@ function buildCommentsUI(item, kind) {
           document.getElementById('cmActEdit').onclick = () => openEditComment();
           document.getElementById('cmActDel').onclick = () => {
             confirmDelete(async () => {
+              const delPhoto = c && c.photo ? c.photo : '';
               const next = (item.comments || []).filter((_, i) => i !== idx);
-              await patchItem(kind, item.id, { comments: next });
+              const ok = await patchItem(kind, item.id, { comments: next });
+              if (ok && delPhoto) removeStoragePhotos([delPhoto]);
             });
           };
         });
@@ -1419,9 +1441,54 @@ function buildCommentsUI(item, kind) {
       };
     });
   };
+  // @mention autocomplete bar (shows real short names only, never nicknames)
+  const mentionBar = document.createElement('div');
+  mentionBar.style.cssText = 'display:none;gap:6px;flex-wrap:wrap;padding:6px 4px 2px';
+  const hideMentionBar = () => { mentionBar.style.display = 'none'; mentionBar.innerHTML = ''; };
+  const updateMentionBar = () => {
+    const val = inp.value || '';
+    const caret = typeof inp.selectionStart === 'number' ? inp.selectionStart : val.length;
+    const before = val.slice(0, caret);
+    const m = before.match(/(?:^|[^가-힣A-Za-z0-9_])@([가-힣A-Za-z0-9_]*)$/);
+    if (!m || !Array.isArray(members) || !members.length) { hideMentionBar(); return; }
+    const q = m[1].toLowerCase();
+    const candidates = members.filter(p => {
+      if (!p || !p.id || !p.name || (me && p.id === me.id)) return false;
+      const sh = shortName(p.name);
+      return !q || sh.toLowerCase().includes(q) || String(p.name).toLowerCase().includes(q);
+    });
+    if (!candidates.length) { hideMentionBar(); return; }
+    mentionBar.innerHTML = '';
+    candidates.forEach(p => {
+      const sh = shortName(p.name);
+      const col = memberColorOf(p.name, p.id);
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.style.cssText = `padding:4px 10px;border-radius:999px;border:1px solid ${hexToRgba(col, 0.35)};background:${hexToRgba(col, 0.12)};color:${col};font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap`;
+      chip.textContent = sh;
+      chip.onmousedown = (e) => e.preventDefault();
+      chip.onclick = () => {
+        const after = val.slice(caret);
+        const startIdx = before.lastIndexOf('@');
+        const nextVal = before.slice(0, startIdx) + '@' + sh + ' ' + after.replace(/^\s+/, '');
+        inp.value = nextVal;
+        pendingCommentDrafts[itemKey] = nextVal;
+        hideMentionBar();
+        inp.focus();
+        const pos = startIdx + sh.length + 2;
+        try { inp.setSelectionRange(pos, pos); } catch {}
+      };
+      mentionBar.appendChild(chip);
+    });
+    mentionBar.style.display = 'flex';
+  };
+  inp.addEventListener('input', updateMentionBar);
+  inp.addEventListener('click', updateMentionBar);
+  inp.addEventListener('blur', () => setTimeout(hideMentionBar, 160));
   sendBtn.onclick = send;
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { hideMentionBar(); send(); } });
   box.appendChild(prevRow);
+  box.appendChild(mentionBar);
   box.appendChild(form);
   return box;
 }
@@ -3032,15 +3099,15 @@ function buildUserGuideHTML() {
         row('모임참석', '참석·불참·미정을 버튼 한 번에 체크하고(<b>참석 → 미정 → 대기 → 불참</b> 순 자동 정렬), 정산 완료와 카톡 요약 복사를 할 수 있어요. 국내 장소는 <b>네이버지도</b>, 해외는 <b>구글맵</b>(쉼표 구분 시 각각)으로 열려요.'),
         row('여행기록', '다녀온 여행 사진과 후기를 남겨요. 참여 멤버만 1~5점 별점을 매길 수 있고, <b>평균 점수만</b> 공개돼요.'),
         row('게시판', '자유롭게 이야기하고 사진 첨부, <b>공개 / 익명 투표</b>도 만들 수 있어요.'),
-        row('버킷리스트', '함께 가고·해보고 싶은 일을 모으고 하트(좋아요)로 우선순위를 정해요.'),
+        row('버킷리스트', '함께 가고·해보고 싶은 일을 모으고 하트(좋아요)로 우선순위를 정해요. 내가 누른 건 채워진 하트로 보이고, 미완료 중 <b>하트 1위</b> 글은 최상단에 강조 표시돼요.'),
         row('공지사항', '모두가 계속 참고할 글을 모아 두는 곳이에요. 제목을 누르면 본문이 펼쳐지고, 중요 공지는 상단 카드로 바로 이동해요.')
       ].join(''))}
 
       ${sec('04', '댓글 · 사진 · @멘션', [
         row('확인 창', '등록 버튼이나 엔터를 누르면 <b>“댓글을 등록할까요?”</b> 창이 먼저 떠요. 실수로 올라가는 걸 막아 줘요.'),
-        row('@멘션', '글이나 댓글에 <b>@이름</b>(예: <code>@승우</code>)을 쓰면 화면엔 <code>@</code> 없이 <b>대표색 이름</b>만 깔끔하게 강조돼요. (그냥 이름은 일반 글씨)'),
-        row('멘션 알림', '일반 댓글에는 알림이 울리지 않아요. <b>@이름</b>으로 지목된 멤버와 <b>새 게시글</b>에만 알림이 가요(중복 없음).'),
-        row('사진 첨부', '사진 아이콘으로 첨부하세요. ‘사진 준비 중…’ 표시가 끝나면 등록을 누를 수 있어요.'),
+        row('@멘션', '댓글창에 <b>@</b>만 치면 멤버 <b>이름</b> 목록이 떠서 바로 선택할 수 있어요. 별명이 있는 멤버는 등록 후 <b>@</b> 없이 <b>대표색 별명</b>으로 자동 표시돼요.'),
+        row('멘션 알림', '일반 댓글에는 알림이 울리지 않아요. <b>@이름</b>·<b>@별명</b>으로 지목된 멤버와 <b>새 게시글</b>에만 알림이 가요(중복 없음).'),
+        row('사진 첨부', '사진 아이콘으로 첨부하세요. 갤럭시 <b>HEIC(고효율)</b> 사진도 자동 변환·압축돼요.'),
         row('수정·삭제', '댓글 오른쪽 <b>⋯</b> 버튼에서 <b>본인이 작성한 글·댓글만</b> 수정·삭제할 수 있어요. 수정해도 알림은 다시 안 가요.'),
         row('접기 보기', '댓글이 5개 이상이면 최근 4개만 먼저 보이고, 위 버튼으로 이전 댓글을 펼쳐요.')
       ].join(''))}
@@ -3060,6 +3127,8 @@ function buildUserGuideHTML() {
 
       ${sec('07', '개인 설정(⚙️) & 내 정보', [
         row('댓글 숫자', '탭에 뜨는 안 읽은 댓글 개수 배지는 ⚙️ 개인 설정에서 언제든 <b>켜짐 / 꺼짐</b>을 바꿀 수 있어요.'),
+        row('모아보기', '상단 <b>💬 새 댓글 모아보기</b> 버튼은 기본 <b>꺼짐</b>이에요. ⚙️ 개인 설정에서 켜면 전체 탭의 새 댓글을 최신순으로 한 번에 봐요.'),
+        row('아이콘 배지', '아이폰 홈 화면 앱은 새 글·멘션 알림 수만큼 아이콘에 숫자가 뜨고, 앱을 열면 자동으로 지워져요. (갤럭시는 OS 기본 배지)'),
         row('내 대표 색', '댓글 이름 배지·말풍선·멘션 등 <b>나를 구분하는 고유 색</b>이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.'),
         row('화면 테마', '눈이 편한 다크모드와 일반(라이트)모드를 언제든 바꿀 수 있어요.'),
         row('내 정보', '이름과 생일(MM-DD)을 수정해요. 생일 당일 첫 접속 때는 <b>축하 팝업</b>이 떠요!')
