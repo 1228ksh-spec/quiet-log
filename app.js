@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.191 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.192 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -583,6 +583,113 @@ function blockTabSwipe(el) {
   ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(ev => {
     el.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
   });
+}
+
+// v192: PC(마우스)에서 2장 이상 댓글 사진 스트립(.comment-photo-strip)을 좌우 화살표·드래그·휠로 넘긴다.
+// 터치 기기는 CSS(@media hover/pointer)로 화살표를 숨기고 기존 네이티브 터치 스와이프를 그대로 쓴다.
+const commentStripDrag = { strip: null, pid: null, startX: 0, startLeft: 0, moved: false, snap: '', suppressClickUntil: 0 };
+function onCommentStripDragMove(e) {
+  const d = commentStripDrag;
+  if (!d.strip || e.pointerId !== d.pid) return;
+  const dx = e.clientX - d.startX;
+  if (!d.moved && Math.abs(dx) >= 6) {
+    d.moved = true;
+    d.strip.classList.add('dragging');
+    d.snap = d.strip.__qlOrigSnap || d.strip.style.scrollSnapType || '';
+    d.strip.style.scrollSnapType = 'none';
+  }
+  if (!d.moved) return;
+  d.strip.scrollLeft = d.startLeft - dx;
+  if (e.cancelable) e.preventDefault();
+}
+function onCommentStripDragEnd(e) {
+  const d = commentStripDrag;
+  if (!d.strip || e.pointerId !== d.pid) return;
+  const strip = d.strip;
+  const wasMoved = d.moved;
+  strip.classList.remove('dragging');
+  if (wasMoved) {
+    d.suppressClickUntil = Date.now() + 400;
+    strip.style.scrollSnapType = d.snap;
+  }
+  d.strip = null; d.pid = null; d.moved = false;
+  if (typeof strip.__qlUpdateNav === 'function') strip.__qlUpdateNav();
+}
+window.addEventListener('pointermove', onCommentStripDragMove, { passive: false });
+window.addEventListener('pointerup', onCommentStripDragEnd);
+window.addEventListener('pointercancel', onCommentStripDragEnd);
+
+function enhanceCommentPhotoStrip(strip) {
+  if (!strip) return;
+  const wrap = strip.parentElement;
+  const prevBtn = wrap ? wrap.querySelector('.comment-photo-nav[data-cnav="-1"]') : null;
+  const nextBtn = wrap ? wrap.querySelector('.comment-photo-nav[data-cnav="1"]') : null;
+  const origSnap = strip.style.scrollSnapType || 'x mandatory';
+  strip.__qlOrigSnap = origSnap;
+  const maxScroll = () => Math.max(0, strip.scrollWidth - strip.clientWidth);
+  const updateNav = () => {
+    const max = maxScroll();
+    const atStart = strip.scrollLeft <= 2;
+    const atEnd = strip.scrollLeft >= max - 2;
+    if (prevBtn) prevBtn.disabled = atStart;
+    if (nextBtn) nextBtn.disabled = atEnd;
+  };
+  strip.__qlUpdateNav = updateNav;
+  updateNav();
+  strip.addEventListener('scroll', updateNav, { passive: true });
+  if (typeof ResizeObserver !== 'undefined') {
+    try { new ResizeObserver(updateNav).observe(strip); } catch (err) {}
+  }
+  const step = (dir) => {
+    if (typeof strip.scrollBy === 'function') strip.scrollBy({ left: dir * 150, behavior: 'smooth' });
+    else strip.scrollLeft += dir * 150;
+    setTimeout(updateNav, 360);
+  };
+  if (prevBtn) prevBtn.onclick = (e) => { if (e) e.stopPropagation(); step(-1); };
+  if (nextBtn) nextBtn.onclick = (e) => { if (e) e.stopPropagation(); step(1); };
+  // 드래그 직후의 click은 사진 라이트박스를 열지 않는다(캡처 단계에서 차단).
+  strip.addEventListener('click', (e) => {
+    if (Date.now() < commentStripDrag.suppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+      commentStripDrag.suppressClickUntil = 0;
+    }
+  }, true);
+  // 마우스 드래그 가로 스크롤
+  strip.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (maxScroll() <= 2) return;
+    commentStripDrag.strip = strip;
+    commentStripDrag.pid = e.pointerId;
+    commentStripDrag.startX = e.clientX;
+    commentStripDrag.startLeft = strip.scrollLeft;
+    commentStripDrag.moved = false;
+  });
+  // 마우스 휠(deltaY) → 가로 스크롤. 양끝에서는 preventDefault하지 않아 페이지 세로 스크롤이 막히지 않는다.
+  let wheelSnapTimer = null;
+  const restoreSnap = () => {
+    wheelSnapTimer = null;
+    if (commentStripDrag.strip === strip) { wheelSnapTimer = setTimeout(restoreSnap, 120); return; }
+    strip.style.scrollSnapType = origSnap;
+    updateNav();
+  };
+  strip.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    const max = maxScroll();
+    if (max <= 2) return;
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 16;
+    else if (e.deltaMode === 2) dy *= Math.max(1, strip.clientWidth);
+    const atStart = strip.scrollLeft <= 0;
+    const atEnd = strip.scrollLeft >= max - 1;
+    if ((dy < 0 && atStart) || (dy > 0 && atEnd)) return;
+    e.preventDefault();
+    if (wheelSnapTimer) clearTimeout(wheelSnapTimer);
+    strip.style.scrollSnapType = 'none';
+    strip.scrollLeft += dy;
+    updateNav();
+    wheelSnapTimer = setTimeout(restoreSnap, 180);
+  }, { passive: false });
 }
 
 function openCommentPhotoLightbox(cName, photos, startIdx) {
@@ -1406,8 +1513,21 @@ function makeUnansweredPill(count, labelText, onClick) {
 }
 
 function focusCardById(id) {
-  const el = document.querySelector(`[data-item-id="${CSS.escape(String(id))}"]`);
-  if (!el) return;
+  let el = document.querySelector(`[data-item-id="${CSS.escape(String(id))}"]`);
+  if (!el) {
+    // v192: 카드가 다른 페이지에 있으면 그 글이 있는 페이지로 전환한 뒤 다시 초점을 맞춘다.
+    const order = lastListOrder[currentTab] || [];
+    const idx = order.indexOf(String(id));
+    if (idx >= 0) {
+      const page = Math.floor(idx / LIST_PAGE_SIZE) + 1;
+      if (listPageState[currentTab] !== page) {
+        listPageState[currentTab] = page;
+        renderAll();
+        setTimeout(() => focusCardById(id), 60);
+      }
+    }
+    return;
+  }
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   el.style.transition = 'box-shadow 0.25s ease';
   el.style.boxShadow = '0 0 0 3px #F59E0B';
@@ -1679,12 +1799,13 @@ function buildCommentsUI(item, kind) {
       // v184/v185: ALL comment photos (1~6장) use the same 140px square thumbnail, but the horizontal
       // swipe strip (.comment-photo-strip) is ONLY for 2+ photos — a 1-photo comment has no scroll
       // container and no tab-swipe block, so swiping over it switches tabs as expected.
-      const cpImgStyle = 'flex:0 0 140px;width:140px;height:140px;border-radius:10px;object-fit:cover;scroll-snap-align:start;cursor:pointer;display:block';
+      // v192: 2장 이상은 .comment-photo-wrap 안에 ‹/› 화살표와 함께 두어 PC(마우스)에서도 넘길 수 있게 한다.
+      const cpImgStyle = 'flex:0 0 140px;width:140px;height:140px;border-radius:10px;object-fit:cover;scroll-snap-align:start;display:block';
       if (cPhotos.length >= 2) {
-        const cpStripStyle = 'display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scroll-snap-type:x mandatory;margin-top:6px;padding-bottom:2px;scrollbar-width:none;overscroll-behavior-x:contain;min-width:0';
-        photosHtml = `<div class="comment-photo-strip" style="${cpStripStyle}">${cPhotos.map((u, pi) => `<img src="${esc(u)}" class="comment-photo-img" data-pidx="${pi}" style="${cpImgStyle}">`).join('')}</div>`;
+        const cpStripStyle = 'display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scroll-snap-type:x mandatory;padding-bottom:2px;scrollbar-width:none;overscroll-behavior-x:contain;min-width:0';
+        photosHtml = `<div class="comment-photo-wrap"><div class="comment-photo-strip" style="${cpStripStyle}">${cPhotos.map((u, pi) => `<img src="${esc(u)}" class="comment-photo-img" data-pidx="${pi}" draggable="false" style="${cpImgStyle}">`).join('')}</div><button type="button" class="comment-photo-nav prev" data-cnav="-1" aria-label="이전 사진" disabled>‹</button><button type="button" class="comment-photo-nav next" data-cnav="1" aria-label="다음 사진" disabled>›</button></div>`;
       } else {
-        photosHtml = `<div class="comment-photo-single" style="margin-top:6px;min-width:0"><img src="${esc(cPhotos[0])}" class="comment-photo-img" data-pidx="0" style="${cpImgStyle}"></div>`;
+        photosHtml = `<div class="comment-photo-single" style="margin-top:6px;min-width:0"><img src="${esc(cPhotos[0])}" class="comment-photo-img" data-pidx="0" draggable="false" style="${cpImgStyle}"></div>`;
       }
     }
     bubble.innerHTML = `${c.text ? `<span>${renderLinkedText(c.text)}</span>` : ''}${photosHtml}`;
@@ -1694,7 +1815,8 @@ function buildCommentsUI(item, kind) {
       img.onclick = () => openCommentPhotoLightbox(cName, cPhotos, Number(img.dataset.pidx) || 0);
     });
     // v185: only 2~6 photo comments have .comment-photo-strip; 1-photo comments keep tab swipe working.
-    if (cPhotos.length >= 2) bubble.querySelectorAll('.comment-photo-strip').forEach(strip => blockTabSwipe(strip));
+    // v192: 2~6장 스트립에 PC(마우스) 화살표·드래그·휠 가로 스크롤을 붙인다.
+    if (cPhotos.length >= 2) bubble.querySelectorAll('.comment-photo-strip').forEach(strip => { blockTabSwipe(strip); enhanceCommentPhotoStrip(strip); });
     if (canManage(c.author, c.author_id)) {
       const openEditComment = () => {
         const origPhotos = getCommentPhotos(c);
@@ -2456,6 +2578,99 @@ function removeMemberWithConfirm(p) {
   });
 }
 
+/* ---------- v192: 목록 탭 10개씩 페이지네이션 (모임·여행기록·게시판·버킷·공지) ---------- */
+const LIST_PAGE_SIZE = 10;
+const listPageState = { meetups: 1, trips: 1, board: 1, bucket: 1, notices: 1 };
+const lastListOrder = { meetups: [], trips: [], board: [], bucket: [], notices: [] };
+
+// ordered(현재 필터·정렬이 끝난 전체 목록)를 10개씩 잘라 이번 페이지의 items를 돌려준다.
+// pendingFocusItemId(알림·딥링크·점프)가 이 목록에 있으면 그 글이 있는 페이지로 자동 전환한다.
+function paginateList(tab, ordered, idOf) {
+  const total = ordered.length;
+  const pages = Math.max(1, Math.ceil(total / LIST_PAGE_SIZE));
+  const ids = ordered.map(x => String(idOf(x)));
+  lastListOrder[tab] = ids;
+  if (pendingFocusItemId) {
+    const fi = ids.indexOf(String(pendingFocusItemId));
+    if (fi >= 0) listPageState[tab] = Math.floor(fi / LIST_PAGE_SIZE) + 1;
+  }
+  const page = Math.max(1, Math.min(pages, Number(listPageState[tab]) || 1));
+  listPageState[tab] = page;
+  const start = (page - 1) * LIST_PAGE_SIZE;
+  return { page, pages, total, start, items: ordered.slice(start, start + LIST_PAGE_SIZE) };
+}
+
+function buildPageNumbers(page, pages) {
+  if (pages <= 7) {
+    const all = [];
+    for (let i = 1; i <= pages; i++) all.push(i);
+    return all;
+  }
+  const out = [1];
+  const from = Math.max(2, page - 1);
+  const to = Math.min(pages - 1, page + 1);
+  if (from > 2) out.push('…');
+  for (let i = from; i <= to; i++) out.push(i);
+  if (to < pages - 1) out.push('…');
+  out.push(pages);
+  return out;
+}
+
+function scrollToPagedListTop() {
+  const el = document.querySelector('#mainArea [data-list-top]');
+  if (!el) return;
+  const tb = document.querySelector('.topbar');
+  const offset = (tb ? tb.getBoundingClientRect().height : 0) + 12;
+  const y = Math.max(0, el.getBoundingClientRect().top + (window.scrollY || 0) - offset);
+  try { window.scrollTo({ top: y, behavior: 'smooth' }); } catch (err) { window.scrollTo(0, y); }
+}
+
+function buildPaginationBar(tab, page, pages, total) {
+  if (pages <= 1) return null;
+  const nav = document.createElement('nav');
+  nav.className = 'page-bar';
+  nav.setAttribute('aria-label', `페이지 번호 · 전체 ${total}개를 ${LIST_PAGE_SIZE}개씩`);
+  const go = (p) => {
+    if (p < 1 || p > pages || p === page) return;
+    listPageState[tab] = p;
+    renderAll();
+    scrollToPagedListTop();
+  };
+  const mkBtn = (label, target, opts) => {
+    const o = opts || {};
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'page-btn' + (o.arrow ? ' page-arrow' : '') + (o.on ? ' on' : '');
+    b.textContent = label;
+    if (o.ariaLabel) b.setAttribute('aria-label', o.ariaLabel);
+    if (o.on) b.setAttribute('aria-current', 'page');
+    if (o.disabled) b.disabled = true;
+    else b.onclick = () => go(target);
+    return b;
+  };
+  nav.appendChild(mkBtn('‹', page - 1, { arrow: true, ariaLabel: '이전 페이지', disabled: page <= 1 }));
+  buildPageNumbers(page, pages).forEach(n => {
+    if (n === '…') {
+      const s = document.createElement('span');
+      s.className = 'page-ellipsis';
+      s.textContent = '…';
+      nav.appendChild(s);
+    } else {
+      nav.appendChild(mkBtn(String(n), n, { on: n === page }));
+    }
+  });
+  nav.appendChild(mkBtn('›', page + 1, { arrow: true, ariaLabel: '다음 페이지', disabled: page >= pages }));
+  return nav;
+}
+
+// 목록을 root에 붙이고, 2페이지 이상일 때만 하단 페이지 바를 붙인다(10개 이하면 바 숨김).
+function mountPagedList(root, tab, listEl, pageInfo) {
+  listEl.dataset.listTop = '1';
+  root.appendChild(listEl);
+  const bar = buildPaginationBar(tab, pageInfo.page, pageInfo.pages, pageInfo.total);
+  if (bar) root.appendChild(bar);
+}
+
 /* ---------- render: meetups ---------- */
 function renderMeetups(root) {
   const sorted = meetups.slice().sort((a, b) => {
@@ -2478,9 +2693,10 @@ function renderMeetups(root) {
     root.appendChild(emptyCard('아직 예정된 모임이 없어요. 첫 모임을 만들어 친구들을 불러 보세요!'));
     return;
   }
+  const pageInfo = paginateList('meetups', sorted, m => m.id);
   const list = document.createElement('div');
   list.className = 'grid-two';
-  sorted.forEach(m => {
+  pageInfo.items.forEach(m => {
     const card = document.createElement('article');
     card.dataset.itemId = m.id;
     const rsvp = m.rsvp || {};
@@ -2588,7 +2804,7 @@ function renderMeetups(root) {
     card.appendChild(buildCommentsUI(m, 'meetups'));
     list.appendChild(card);
   });
-  root.appendChild(list);
+  mountPagedList(root, 'meetups', list, pageInfo);
 }
 
 /* ---------- render: calendar ---------- */
@@ -3150,9 +3366,10 @@ function renderTrips(root) {
     root.appendChild(emptyCard('아직 기록된 여행이 없어요. 모임에 여행 일정을 만들면 끝난 뒤 이곳에 자동으로 기록돼요!'));
     return;
   }
+  const pageInfo = paginateList('trips', sortedTrips, t => t.id);
   const list = document.createElement('div');
   list.className = 'stack';
-  sortedTrips.forEach(t => {
+  pageInfo.items.forEach(t => {
     const activeNames = new Set(members.length ? members.map(p => p.name) : [me.name]);
     const validTripMembers = (t.members || []).filter(n => activeNames.has(n));
     const tripPast = isTripPast(t);
@@ -3232,11 +3449,17 @@ function renderTrips(root) {
     card.appendChild(buildCommentsUI(t, 'trips'));
     list.appendChild(card);
   });
-  root.appendChild(list);
+  mountPagedList(root, 'trips', list, pageInfo);
 }
 
 /* ---------- render: board (게시판) ---------- */
 function renderBoard(root) {
+  const normalBoard = board.filter(p => p.tag !== '공지');
+  // v192: 알림·딥링크로 점프할 글이 현재 카테고리 필터에 가려져 있으면 '전체'로 풀어준다.
+  if (pendingFocusItemId && boardFilter !== '전체' && normalBoard.some(p => p.id === pendingFocusItemId) && !normalBoard.some(p => p.id === pendingFocusItemId && p.tag === boardFilter)) {
+    boardFilter = '전체';
+    listPageState.board = 1;
+  }
   const topRow = document.createElement('div');
   topRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap';
   const filterRow = document.createElement('div');
@@ -3247,7 +3470,7 @@ function renderBoard(root) {
     b.className = 'cat-chip' + (boardFilter === cat ? ' on' : '');
     b.style.cssText = 'flex-shrink:0;white-space:nowrap;padding:0 10px;font-size:12px;min-height:32px';
     b.textContent = cat;
-    b.onclick = () => { boardFilter = cat; renderAll(); };
+    b.onclick = () => { boardFilter = cat; listPageState.board = 1; renderAll(); };
     filterRow.appendChild(b);
   });
   topRow.appendChild(filterRow);
@@ -3259,19 +3482,19 @@ function renderBoard(root) {
   topRow.appendChild(wBtn);
   root.appendChild(topRow);
 
-  const normalBoard = board.filter(p => p.tag !== '공지');
   if (!normalBoard.length) {
     root.appendChild(emptyCard('아직 게시글이 없어요. 여행·일정·장소를 같이 정해 보세요!'));
     return;
   }
-  const list = document.createElement('div');
-  list.className = 'stack';
   const items = boardFilter === '전체' ? normalBoard : normalBoard.filter(p => p.tag === boardFilter);
   if (!items.length) {
     root.appendChild(emptyCard(`'${boardFilter}' 카테고리에 아직 글이 없어요.`));
     return;
   }
-  items.forEach(p => {
+  const pageInfo = paginateList('board', items, p => p.id);
+  const list = document.createElement('div');
+  list.className = 'stack';
+  pageInfo.items.forEach(p => {
     const card = document.createElement('article');
     card.className = 'card';
     card.dataset.itemId = p.id;
@@ -3354,7 +3577,7 @@ function renderBoard(root) {
     card.appendChild(buildCommentsUI(p, 'board'));
     list.appendChild(card);
   });
-  root.appendChild(list);
+  mountPagedList(root, 'board', list, pageInfo);
 }
 
 /* ---------- render: notices (상시 공지사항) ---------- */
@@ -3403,9 +3626,11 @@ function renderNotices(root) {
     root.appendChild(pinBox);
   }
 
+  // v192: 고정 공지(위 pinBox)는 페이지와 무관하게 항상 상단에 남기고, 아래 목록만 10개씩 페이지를 나눈다.
+  const pageInfo = paginateList('notices', items, p => p.id);
   const list = document.createElement('div');
   list.className = 'stack';
-  items.forEach(p => {
+  pageInfo.items.forEach(p => {
     const pinned = isPinnedNotice(p);
     const isOpen = !!expandedNotices[p.id];
     const card = document.createElement('article');
@@ -3569,7 +3794,7 @@ function renderNotices(root) {
     }
     list.appendChild(card);
   });
-  root.appendChild(list);
+  mountPagedList(root, 'notices', list, pageInfo);
 }
 
 function openAddNoticePostSheet() {
@@ -3615,6 +3840,11 @@ function openAddNoticePostSheet() {
 
 /* ---------- render: bucket ---------- */
 function renderBucket(root) {
+  // v192: 알림·딥링크로 점프할 항목이 현재 카테고리 필터에 가려져 있으면 '전체'로 풀어준다.
+  if (pendingFocusItemId && bucketFilter !== '전체' && bucket.some(b => b.id === pendingFocusItemId) && !bucket.some(b => b.id === pendingFocusItemId && b.category === bucketFilter)) {
+    bucketFilter = '전체';
+    listPageState.bucket = 1;
+  }
   const topRow = document.createElement('div');
   topRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap';
   const filterRow = document.createElement('div');
@@ -3625,7 +3855,7 @@ function renderBucket(root) {
     b.className = 'cat-chip' + (bucketFilter === cat ? ' on' : '');
     b.style.cssText = 'flex-shrink:0;white-space:nowrap;padding:0 10px;font-size:12px;min-height:32px';
     b.textContent = cat;
-    b.onclick = () => { bucketFilter = cat; renderAll(); };
+    b.onclick = () => { bucketFilter = cat; listPageState.bucket = 1; renderAll(); };
     filterRow.appendChild(b);
   });
   topRow.appendChild(filterRow);
@@ -3654,8 +3884,13 @@ function renderBucket(root) {
     return bucketSort === 'asc' ? -diff : diff;
   });
   const done = filtered.filter(b => b.done);
+  // v192: 화면에 보이는 순서(하고 싶은 것 → 달성 완료) 그대로 10개씩 페이지를 나눈다.
+  const pageInfo = paginateList('bucket', [...todo, ...done], b => b.id);
+  const pageTodo = pageInfo.items.filter(b => !b.done);
+  const pageDone = pageInfo.items.filter(b => b.done);
 
   // Highlight top uncompleted bucket item (most hearts >= 1) right above the grid, like Next Event / Pinned Notice
+  // (v192: 인기 1위 점프 카드는 페이지와 무관하게 항상 상단 유지 — 다른 페이지의 항목이면 그 페이지로 전환해 점프)
   const topTodoByVotes = [...todo].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
   const maxVotes = topTodoByVotes.length ? (topTodoByVotes[0].votes || []).length : 0;
   if (maxVotes >= 1) {
@@ -3672,19 +3907,18 @@ function renderBucket(root) {
     `;
     jumpCard.onclick = () => {
       const target = root.querySelector(`[data-item-id="${topItem.id}"]`);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        target.style.transition = 'box-shadow 0.25s ease';
-        target.style.boxShadow = '0 0 0 2px var(--accent)';
-        setTimeout(() => { target.style.boxShadow = ''; }, 1400);
-      }
+      if (!target) { focusCardById(topItem.id); return; }
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.style.transition = 'box-shadow 0.25s ease';
+      target.style.boxShadow = '0 0 0 2px var(--accent)';
+      setTimeout(() => { target.style.boxShadow = ''; }, 1400);
     };
     root.appendChild(jumpCard);
   }
 
   [
-    { label: '하고 싶은 것 · 가고 싶은 곳', items: todo, dotClass: 'dot', sortable: true },
-    { label: '달성 완료', items: done, dotClass: 'dot green', sortable: false }
+    { label: '하고 싶은 것 · 가고 싶은 곳', items: todo, pageItems: pageTodo, dotClass: 'dot', sortable: true },
+    { label: '달성 완료', items: done, pageItems: pageDone, dotClass: 'dot green', sortable: false }
   ].forEach(col => {
     const colBox = document.createElement('div');
     colBox.className = 'stack';
@@ -3698,13 +3932,14 @@ function renderBucket(root) {
       sortBtn.textContent = bucketSort === 'desc' ? '❤️ 많은순' : bucketSort === 'asc' ? '❤️ 적은순' : '🕒 최신순';
       sortBtn.onclick = () => {
         bucketSort = bucketSort === 'latest' ? 'desc' : bucketSort === 'desc' ? 'asc' : 'latest';
+        listPageState.bucket = 1;
         renderAll();
       };
       head.appendChild(sortBtn);
     }
     colBox.appendChild(head);
 
-    col.items.forEach(b => {
+    col.pageItems.forEach(b => {
       const card = document.createElement('article');
       card.className = 'card';
       card.dataset.itemId = b.id;
@@ -3755,7 +3990,7 @@ function renderBucket(root) {
     });
     boardEl.appendChild(colBox);
   });
-  root.appendChild(boardEl);
+  mountPagedList(root, 'bucket', boardEl, pageInfo);
 }
 
 /* ---------- render all / tabs ---------- */
@@ -3797,6 +4032,8 @@ function renderAll() {
 
 function switchTab(tab) {
   if (!ALL_TABS.includes(tab)) return;
+  // v192: 탭을 새로 열면 그 탭의 목록은 1페이지부터 보여준다(딥링크·알림 점프는 paginateList가 해당 페이지로 전환).
+  if (currentTab !== tab) listPageState[tab] = 1;
   currentTab = tab;
   markTabSeen(tab);
   renderAll();

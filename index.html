@@ -443,7 +443,9 @@ button:active { transform: scale(0.97); }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 16px; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .grid-two { display: flex; flex-direction: column; gap: 12px; }
-@media (min-width: 720px) { .grid-two { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; } }
+/* v192: 댓글 사진 스트립(140px x 6장)의 min-content가 카드를 밀어내지 않게 칼럼을 minmax(0,1fr)로 묶는다 (PC에서 스트립이 실제로 가로 스크롤되도록) */
+.grid-two > * { min-width: 0; }
+@media (min-width: 720px) { .grid-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
 
 .item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .item-title { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; }
@@ -549,6 +551,48 @@ button:active { transform: scale(0.97); }
 .comment-author { font-weight: 700; margin-right: 6px; font-size: 12px; }
 .comment-photo-strip { scrollbar-width: none; -ms-overflow-style: none; }
 .comment-photo-strip::-webkit-scrollbar { display: none; width: 0; height: 0; }
+/* v192: 2장 이상 댓글 사진 스트립 — PC(마우스)에서 좌우 화살표·드래그·휠 가로 스크롤 */
+.comment-photo-wrap { position: relative; margin-top: 6px; min-width: 0; }
+.comment-photo-img { cursor: pointer; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+.comment-photo-nav {
+  display: none;
+  position: absolute; top: 70px; transform: translateY(-50%);
+  width: 28px; height: 28px; padding: 0; border-radius: 999px;
+  border: 1px solid rgba(17, 24, 39, 0.10);
+  background: rgba(255, 255, 255, 0.92); color: #111827;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  align-items: center; justify-content: center;
+  font-size: 18px; line-height: 1; font-weight: 700;
+  z-index: 2; cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.comment-photo-nav.prev { left: 4px; }
+.comment-photo-nav.next { right: 4px; }
+.comment-photo-nav[disabled] { opacity: 0; pointer-events: none; }
+html.dark .comment-photo-nav { background: rgba(17, 24, 39, 0.82); color: #F9FAFB; border-color: rgba(255, 255, 255, 0.14); }
+@media (hover: hover) and (pointer: fine) {
+  .comment-photo-nav { display: flex; }
+  .comment-photo-strip { cursor: grab; }
+  .comment-photo-strip.dragging { cursor: grabbing; }
+  .comment-photo-strip .comment-photo-img { cursor: grab; }
+  .comment-photo-strip.dragging .comment-photo-img { cursor: grabbing; }
+}
+/* v192: 게시글 목록 10개씩 페이지 번호 바 (< 1 2 3 >) — 1페이지뿐이면 숨김 */
+.page-bar {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+  gap: 6px; padding: 4px 0 2px;
+}
+.page-btn {
+  min-width: 34px; height: 34px; padding: 0 9px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--border);
+  color: var(--quiet); font-size: 13px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.page-btn.page-arrow { font-size: 18px; line-height: 1; padding: 0 6px; }
+.page-btn.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.page-btn:disabled { opacity: 0.35; cursor: default; }
+.page-btn:disabled:active { transform: none; }
+.page-ellipsis { color: var(--faint); font-size: 13px; font-weight: 700; padding: 0 2px; user-select: none; }
 .comment-form {
   display: flex;
   gap: 6px;
@@ -873,6 +917,6 @@ html, body { touch-action: manipulation; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=191"></script>
+<script src="app.js?v=192"></script>
 </body>
 </html>
