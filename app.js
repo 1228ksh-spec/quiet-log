@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.180 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.181 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -567,6 +567,59 @@ function extractStoragePath(url) {
   return decodeURIComponent(url.slice(idx + marker.length).split('?')[0]);
 }
 
+function getCommentPhotos(c) {
+  if (!c) return [];
+  const out = [];
+  const add = (u) => { if (typeof u === 'string' && u && !out.includes(u)) out.push(u); };
+  if (Array.isArray(c.photos)) c.photos.forEach(add);
+  if (typeof c.photo === 'string') add(c.photo);
+  return out;
+}
+
+function openCommentPhotoLightbox(cName, photos, startIdx) {
+  const list = Array.isArray(photos) ? photos.filter(u => typeof u === 'string' && u) : [];
+  if (!list.length) return;
+  let cur = Math.max(0, Math.min(list.length - 1, Number(startIdx) || 0));
+  const render = () => {
+    const multi = list.length > 1;
+    const atStart = cur === 0;
+    const atEnd = cur === list.length - 1;
+    openSheet(`
+      <div class="sheet-head"><h3 class="sheet-title">${esc(cName)}님의 사진${multi ? ` <span style="font-size:12px;font-weight:700;color:var(--quiet)">${cur + 1} / ${list.length}</span>` : ''}</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+      <img id="clImg" src="${esc(list[cur])}" alt="" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">
+      ${multi ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px">
+        <button type="button" class="ghost-btn" data-nav="-1" style="min-height:44px;min-width:88px;justify-content:center${atStart ? ';opacity:.4' : ''}"${atStart ? ' disabled' : ''}>‹ 이전</button>
+        <span style="font-size:13px;font-weight:700;color:var(--quiet);white-space:nowrap">${cur + 1} / ${list.length}</span>
+        <button type="button" class="ghost-btn" data-nav="1" style="min-height:44px;min-width:88px;justify-content:center${atEnd ? ';opacity:.4' : ''}"${atEnd ? ' disabled' : ''}>다음 ›</button>
+      </div>` : ''}
+    `, () => {
+      sheet.querySelectorAll('[data-nav]').forEach(btn => {
+        btn.onclick = () => {
+          const nxt = cur + (Number(btn.dataset.nav) || 0);
+          if (nxt < 0 || nxt >= list.length) return;
+          cur = nxt;
+          render();
+        };
+      });
+      if (multi) {
+        const img = document.getElementById('clImg');
+        let sx = 0, sy = 0;
+        img.addEventListener('touchstart', (e) => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; }, { passive: true });
+        img.addEventListener('touchend', (e) => {
+          const t = e.changedTouches[0];
+          const dx = t.clientX - sx, dy = t.clientY - sy;
+          if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) return;
+          const nxt = cur + (dx < 0 ? 1 : -1);
+          if (nxt < 0 || nxt >= list.length) return;
+          cur = nxt;
+          render();
+        }, { passive: true });
+      }
+    });
+  };
+  render();
+}
+
 async function removeStoragePhotos(urls) {
   try {
     const paths = Array.from(new Set((urls || []).map(extractStoragePath).filter(Boolean)));
@@ -589,7 +642,7 @@ async function deleteRow(kind, id) {
   if (prev) {
     const urls = [];
     if (Array.isArray(prev.photos)) urls.push(...prev.photos);
-    if (Array.isArray(prev.comments)) prev.comments.forEach(c => { if (c && c.photo) urls.push(c.photo); });
+    if (Array.isArray(prev.comments)) prev.comments.forEach(c => { urls.push(...getCommentPhotos(c)); });
     if (urls.length) removeStoragePhotos(urls);
   }
   return true;
@@ -1507,41 +1560,59 @@ function buildCommentsUI(item, kind) {
     const bubble = document.createElement('div');
     bubble.className = 'comment-bubble';
     bubble.style.cssText = `flex:1;min-width:0;background:${hexToRgba(cHex, 0.06)};border:1px solid ${hexToRgba(cHex, 0.22)}`;
-    bubble.innerHTML = `${c.text ? `<span>${renderLinkedText(c.text)}</span>` : ''}${c.photo ? `<div style="margin-top:6px"><img src="${esc(c.photo)}" class="comment-photo-img" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>` : ''}`;
+    const cPhotos = getCommentPhotos(c);
+    let photosHtml = '';
+    if (cPhotos.length === 1) {
+      photosHtml = `<div style="margin-top:6px"><img src="${esc(cPhotos[0])}" class="comment-photo-img" data-pidx="0" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>`;
+    } else if (cPhotos.length > 1) {
+      const pn = cPhotos.length;
+      const ph = pn === 2 ? 96 : pn === 3 ? 80 : 66;
+      photosHtml = `<div class="comment-photo-grid" style="display:grid;grid-template-columns:repeat(${pn}, minmax(0, 1fr));gap:4px;margin-top:6px;min-width:0">${cPhotos.map((u, pi) => `<img src="${esc(u)}" class="comment-photo-img" data-pidx="${pi}" style="width:100%;height:${ph}px;border-radius:8px;object-fit:cover;cursor:pointer;display:block;min-width:0">`).join('')}</div>`;
+    }
+    bubble.innerHTML = `${c.text ? `<span>${renderLinkedText(c.text)}</span>` : ''}${photosHtml}`;
     bodyWrap.appendChild(bubble);
     row.appendChild(bodyWrap);
-    const pImg = bubble.querySelector('.comment-photo-img');
-    if (pImg) {
-      pImg.onclick = () => openSheet(`<div class="sheet-head"><h3 class="sheet-title">${esc(cName)}님의 사진</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div><img src="${esc(c.photo)}" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">`);
-    }
+    bubble.querySelectorAll('.comment-photo-img').forEach(img => {
+      img.onclick = () => openCommentPhotoLightbox(cName, cPhotos, Number(img.dataset.pidx) || 0);
+    });
     if (canManage(c.author, c.author_id)) {
       const openEditComment = () => {
-        let keepPhoto = !!c.photo;
+        const origPhotos = getCommentPhotos(c);
+        let keepPhotos = origPhotos.slice();
+        const buildPhotoRowHtml = () => keepPhotos.length ? `<div class="field" id="ecPhotoRow"><label>첨부된 사진 (${keepPhotos.length}장)</label><div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px">${keepPhotos.map((u, pi) => `<div style="position:relative;width:56px;height:56px;flex-shrink:0"><img src="${esc(u)}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:8px;display:block"><button type="button" data-ecrm="${pi}" aria-label="사진 빼기" style="position:absolute;top:-5px;right:-5px;width:20px;height:20px;border-radius:999px;background:var(--text);color:var(--card);font-size:11px;line-height:1;display:flex;align-items:center;justify-content:center;border:none;cursor:pointer;padding:0">×</button></div>`).join('')}</div></div>` : '';
+        const bindPhotoRow = () => {
+          document.querySelectorAll('[data-ecrm]').forEach(btn => {
+            btn.onclick = () => {
+              keepPhotos.splice(Number(btn.dataset.ecrm), 1);
+              const slot = document.getElementById('ecPhotoSlot');
+              if (slot) { slot.innerHTML = buildPhotoRowHtml(); bindPhotoRow(); }
+            };
+          });
+        };
         openSheet(`
           <div class="sheet-head"><h3 class="sheet-title">댓글 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
           <div class="field"><label>댓글 내용</label><textarea id="ecTxt" placeholder="댓글 내용을 입력해 주세요">${esc(c.text || '')}</textarea></div>
-          ${c.photo ? `<div class="field" id="ecPhotoRow"><label>첨부된 사진</label><div style="display:flex;align-items:center;gap:10px"><img src="${esc(c.photo)}" style="width:60px;height:60px;object-fit:cover;border-radius:8px"><button type="button" class="mini-btn danger" id="ecRmPhoto">사진 삭제</button></div></div>` : ''}
+          <div id="ecPhotoSlot">${buildPhotoRowHtml()}</div>
           <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="ecSave">저장</button></div>
         `, () => {
-          const rmBtn = document.getElementById('ecRmPhoto');
-          if (rmBtn) {
-            rmBtn.onclick = () => {
-              keepPhoto = false;
-              const pr = document.getElementById('ecPhotoRow');
-              if (pr) pr.remove();
-            };
-          }
+          bindPhotoRow();
           document.getElementById('ecSave').onclick = async () => {
             const newTxt = document.getElementById('ecTxt').value.trim();
-            if (!newTxt && !keepPhoto) { showToast('내용이나 사진 중 하나는 있어야 해요'); return; }
+            if (!newTxt && !keepPhotos.length) { showToast('내용이나 사진 중 하나는 있어야 해요'); return; }
             const next = (item.comments || []).map((cm, i) => {
               if (i !== idx) return cm;
               const updated = { ...cm, text: newTxt };
-              if (!keepPhoto) delete updated.photo;
+              delete updated.photo;
+              delete updated.photos;
+              if (keepPhotos.length) updated.photos = keepPhotos.slice();
               return updated;
             });
             const ok = await patchItem(kind, item.id, { comments: next });
-            if (ok) { closeSheet(); showToast('댓글을 수정했어요'); }
+            if (ok) {
+              const removed = origPhotos.filter(u => !keepPhotos.includes(u));
+              if (removed.length) removeStoragePhotos(removed);
+              closeSheet(); showToast('댓글을 수정했어요');
+            }
           };
         });
       };
@@ -1561,10 +1632,10 @@ function buildCommentsUI(item, kind) {
           document.getElementById('cmActEdit').onclick = () => openEditComment();
           document.getElementById('cmActDel').onclick = () => {
             confirmDelete(async () => {
-              const delPhoto = c && c.photo ? c.photo : '';
+              const delPhotos = getCommentPhotos(c);
               const next = (item.comments || []).filter((_, i) => i !== idx);
               const ok = await patchItem(kind, item.id, { comments: next });
-              if (ok && delPhoto) removeStoragePhotos([delPhoto]);
+              if (ok && delPhotos.length) removeStoragePhotos(delPhotos);
             });
           };
         });
@@ -1574,18 +1645,19 @@ function buildCommentsUI(item, kind) {
     box.appendChild(row);
   });
   const prevRow = document.createElement('div');
-  prevRow.style.cssText = 'display:none;align-items:center;gap:8px;margin-top:4px';
+  prevRow.style.cssText = 'display:none;align-items:center;gap:6px;margin-top:4px;overflow-x:auto;padding-bottom:2px;min-width:0';
   const form = document.createElement('div');
   form.className = 'comment-form';
-  form.innerHTML = `<label class="icon-pill" style="min-width:34px;height:34px;cursor:pointer;flex-shrink:0" title="사진 첨부"><svg class="glyph" style="width:16px;height:16px"><use href="#glyph-image"></use></svg><input type="file" accept="image/*" style="display:none"></label><input class="comment-input" placeholder="${esc(me.name)}로 댓글 달기..."><button class="comment-send">등록</button>`;
+  form.innerHTML = `<label class="icon-pill" style="min-width:34px;height:34px;cursor:pointer;flex-shrink:0" title="사진 첨부 (최대 4장)"><svg class="glyph" style="width:16px;height:16px"><use href="#glyph-image"></use></svg><input type="file" accept="image/*" multiple style="display:none"></label><input class="comment-input" placeholder="${esc(me.name)}로 댓글 달기..."><button class="comment-send">등록</button>`;
   const fileLabel = form.querySelector('label');
   const fileInp = form.querySelector('input[type="file"]');
   const inp = form.querySelector('.comment-input');
   const sendBtn = form.querySelector('.comment-send');
   if (pendingCommentDrafts[itemKey]) inp.value = pendingCommentDrafts[itemKey];
   inp.addEventListener('input', () => { pendingCommentDrafts[itemKey] = inp.value; });
+  const MAX_COMMENT_PHOTOS = 4;
   const drawPrev = () => {
-    const p = pendingCommentPhotos[itemKey];
+    const arr = pendingCommentPhotos[itemKey] || [];
     const comp = !!pendingCommentCompressing[itemKey];
     prevRow.innerHTML = '';
     if (comp) {
@@ -1595,14 +1667,36 @@ function buildCommentsUI(item, kind) {
       return;
     }
     sendBtn.disabled = sending;
-    if (!p) { prevRow.style.display = 'none'; return; }
+    if (!arr.length) { prevRow.style.display = 'none'; return; }
     prevRow.style.display = 'flex';
-    prevRow.innerHTML = `<div class="photo-preview-wrap" style="width:54px;height:54px"><img src="${p.preview}"><button type="button">×</button></div><span style="font-size:11px;color:var(--quiet)">사진 첨부됨</span>`;
-    prevRow.querySelector('button').onclick = () => {
-      URL.revokeObjectURL(p.preview);
-      delete pendingCommentPhotos[itemKey];
-      drawPrev();
-    };
+    arr.forEach((p) => {
+      const w = document.createElement('div');
+      w.style.cssText = 'position:relative;width:56px;height:56px;flex-shrink:0';
+      const img = document.createElement('img');
+      img.src = p.preview;
+      img.alt = '';
+      img.style.cssText = 'width:56px;height:56px;border-radius:8px;object-fit:cover;display:block;border:1px solid var(--border)';
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.textContent = '×';
+      rm.setAttribute('aria-label', '첨부한 사진 빼기');
+      rm.style.cssText = 'position:absolute;top:-5px;right:-5px;width:20px;height:20px;border-radius:999px;background:var(--text);color:var(--card);font-size:11px;line-height:1;display:flex;align-items:center;justify-content:center;border:none;cursor:pointer;padding:0';
+      rm.onclick = () => {
+        URL.revokeObjectURL(p.preview);
+        const cur = pendingCommentPhotos[itemKey] || [];
+        const at = cur.indexOf(p);
+        if (at > -1) cur.splice(at, 1);
+        if (!cur.length) delete pendingCommentPhotos[itemKey];
+        drawPrev();
+      };
+      w.appendChild(img);
+      w.appendChild(rm);
+      prevRow.appendChild(w);
+    });
+    const cnt = document.createElement('span');
+    cnt.style.cssText = 'font-size:11px;color:var(--quiet);flex-shrink:0;white-space:nowrap';
+    cnt.textContent = `${arr.length}/${MAX_COMMENT_PHOTOS}`;
+    prevRow.appendChild(cnt);
   };
   let sending = false;
   drawPrev();
@@ -1611,19 +1705,29 @@ function buildCommentsUI(item, kind) {
   });
   fileInp.onchange = async () => {
     startPickingFile();
-    const f = fileInp.files && fileInp.files[0];
+    const files = Array.from(fileInp.files || []);
     fileInp.value = '';
-    if (!f) { endPickingFile(800); return; }
+    if (!files.length) { endPickingFile(800); return; }
+    const cur = pendingCommentPhotos[itemKey] || [];
+    const room = Math.max(0, MAX_COMMENT_PHOTOS - cur.length);
+    if (files.length > room) showToast('댓글 사진은 최대 4장까지 첨부할 수 있어요');
+    const take = files.slice(0, room);
+    if (!take.length) { endPickingFile(800); return; }
+    pendingCommentPhotos[itemKey] = cur;
     pendingCommentCompressing[itemKey] = true;
     commentBusyCount++;
     drawPrev();
     try {
-      const blob = await compressImageBlob(f, 720, 0.65);
-      if (pendingCommentPhotos[itemKey]) URL.revokeObjectURL(pendingCommentPhotos[itemKey].preview);
-      pendingCommentPhotos[itemKey] = { blob, preview: URL.createObjectURL(blob), url: '' };
-    } catch (e) {
-      showToast('사진을 처리하지 못했어요: ' + (e && e.message ? e.message : '다시 시도해 주세요'));
+      for (const f of take) {
+        try {
+          const blob = await compressImageBlob(f, 720, 0.65);
+          cur.push({ blob, preview: URL.createObjectURL(blob), url: '' });
+        } catch (e) {
+          showToast('사진을 처리하지 못했어요: ' + (e && e.message ? e.message : '다시 시도해 주세요'));
+        }
+      }
     } finally {
+      if (!cur.length) delete pendingCommentPhotos[itemKey];
       delete pendingCommentCompressing[itemKey];
       commentBusyCount = Math.max(0, commentBusyCount - 1);
       drawPrev();
@@ -1631,19 +1735,23 @@ function buildCommentsUI(item, kind) {
     }
   };
   const doSend = async () => {
-    const p = pendingCommentPhotos[itemKey];
+    const arr = (pendingCommentPhotos[itemKey] || []).slice();
     const txt = inp.value.trim();
     if (pendingCommentCompressing[itemKey]) { showToast('사진을 준비하는 중이에요. 잠시 후 다시 눌러 주세요'); return; }
-    if ((!txt && !p) || sending) return;
+    if ((!txt && !arr.length) || sending) return;
     sending = true;
     commentBusyCount++;
     sendBtn.disabled = true;
-    sendBtn.textContent = p ? '올리는 중…' : '등록 중…';
+    sendBtn.textContent = arr.length ? '올리는 중…' : '등록 중…';
     try {
-      let photoUrl = (p && p.url) ? p.url : '';
-      if (p && !photoUrl) {
-        photoUrl = await uploadPhotoBlob(p.blob);
-        p.url = photoUrl;
+      const photoUrls = [];
+      for (const p of arr) {
+        let photoUrl = p.url || '';
+        if (!photoUrl) {
+          photoUrl = await uploadPhotoBlob(p.blob);
+          p.url = photoUrl;
+        }
+        if (photoUrl) photoUrls.push(photoUrl);
       }
       // Always fetch latest comments from DB so concurrent commenters never overwrite each other
       let baseComments = item.comments || [];
@@ -1652,24 +1760,24 @@ function buildCommentsUI(item, kind) {
         baseComments = latestRow.comments;
       }
       const next = baseComments.concat([{
-        author: me.name, author_id: me.id, text: txt, createdAt: Date.now(), ...(photoUrl ? { photo: photoUrl } : {})
+        author: me.name, author_id: me.id, text: txt, createdAt: Date.now(), ...(photoUrls.length ? { photos: photoUrls } : {})
       }]);
-      // Clear draft/photo BEFORE patchItem() because patchItem() triggers renderAll()
+      // Clear draft/photos BEFORE patchItem() because patchItem() triggers renderAll()
       // which immediately rebuilds the comment input from pendingCommentDrafts.
       const prevDraft = pendingCommentDrafts[itemKey];
-      const prevPhoto = pendingCommentPhotos[itemKey];
+      const prevPhotos = pendingCommentPhotos[itemKey];
       delete pendingCommentDrafts[itemKey];
       delete pendingCommentPhotos[itemKey];
       inp.value = '';
       const ok = await patchItem(kind, item.id, { comments: next });
       if (!ok) {
         if (prevDraft !== undefined) pendingCommentDrafts[itemKey] = prevDraft;
-        if (prevPhoto) pendingCommentPhotos[itemKey] = prevPhoto;
+        if (prevPhotos) pendingCommentPhotos[itemKey] = prevPhotos;
         inp.value = prevDraft || txt;
         drawPrev();
         return;
       }
-      if (prevPhoto) URL.revokeObjectURL(prevPhoto.preview);
+      if (prevPhotos) prevPhotos.forEach(p => URL.revokeObjectURL(p.preview));
       showToast('댓글을 등록했어요');
       sendMentionPushes(txt, item.title || 'Quiet Log', kind, item.id);
     } catch (e) {
@@ -1683,11 +1791,11 @@ function buildCommentsUI(item, kind) {
   };
   const send = () => {
     if (pendingCommentCompressing[itemKey]) { showToast('사진을 준비하는 중이에요. 잠시 후 다시 눌러 주세요'); return; }
-    const p = pendingCommentPhotos[itemKey];
+    const arr = pendingCommentPhotos[itemKey] || [];
     const txt = inp.value.trim();
-    if ((!txt && !p) || sending) return;
+    if ((!txt && !arr.length) || sending) return;
     const preview = txt ? `<div style="background:var(--fill);border-radius:10px;padding:10px 12px;font-size:13.5px;white-space:pre-wrap;word-break:break-word">${esc(txt)}</div>` : '';
-    const photoNote = p ? `<div style="font-size:12px;color:var(--muted);margin-top:6px">📎 사진 1장 첨부됨</div>` : '';
+    const photoNote = arr.length ? `<div style="font-size:12px;color:var(--muted);margin-top:6px">📎 사진 ${arr.length}장 첨부됨</div>` : '';
     openSheet(`
       <div class="sheet-head"><h3 class="sheet-title">댓글을 등록할까요?</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
       <div style="margin:6px 0 4px">${preview}${photoNote}</div>
@@ -1984,7 +2092,8 @@ function openNewCommentsSheet() {
     const tLabel = TAB_LABELS[tab] || tab;
     const dt = comment.createdAt ? new Date(comment.createdAt) : null;
     const timeStr = dt ? `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}` : '';
-    const preview = comment.text ? renderLinkedText(comment.text) : '<span style="color:var(--quiet)">📷 사진 댓글</span>';
+    const cPreviewPhotos = getCommentPhotos(comment);
+    const preview = comment.text ? renderLinkedText(comment.text) : `<span style="color:var(--quiet)">📷 ${cPreviewPhotos.length > 1 ? `사진 ${cPreviewPhotos.length}장` : '사진 댓글'}</span>`;
     return `
       <button type="button" class="nc-row" data-idx="${idx}" style="width:100%;text-align:left;padding:11px 12px;border-radius:12px;border:1px solid var(--border);background:var(--card);cursor:pointer;display:flex;flex-direction:column;gap:5px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
@@ -3767,7 +3876,7 @@ function buildUserGuideHTML() {
         row('확인 창', '등록 버튼이나 엔터를 누르면 <b>“댓글을 등록할까요?”</b> 창이 먼저 떠요. 실수로 올라가는 걸 막아 줘요.'),
         row('@멘션', '댓글창에 <b>@</b>만 치면 멤버 <b>이름</b> 목록이 떠서 바로 선택할 수 있어요. 별명이 있는 멤버는 등록 후 <b>@</b> 없이 <b>대표색 별명</b>으로 자동 표시돼요.'),
         row('멘션 알림', '일반 댓글에는 알림이 울리지 않아요. <b>@이름</b>·<b>@별명</b>으로 지목된 멤버와 <b>새 게시글</b>에만 알림이 가요(중복 없음).'),
-        row('사진 첨부', '사진 아이콘으로 첨부하세요. 갤럭시 <b>HEIC(고효율)</b> 사진도 자동 변환·압축돼요.'),
+        row('사진 첨부', '사진 아이콘으로 댓글마다 <b>최대 4장</b>까지 한 번에 고르거나 나눠서 첨부할 수 있어요. 사진은 <b>한 줄 가로 배열</b>로 보이고, 누르면 이전·다음으로 넘겨 볼 수 있어요. 갤럭시 <b>HEIC(고효율)</b> 사진도 자동 변환·압축돼요.'),
         row('수정·삭제', '댓글 오른쪽 <b>⋯</b> 버튼에서 <b>본인이 작성한 글·댓글만</b> 수정·삭제할 수 있어요. 수정해도 알림은 다시 안 가요.'),
         row('접기 보기', '댓글이 5개 이상이면 최근 4개만 먼저 보이고, 위 버튼으로 이전 댓글을 펼쳐요.')
       ].join(''))}
