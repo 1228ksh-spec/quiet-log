@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.184 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.185 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -1574,10 +1574,16 @@ function buildCommentsUI(item, kind) {
     const cPhotos = getCommentPhotos(c);
     let photosHtml = '';
     if (cPhotos.length >= 1) {
-      // v184: ALL comment photos (1~6장) use the same 140px square thumbnail in a horizontal swipe strip.
-      const cpStripStyle = 'display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scroll-snap-type:x mandatory;margin-top:6px;padding-bottom:2px;scrollbar-width:none;overscroll-behavior-x:contain;min-width:0';
+      // v184/v185: ALL comment photos (1~6장) use the same 140px square thumbnail, but the horizontal
+      // swipe strip (.comment-photo-strip) is ONLY for 2+ photos — a 1-photo comment has no scroll
+      // container and no tab-swipe block, so swiping over it switches tabs as expected.
       const cpImgStyle = 'flex:0 0 140px;width:140px;height:140px;border-radius:10px;object-fit:cover;scroll-snap-align:start;cursor:pointer;display:block';
-      photosHtml = `<div class="comment-photo-strip" style="${cpStripStyle}">${cPhotos.map((u, pi) => `<img src="${esc(u)}" class="comment-photo-img" data-pidx="${pi}" style="${cpImgStyle}">`).join('')}</div>`;
+      if (cPhotos.length >= 2) {
+        const cpStripStyle = 'display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scroll-snap-type:x mandatory;margin-top:6px;padding-bottom:2px;scrollbar-width:none;overscroll-behavior-x:contain;min-width:0';
+        photosHtml = `<div class="comment-photo-strip" style="${cpStripStyle}">${cPhotos.map((u, pi) => `<img src="${esc(u)}" class="comment-photo-img" data-pidx="${pi}" style="${cpImgStyle}">`).join('')}</div>`;
+      } else {
+        photosHtml = `<div class="comment-photo-single" style="margin-top:6px;min-width:0"><img src="${esc(cPhotos[0])}" class="comment-photo-img" data-pidx="0" style="${cpImgStyle}"></div>`;
+      }
     }
     bubble.innerHTML = `${c.text ? `<span>${renderLinkedText(c.text)}</span>` : ''}${photosHtml}`;
     bodyWrap.appendChild(bubble);
@@ -1585,7 +1591,8 @@ function buildCommentsUI(item, kind) {
     bubble.querySelectorAll('.comment-photo-img').forEach(img => {
       img.onclick = () => openCommentPhotoLightbox(cName, cPhotos, Number(img.dataset.pidx) || 0);
     });
-    bubble.querySelectorAll('.comment-photo-strip').forEach(strip => blockTabSwipe(strip));
+    // v185: only 2~6 photo comments have .comment-photo-strip; 1-photo comments keep tab swipe working.
+    if (cPhotos.length >= 2) bubble.querySelectorAll('.comment-photo-strip').forEach(strip => blockTabSwipe(strip));
     if (canManage(c.author, c.author_id)) {
       const openEditComment = () => {
         const origPhotos = getCommentPhotos(c);
@@ -3705,8 +3712,9 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
     if (e.touches.length !== 1) { sx = null; return; }
     const tgt = e.target;
     const hasClosest = tgt && typeof tgt.closest === 'function';
-    // v183: never steal a horizontal swipe that starts inside comment photo strips/previews,
+    // v183/v185: never steal a horizontal swipe that starts inside 2~6-photo comment strips or previews,
     // the photo lightbox ([data-no-tab-swipe]), the photo view, or any horizontally scrollable box.
+    // (1-photo comments no longer carry .comment-photo-strip, so their swipes pass through to tab switching.)
     if (hasClosest && tgt.closest('.comment-photo-strip, .comment-photo-preview, [data-no-tab-swipe], .mobile-tabs, input, textarea, select')) {
       ignore = true; sx = null; return;
     }
