@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.189 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.190 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -29,8 +29,8 @@ let showNewCommentsBtn = (() => { try { return localStorage.getItem('ql_show_new
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
-const TAB_LABELS = { meetups: '모임 & 참석', calendar: '캘린더', trips: '여행기록', board: '게시판', bucket: '버킷리스트', notices: '공지사항' };
-const ALL_TABS = ['meetups', 'calendar', 'trips', 'board', 'bucket', 'notices'];
+const TAB_LABELS = { calendar: '캘린더', meetups: '모임 & 참석', board: '게시판', bucket: '버킷리스트', trips: '여행기록', notices: '공지사항' };
+const ALL_TABS = ['calendar', 'meetups', 'board', 'bucket', 'trips', 'notices'];
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
 
 function normalizeDateStr(raw) {
@@ -1175,9 +1175,9 @@ function openV1WelcomeModal(isPreview = false) {
     <div style="display:flex;flex-direction:column;gap:7px">
       ${row('📅', '캘린더', '모임·여행 일정이 한눈에 뜨고, <b>내 폰 캘린더(아이폰·갤럭시·네이버)</b>에 자동 추가할 수 있어요.')}
       ${row('🙋', '모임 · 참석', '<b>참석 / 불참 / 미정</b> 여부를 버튼 한 번에 체크하고 정산·지도까지 함께 관리해요.')}
-      ${row('✈️', '여행기록', '다녀온 여행의 <b>사진·후기·별점 기록</b>을 남겨요. 별점은 평균 점수만 공개돼요.')}
       ${row('💬', '게시판', '<b>자유 주제와 여행 토론</b>, 공개·익명 투표와 사진까지 편하게 올려요.')}
       ${row('⭐', '버킷리스트', '하고 싶은 것·원하는 것을 적어요. <b>하트를 가장 많이 받은 글이 맨 위</b>에 올라가요!')}
+      ${row('✈️', '여행기록', '여행 모임이 끝나면 자동으로 모여요. <b>사진·후기·별점</b>을 기록하고 평균 점수만 공개돼요.')}
       ${row('📌', '공지사항', '모두가 계속 참고할 글을 모아 두는 공간이에요. (상단 이용 가이드 포함)')}
     </div>
     <div class="sheet-actions" style="margin-top:14px">
@@ -3101,9 +3101,17 @@ function renderTrips(root) {
       tripLeftBox.appendChild(rp);
     }
   }
-  root.appendChild(buildTabActionBtn('여행 기록 남기기', openAddTripSheet, tripLeftBox));
+  // v190: 여행기록 탭에서는 새 글쓰기 버튼을 표시하지 않아요. (모임 탭의 여행 모임이 끝나면 자동으로 이곳에 이동)
+  // 미선택·미평가 바로가기 알약만 남긴다.
+  if (tripLeftBox) {
+    const leftBar = document.createElement('div');
+    leftBar.className = 'tab-action-bar';
+    leftBar.style.justifyContent = 'flex-start';
+    leftBar.appendChild(tripLeftBox);
+    root.appendChild(leftBar);
+  }
   if (!trips.length) {
-    root.appendChild(emptyCard('아직 기록된 여행이 없어요. 다녀온 여행을 사진과 함께 남겨 보세요!'));
+    root.appendChild(emptyCard('아직 기록된 여행이 없어요. 모임에 여행 일정을 만들면 끝난 뒤 이곳에 자동으로 기록돼요!'));
     return;
   }
   const list = document.createElement('div');
@@ -3764,7 +3772,7 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
 });
 
 (function setupTabSwipe() {
-  const TAB_ORDER = ['calendar', 'meetups', 'trips', 'board', 'bucket', 'notices'];
+  const TAB_ORDER = ['calendar', 'meetups', 'board', 'bucket', 'trips', 'notices'];
   let sx = null, sy = null, st = 0, ignore = false, trackingH = false;
   const resetMotion = (animate) => {
     const main = document.getElementById('mainArea');
@@ -4044,9 +4052,9 @@ function buildUserGuideHTML() {
 
       ${sec('03', '각 탭 활용하기', [
         row('모임참석', '참석·불참·미정을 버튼 한 번에 체크하고(<b>참석 → 미정 → 대기 → 불참</b> 순 자동 정렬), 정산 완료와 카톡 요약 복사를 할 수 있어요. 국내 장소는 <b>네이버지도</b>, 해외는 <b>구글맵</b>(쉼표 구분 시 각각)으로 열려요.'),
-        row('여행기록', '다녀온 여행 사진과 후기를 남겨요. 참여 멤버만 1~5점 별점을 매길 수 있고, <b>평균 점수만</b> 공개돼요.'),
         row('게시판', '자유롭게 이야기하고 사진 첨부, <b>공개 / 익명 투표</b>도 만들 수 있어요.'),
         row('버킷리스트', '함께 가고·해보고 싶은 일을 모으고 하트(좋아요)로 우선순위를 정해요. 내가 누른 건 채워진 하트로 보이고, 미완료 중 <b>하트 1위</b> 글은 최상단에 강조 표시돼요.'),
+        row('여행기록', '모임 탭에서 만든 여행 모임이 끝나면 자동으로 넘어와요. 사진·후기를 수정할 수 있고, 참여 멤버만 1~5점 별점을 매길 수 있으며 <b>평균 점수만</b> 공개돼요.'),
         row('공지사항', '모두가 계속 참고할 글을 모아 두는 곳이에요. 제목을 누르면 본문이 펼쳐지고, 중요 공지는 상단 카드로 바로 이동해요.')
       ].join(''))}
 
