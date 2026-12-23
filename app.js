@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.179 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.180 (Beta)';
 })();
 
 function clearPushAppBadge() {
