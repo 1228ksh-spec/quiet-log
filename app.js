@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.182 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.183 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -576,6 +576,14 @@ function getCommentPhotos(c) {
   return out;
 }
 
+// v183: keep horizontal swipes inside photo strips / previews / lightboxes from reaching the global tab-swipe handler.
+function blockTabSwipe(el) {
+  if (!el) return;
+  ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(ev => {
+    el.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
+  });
+}
+
 function openCommentPhotoLightbox(cName, photos, startIdx) {
   const list = Array.isArray(photos) ? photos.filter(u => typeof u === 'string' && u) : [];
   if (!list.length) return;
@@ -586,13 +594,15 @@ function openCommentPhotoLightbox(cName, photos, startIdx) {
     const atEnd = cur === list.length - 1;
     openSheet(`
       <div class="sheet-head"><h3 class="sheet-title">${esc(cName)}님의 사진${multi ? ` <span style="font-size:12px;font-weight:700;color:var(--quiet)">${cur + 1} / ${list.length}</span>` : ''}</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-      <img id="clImg" src="${esc(list[cur])}" alt="" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">
-      ${multi ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px">
+      <img id="clImg" data-no-tab-swipe src="${esc(list[cur])}" alt="" style="width:100%;max-height:62vh;object-fit:contain;border-radius:12px;display:block">
+      ${multi ? `<div id="clNav" data-no-tab-swipe style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px">
         <button type="button" class="ghost-btn" data-nav="-1" style="min-height:44px;min-width:88px;justify-content:center${atStart ? ';opacity:.4' : ''}"${atStart ? ' disabled' : ''}>‹ 이전</button>
         <span style="font-size:13px;font-weight:700;color:var(--quiet);white-space:nowrap">${cur + 1} / ${list.length}</span>
         <button type="button" class="ghost-btn" data-nav="1" style="min-height:44px;min-width:88px;justify-content:center${atEnd ? ';opacity:.4' : ''}"${atEnd ? ' disabled' : ''}>다음 ›</button>
       </div>` : ''}
     `, () => {
+      blockTabSwipe(document.getElementById('clImg'));
+      blockTabSwipe(document.getElementById('clNav'));
       sheet.querySelectorAll('[data-nav]').forEach(btn => {
         btn.onclick = () => {
           const nxt = cur + (Number(btn.dataset.nav) || 0);
@@ -1580,6 +1590,7 @@ function buildCommentsUI(item, kind) {
     bubble.querySelectorAll('.comment-photo-img').forEach(img => {
       img.onclick = () => openCommentPhotoLightbox(cName, cPhotos, Number(img.dataset.pidx) || 0);
     });
+    bubble.querySelectorAll('.comment-photo-strip').forEach(strip => blockTabSwipe(strip));
     if (canManage(c.author, c.author_id)) {
       const openEditComment = () => {
         const origPhotos = getCommentPhotos(c);
@@ -1724,7 +1735,10 @@ function buildCommentsUI(item, kind) {
     box.appendChild(row);
   });
   const prevRow = document.createElement('div');
+  prevRow.className = 'comment-photo-preview';
+  prevRow.setAttribute('data-no-tab-swipe', '');
   prevRow.style.cssText = 'display:none;align-items:center;gap:6px;margin-top:4px;overflow-x:auto;padding-bottom:2px;min-width:0';
+  blockTabSwipe(prevRow);
   const form = document.createElement('div');
   form.className = 'comment-form';
   form.innerHTML = `<label class="icon-pill" style="min-width:34px;height:34px;cursor:pointer;flex-shrink:0" title="사진 첨부 (최대 ${MAX_COMMENT_PHOTOS}장)"><svg class="glyph" style="width:16px;height:16px"><use href="#glyph-image"></use></svg><input type="file" accept="image/*" multiple style="display:none"></label><input class="comment-input" placeholder="${esc(me.name)}로 댓글 달기..."><button class="comment-send">등록</button>`;
@@ -3694,9 +3708,25 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
     if (document.getElementById('appShell').hidden) { sx = null; return; }
     if (document.getElementById('sheetBackdrop').classList.contains('open')) { sx = null; return; }
     if (e.touches.length !== 1) { sx = null; return; }
-    const hScroll = e.target.closest('.photo-strip');
-    const canHScroll = hScroll && (hScroll.scrollWidth > hScroll.clientWidth + 4);
-    ignore = canHScroll || !!e.target.closest('.mobile-tabs, input, textarea, select');
+    const tgt = e.target;
+    const hasClosest = tgt && typeof tgt.closest === 'function';
+    // v183: never steal a horizontal swipe that starts inside comment photo strips/previews,
+    // the photo lightbox ([data-no-tab-swipe]), the photo view, or any horizontally scrollable box.
+    if (hasClosest && tgt.closest('.comment-photo-strip, .comment-photo-preview, [data-no-tab-swipe], .mobile-tabs, input, textarea, select')) {
+      ignore = true; sx = null; return;
+    }
+    let hScroll = hasClosest ? tgt.closest('.photo-strip') : null;
+    let canHScroll = !!(hScroll && hScroll.scrollWidth > hScroll.clientWidth + 4);
+    if (!canHScroll && hasClosest) {
+      for (let el = tgt; el && el.nodeType === 1 && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+        if (el.scrollWidth > el.clientWidth + 4) {
+          let ox = '';
+          try { ox = getComputedStyle(el).overflowX; } catch (err) {}
+          if (ox === 'auto' || ox === 'scroll' || ox === 'overlay') { canHScroll = true; break; }
+        }
+      }
+    }
+    ignore = canHScroll;
     if (ignore) { sx = null; return; }
     sx = e.touches[0].clientX;
     sy = e.touches[0].clientY;
