@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.183 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.184 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -1573,16 +1573,11 @@ function buildCommentsUI(item, kind) {
     bubble.style.cssText = `flex:1;min-width:0;background:${hexToRgba(cHex, 0.06)};border:1px solid ${hexToRgba(cHex, 0.22)}`;
     const cPhotos = getCommentPhotos(c);
     let photosHtml = '';
-    if (cPhotos.length === 1) {
-      photosHtml = `<div style="margin-top:6px"><img src="${esc(cPhotos[0])}" class="comment-photo-img" data-pidx="0" style="max-width:200px;max-height:150px;border-radius:10px;object-fit:cover;cursor:pointer;display:block"></div>`;
-    } else if (cPhotos.length > 1) {
-      const pn = cPhotos.length;
-      if (pn >= 5) {
-        photosHtml = `<div class="comment-photo-strip" style="display:flex;gap:4px;overflow-x:auto;-webkit-overflow-scrolling:touch;scroll-snap-type:x mandatory;padding-bottom:2px;scrollbar-width:none;overscroll-behavior-x:contain;margin-top:6px;min-width:0">${cPhotos.map((u, pi) => `<img src="${esc(u)}" class="comment-photo-img" data-pidx="${pi}" style="flex:0 0 calc((100% - 12px) / 3.4);height:76px;border-radius:8px;object-fit:cover;scroll-snap-align:start;cursor:pointer;display:block;min-width:0">`).join('')}</div>`;
-      } else {
-        const ph = pn === 2 ? 96 : pn === 3 ? 80 : 66;
-        photosHtml = `<div class="comment-photo-grid" style="display:grid;grid-template-columns:repeat(${pn}, minmax(0, 1fr));gap:4px;margin-top:6px;min-width:0">${cPhotos.map((u, pi) => `<img src="${esc(u)}" class="comment-photo-img" data-pidx="${pi}" style="width:100%;height:${ph}px;border-radius:8px;object-fit:cover;cursor:pointer;display:block;min-width:0">`).join('')}</div>`;
-      }
+    if (cPhotos.length >= 1) {
+      // v184: ALL comment photos (1~6장) use the same 140px square thumbnail in a horizontal swipe strip.
+      const cpStripStyle = 'display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scroll-snap-type:x mandatory;margin-top:6px;padding-bottom:2px;scrollbar-width:none;overscroll-behavior-x:contain;min-width:0';
+      const cpImgStyle = 'flex:0 0 140px;width:140px;height:140px;border-radius:10px;object-fit:cover;scroll-snap-align:start;cursor:pointer;display:block';
+      photosHtml = `<div class="comment-photo-strip" style="${cpStripStyle}">${cPhotos.map((u, pi) => `<img src="${esc(u)}" class="comment-photo-img" data-pidx="${pi}" style="${cpImgStyle}">`).join('')}</div>`;
     }
     bubble.innerHTML = `${c.text ? `<span>${renderLinkedText(c.text)}</span>` : ''}${photosHtml}`;
     bodyWrap.appendChild(bubble);
