@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.187 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.188 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -4052,7 +4052,7 @@ function getHistoryAwardRows() {
     try { if (typeof window !== 'undefined') { pick(window.badgeAwards); if (!rows.length) pick(window.badge_awards); } } catch {}
   };
   pickAll();
-  return Array.isArray(rows) ? rows.filter(row => row && typeof row === 'object' && row.locked !== true && row.is_locked !== true) : [];
+  return Array.isArray(rows) ? rows.filter(row => row && typeof row === 'object' && row.locked !== true && row.is_locked !== true && row.source !== 'manual') : [];
 }
 
 function historyRowTimestamp(row) {
@@ -4083,10 +4083,7 @@ function historyWinnerNames(row) {
 
 function buildHistoryHTML() {
   const staticMilestones = [
-    { date: '2027-01-01', version: 'v1.0.0', desc: '정식 오픈 예정 (2026년 베타 테스트 글 정리 후 새 출발!)', upcoming: true },
-    { date: '2026-12-23', version: 'v0.9.0.186', desc: '댓글 사진 90일 자동 정리 안내(가이드 빨간 문구), 1장 댓글 탭 스와이프 허용 & 2~6장 가로 스와이프(140px 통일), 생일 축하 DM 팝업, 캘린더 오늘 날짜 슬림화·여행 리본 정렬, 여행기록 탭명 개선' },
-    { date: '2026-12-22', version: 'v0.9.0.172', desc: '웹푸시 30분 만료 패치, v1.0.0 3자리 버전 확정, 모임/버킷 중복 등록 방지, 캘린더 자동 연동 공지·구독 박스, 일반 모임/여행 배지 색상 구분, 제작 과정 로그 PDF 20쪽 완성' },
-    { date: '2026-12-21', version: 'v0.9.0 (Beta)', desc: 'Quiet Log 탄생 · 친구 전용 무료 워크스페이스 배포 (quietlog.vercel.app) · 모임/캘린더/여행기록/게시판/버킷리스트/공지사항 오픈' }
+    { date: '2027-01-01', version: 'v1.0.0', desc: 'Quiet Log 정식 오픈' }
   ];
   const entries = staticMilestones.map(m => ({
     kind: 'milestone', ts: Date.parse(m.date + 'T00:00:00+09:00'), date: m.date,
@@ -4183,7 +4180,7 @@ document.getElementById('settingsBtn').onclick = () => {
       <div style="font-size:11.5px;color:var(--muted);line-height:1.45;margin:-2px 0 6px">댓글 말풍선과 내 이름 등 나를 한눈에 구분하는 고유 색이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.</div>
       <div id="setColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
     </div>
-    <button class="ghost-btn" id="setHistoryBtn" type="button" style="width:100%;justify-content:center">📜 Quiet Log 연혁</button>
+    ${todayLocalYMD() >= '2027-01-01' ? '<button class="ghost-btn" id="setHistoryBtn" type="button" style="width:100%;justify-content:center">📜 Quiet Log 연혁</button>' : ''}
     <div style="text-align:center;font-size:11.5px;color:var(--faint);padding-top:2px;line-height:1.45">Quiet Log <b>${esc(APP_VERSION)}</b><br>${new Date().getFullYear() >= 2027 ? '정식 운영 중 🎉' : '2027.01.01 v1.0.0 정식 오픈 예정'}${isAdmin() ? '<div style="margin-top:6px"><button class="mini-btn" id="previewV1Btn" type="button">🎉 v1.0 오픈 배너 미리보기</button></div>' : ''}</div>
     <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
   `, () => {
