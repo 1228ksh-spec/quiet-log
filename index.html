@@ -534,6 +534,8 @@ button:active { transform: scale(0.97); }
   min-width: 0;
 }
 .comment-author { font-weight: 700; margin-right: 6px; font-size: 12px; }
+.comment-photo-strip { scrollbar-width: none; -ms-overflow-style: none; }
+.comment-photo-strip::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .comment-form {
   display: flex;
   gap: 6px;
@@ -858,6 +860,6 @@ html, body { touch-action: manipulation; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=181"></script>
+<script src="app.js?v=182"></script>
 </body>
 </html>
