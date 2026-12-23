@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.190 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.191 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -1583,6 +1583,42 @@ function memberSwatchStyle(hex, active) {
   const border = active ? '2px solid var(--text)' : white ? '1px solid #CBD5E1' : light ? `1.5px solid ${hexToRgba(hex, 0.55)}` : '2px solid transparent';
   const shadow = active ? '0 0 0 2px var(--card) inset' : 'none';
   return `width:32px;height:32px;border-radius:999px;background:${hex};color:${light ? '#334155' : '#fff'};font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;border:${border};box-shadow:${shadow}`;
+}
+/* v191: 대표색 20색(화이트~블랙) 피커 — ⚙️ 개인 설정에서 내 정보로 이동 */
+function buildProfileColorPicker(box, opts = {}) {
+  if (!box) return null;
+  let pickedColor = me.color || '#9333EA';
+  const drawColors = () => {
+    box.innerHTML = '';
+    MEMBER_COLORS.forEach(c => {
+      const owner = members.find(p => p.id !== me.id && p.color === c.hex);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.hex = c.hex;
+      b.title = owner ? `${c.label} (${owner.name} 사용 중)` : c.label;
+      b.setAttribute('aria-label', `대표색 ${c.label}${owner ? ` (${owner.name} 사용 중)` : ''}`);
+      const active = pickedColor === c.hex;
+      b.style.cssText = `${memberSwatchStyle(c.hex, active)};opacity:${owner ? '0.32' : '1'};cursor:${owner ? 'not-allowed' : 'pointer'}`;
+      if (owner) b.textContent = owner.name.charAt(0);
+      else if (active) b.textContent = '✓';
+      b.onclick = async () => {
+        if (owner) { showToast(`${owner.name} 님이 사용 중인 색이에요`); return; }
+        pickedColor = c.hex;
+        drawColors();
+        me.color = c.hex;
+        const mm = members.find(p => p.id === me.id);
+        if (mm) mm.color = c.hex;
+        renderAll();
+        if (typeof opts.onChange === 'function') opts.onChange(c.hex);
+        const { error } = await sb.from('profiles').update({ color: c.hex }).eq('id', me.id);
+        if (error) { showToast('색상 저장 실패: ' + error.message); await refreshAll(true); return; }
+        showToast('대표 색을 바꿨어요');
+      };
+      box.appendChild(b);
+    });
+  };
+  drawColors();
+  return { redraw: drawColors };
 }
 function memberColorOf(authorName, authorId) {
   const m = members.find(p => (authorId && p.id === authorId) || p.name === authorName);
@@ -4084,9 +4120,9 @@ function buildUserGuideHTML() {
         row('댓글 숫자', '탭에 뜨는 안 읽은 댓글 개수 배지는 ⚙️ 개인 설정에서 언제든 <b>켜짐 / 꺼짐</b>을 바꿀 수 있어요.'),
         row('모아보기', '상단 <b>💬 새 댓글 모아보기</b> 버튼은 기본 <b>꺼짐</b>이에요. ⚙️ 개인 설정에서 켜면 전체 탭의 새 댓글을 최신순으로 한 번에 봐요.'),
         row('아이콘 배지', '아이폰 홈 화면 앱은 새 글·멘션 알림 수만큼 아이콘에 숫자가 뜨고, 앱을 열면 자동으로 지워져요. (갤럭시는 OS 기본 배지)'),
-        row('내 대표 색', '댓글 이름 배지·말풍선·멘션 등 <b>나를 구분하는 고유 색</b>이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.'),
+        row('내 대표 색', '상단 <b>내 정보</b>에서 <b>화이트~블랙 20색</b> 중 하나로 바꿀 수 있어요. 댓글 이름 배지·말풍선·멘션 등 <b>나를 구분하는 고유 색</b>이고, 다른 멤버와 겹치지 않게 고를 수 있어요.'),
         row('화면 테마', '눈이 편한 다크모드와 일반(라이트)모드를 언제든 바꿀 수 있어요.'),
-        row('내 정보', '이름과 생일(MM-DD)을 수정해요. 생일 당일 첫 접속 때는 <b>축하 팝업</b>이 떠요!')
+        row('내 정보', '이름·생일(MM-DD)·<b>대표색(화이트~블랙 20색)</b>을 수정해요. 생일 당일 첫 접속 때는 <b>축하 팝업</b>이 떠요!')
       ].join(''))}
 
       ${sec('08', '보안 & 익명성', [
@@ -4250,10 +4286,14 @@ document.getElementById('settingsBtn').onclick = () => {
         <button class="mini-btn" id="setNcBtnToggle" type="button" style="${showNewCommentsBtn ? 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent)' : ''}">${showNewCommentsBtn ? '켜짐' : '꺼짐'}</button>
       </div>
     </div>
-    <div class="field">
-      <label>🎨 내 대표 색</label>
-      <div style="font-size:11.5px;color:var(--muted);line-height:1.45;margin:-2px 0 6px">댓글 말풍선과 내 이름 등 나를 한눈에 구분하는 고유 색이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.</div>
-      <div id="setColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
+    <div class="mini-section" style="padding:10px 12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div>
+          <div style="font-size:13px;font-weight:700">🎨 내 대표 색</div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:2px">화이트~블랙 20색 · <b>내 정보</b>에서 바꿀 수 있어요</div>
+        </div>
+        <button class="mini-btn" id="setOpenMyInfoBtn" type="button">내 정보</button>
+      </div>
     </div>
     ${todayLocalYMD() >= '2027-01-01' ? '<button class="ghost-btn" id="setHistoryBtn" type="button" style="width:100%;justify-content:center">📜 Quiet Log 연혁</button>' : ''}
     <div style="text-align:center;font-size:11.5px;color:var(--faint);padding-top:2px;line-height:1.45">Quiet Log <b>${esc(APP_VERSION)}</b><br>${new Date().getFullYear() >= 2027 ? '정식 운영 중 🎉' : '2027.01.01 v1.0.0 정식 오픈 예정'}${isAdmin() ? '<div style="margin-top:6px"><button class="mini-btn" id="previewV1Btn" type="button">🎉 v1.0 오픈 배너 미리보기</button></div>' : ''}</div>
@@ -4329,43 +4369,16 @@ document.getElementById('settingsBtn').onclick = () => {
         renderHeaderAndNav();
       };
     }
-    const cpBox = document.getElementById('setColorPick');
-    if (cpBox) {
-      let pickedColor = me.color || '#9333EA';
-      const drawColors = () => {
-        cpBox.innerHTML = '';
-        MEMBER_COLORS.forEach(c => {
-          const owner = members.find(p => p.id !== me.id && p.color === c.hex);
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.title = owner ? `${c.label} (${owner.name} 사용 중)` : c.label;
-          const active = pickedColor === c.hex;
-          b.style.cssText = `${memberSwatchStyle(c.hex, active)};opacity:${owner ? '0.32' : '1'};cursor:${owner ? 'not-allowed' : 'pointer'}`;
-          if (owner) b.textContent = owner.name.charAt(0);
-          else if (active) b.textContent = '✓';
-          b.onclick = async () => {
-            if (owner) { showToast(`${owner.name} 님이 사용 중인 색이에요`); return; }
-            pickedColor = c.hex;
-            drawColors();
-            me.color = c.hex;
-            renderAll();
-            const { error } = await sb.from('profiles').update({ color: c.hex }).eq('id', me.id);
-            if (error) { showToast('색상 저장 실패: ' + error.message); await refreshAll(true); return; }
-            showToast('대표 색을 바꿨어요');
-          };
-          cpBox.appendChild(b);
-        });
-      };
-      drawColors();
-    }
+    const openInfoBtn = document.getElementById('setOpenMyInfoBtn');
+    if (openInfoBtn) openInfoBtn.onclick = () => { closeSheet(); openMyInfoSheet(); };
   });
 };
 
-document.getElementById('membersBtn').onclick = () => {
+function openMyInfoSheet() {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">내 정보</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div style="display:flex;align-items:center;gap:10px">
-      <span class="avatar" style="width:38px;height:38px;font-size:16px;${memberAvatarStyle(me.color || '#9333EA')}">${esc(me.name.charAt(0))}</span>
+      <span class="avatar" id="meInfoAvatar" style="width:38px;height:38px;font-size:16px;${memberAvatarStyle(me.color || '#9333EA')}">${esc(me.name.charAt(0))}</span>
       <div>
         <div style="font-weight:700;font-size:15px">${esc(me.name)} <span class="badge ${isAdmin() ? 'blue' : ''}" style="margin-left:4px">${isAdmin() ? '관리자' : '멤버'}</span></div>
         <div class="item-meta" style="margin-top:2px"><span>${esc(myEmail)}</span></div>
@@ -4373,6 +4386,11 @@ document.getElementById('membersBtn').onclick = () => {
     </div>
     <div class="field"><label>이름 (성 포함 · 앱에는 이름만 표시)</label><input id="meNameInp" placeholder="예: 홍길동" value="${esc(me.full_name || me.name || '')}"></div>
     <div class="field"><label>생일 (MM-DD · 캘린더에 🎂로 표시돼요)</label><input id="meBday" maxlength="5" inputmode="numeric" placeholder="예: 12-28" value="${esc(me.birthday_mmdd || '')}"></div>
+    <div class="field">
+      <label>🎨 대표색 <span style="color:var(--quiet);font-weight:500">(화이트~블랙 20색)</span></label>
+      <div style="font-size:11.5px;color:var(--muted);line-height:1.45;margin:-2px 0 6px">댓글 이름 배지·말풍선·멘션 등 나를 구분하는 고유 색이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.</div>
+      <div id="meInfoColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
+    </div>
     ${(() => {
       const myBdayToday = isTodayMyBirthday();
       const received = myBdayToday ? bdayMsgsToMe() : [];
@@ -4417,6 +4435,13 @@ document.getElementById('membersBtn').onclick = () => {
     </div>` : ''}
     <div class="sheet-actions"><button class="ghost-btn" id="signOutBtn" style="color:#DC2626">로그아웃</button></div>
   `, () => {
+    const meColorBox = document.getElementById('meInfoColorPick');
+    if (meColorBox) buildProfileColorPicker(meColorBox, {
+      onChange: (hex) => {
+        const av = document.getElementById('meInfoAvatar');
+        if (av) av.style.cssText = `width:38px;height:38px;font-size:16px;${memberAvatarStyle(hex)}`;
+      }
+    });
     const meInboxBtn = document.getElementById('meBdayInboxBtn');
     if (meInboxBtn) meInboxBtn.onclick = () => { closeSheet(); openBirthdayInboxSheet(bdayMsgsToMe()); };
     sheet.querySelectorAll('[data-me-bday-send]').forEach(b => {
@@ -4648,7 +4673,8 @@ document.getElementById('membersBtn').onclick = () => {
       showAuth('signin');
     };
   });
-};
+}
+document.getElementById('membersBtn').onclick = openMyInfoSheet;
 
 function openAddMeetupSheet(prefillDate) {
   const d = new Date(); d.setDate(d.getDate() + 7);
