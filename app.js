@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.186 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.187 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -4041,6 +4041,104 @@ function openUserGuideSheet() {
   bindGuideAccordions(sheet);
 }
 
+function getHistoryAwardRows() {
+  let rows = [];
+  const pick = (value) => { if (Array.isArray(value) && value.length) rows = value; };
+  const pickAll = () => {
+    try { if (typeof state !== 'undefined' && state) { pick(state.badgeAwards); if (!rows.length) pick(state.badge_awards); } } catch {}
+    try { if (typeof window !== 'undefined' && window.state) { pick(window.state.badgeAwards); if (!rows.length) pick(window.state.badge_awards); } } catch {}
+    try { if (typeof badgeAwards !== 'undefined') pick(badgeAwards); } catch {}
+    try { if (typeof badge_awards !== 'undefined') pick(badge_awards); } catch {}
+    try { if (typeof window !== 'undefined') { pick(window.badgeAwards); if (!rows.length) pick(window.badge_awards); } } catch {}
+  };
+  pickAll();
+  return Array.isArray(rows) ? rows.filter(row => row && typeof row === 'object' && row.locked !== true && row.is_locked !== true) : [];
+}
+
+function historyRowTimestamp(row) {
+  const raw = row && (row.created_at != null ? row.created_at : (row.awarded_at != null ? row.awarded_at : (row.date != null ? row.date : '')));
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw < 1e12 ? raw * 1000 : raw;
+  const s = String(raw || '').trim();
+  if (!s) return 0;
+  if (/^\d+$/.test(s)) { const n = Number(s); return n < 1e12 ? n * 1000 : n; }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return Date.parse(s + 'T00:00:00+09:00');
+  const parsed = Date.parse(s);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function formatHistoryDate(ts) {
+  if (!Number.isFinite(ts) || ts <= 0) return '';
+  const d = new Date(ts + 9 * 3600 * 1000);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
+
+function historyWinnerNames(row) {
+  const list = Array.isArray(row && row.winners) ? row.winners : [];
+  return list.map(w => {
+    if (typeof w === 'string') return w.trim();
+    if (w && typeof w === 'object') return String(w.name || w.full_name || '').trim();
+    return '';
+  }).filter(Boolean);
+}
+
+function buildHistoryHTML() {
+  const staticMilestones = [
+    { date: '2027-01-01', version: 'v1.0.0', desc: '정식 오픈 예정 (2026년 베타 테스트 글 정리 후 새 출발!)', upcoming: true },
+    { date: '2026-12-23', version: 'v0.9.0.186', desc: '댓글 사진 90일 자동 정리 안내(가이드 빨간 문구), 1장 댓글 탭 스와이프 허용 & 2~6장 가로 스와이프(140px 통일), 생일 축하 DM 팝업, 캘린더 오늘 날짜 슬림화·여행 리본 정렬, 여행기록 탭명 개선' },
+    { date: '2026-12-22', version: 'v0.9.0.172', desc: '웹푸시 30분 만료 패치, v1.0.0 3자리 버전 확정, 모임/버킷 중복 등록 방지, 캘린더 자동 연동 공지·구독 박스, 일반 모임/여행 배지 색상 구분, 제작 과정 로그 PDF 20쪽 완성' },
+    { date: '2026-12-21', version: 'v0.9.0 (Beta)', desc: 'Quiet Log 탄생 · 친구 전용 무료 워크스페이스 배포 (quietlog.vercel.app) · 모임/캘린더/여행기록/게시판/버킷리스트/공지사항 오픈' }
+  ];
+  const entries = staticMilestones.map(m => ({
+    kind: 'milestone', ts: Date.parse(m.date + 'T00:00:00+09:00'), date: m.date,
+    version: m.version, desc: m.desc, upcoming: !!m.upcoming
+  }));
+  getHistoryAwardRows().forEach((row, idx) => {
+    const badgeText = String(row.badge_text || row.badgeText || '').trim();
+    const periodLabel = String(row.period_label || row.periodLabel || '').trim();
+    const winners = historyWinnerNames(row);
+    if (!badgeText && !periodLabel && !winners.length) return;
+    const ts = historyRowTimestamp(row);
+    entries.push({
+      kind: 'award', ts, date: formatHistoryDate(ts), badgeText, periodLabel, winners,
+      key: String(row.id || idx)
+    });
+  });
+  entries.sort((a, b) => (b.ts - a.ts));
+  const cards = entries.map(e => {
+    if (e.kind === 'award') {
+      return `
+        <div class="history-item history-award" style="border:1.5px solid var(--accent);border-radius:14px;background:var(--accent-soft);padding:12px 14px;display:flex;flex-direction:column;gap:5px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <span style="font-size:12.5px;font-weight:800;color:var(--accent)">🎉 ${esc(e.date)}</span>
+            <span style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:var(--card);color:var(--accent);border:1px solid var(--border)">🏆 수상</span>
+          </div>
+          ${e.badgeText ? `<div style="font-size:14px;font-weight:800;color:var(--text);line-height:1.4">${esc(e.badgeText)}</div>` : ''}
+          ${e.periodLabel ? `<div style="font-size:12px;font-weight:600;color:var(--quiet);line-height:1.45">${esc(e.periodLabel)}</div>` : ''}
+          ${e.winners.length ? `<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:1px"><span style="font-size:11px;font-weight:700;color:var(--quiet)">수상자</span>${e.winners.map(name => `<span style="font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:var(--card);border:1px solid var(--border);color:var(--text)">${esc(name)}</span>`).join('')}</div>` : ''}
+        </div>`;
+    }
+    return `
+      <div class="history-item" style="border:${e.upcoming ? '1.5px solid var(--accent)' : '1px solid var(--border)'};border-radius:14px;background:${e.upcoming ? 'var(--accent-soft)' : 'var(--card)'};padding:12px 14px;display:flex;flex-direction:column;gap:6px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:${e.upcoming ? 'var(--accent)' : 'var(--text)'}"><span style="width:6px;height:6px;border-radius:999px;background:var(--accent);display:inline-block"></span>${esc(e.date)}</span>
+          <span style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:${e.upcoming ? 'var(--accent)' : 'var(--accent-soft)'};color:${e.upcoming ? 'var(--on-accent)' : 'var(--accent)'}">${esc(e.version)}</span>
+        </div>
+        <div style="font-size:13px;color:var(--text);line-height:1.55">${esc(e.desc)}</div>
+      </div>`;
+  }).join('');
+  return `
+    <p style="margin:0;font-size:13px;color:var(--quiet);line-height:1.5">Quiet Log의 업데이트와 함께한 순간들을 최신순으로 모았어요.</p>
+    <div class="history-list" style="display:flex;flex-direction:column;gap:9px">${cards}</div>`;
+}
+
+function openHistorySheet() {
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">📜 Quiet Log 연혁</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    ${buildHistoryHTML()}
+    <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
+  `);
+}
+
 document.getElementById('settingsBtn').onclick = () => {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">⚙️ 개인 설정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
@@ -4085,12 +4183,12 @@ document.getElementById('settingsBtn').onclick = () => {
       <div style="font-size:11.5px;color:var(--muted);line-height:1.45;margin:-2px 0 6px">댓글 말풍선과 내 이름 등 나를 한눈에 구분하는 고유 색이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.</div>
       <div id="setColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
     </div>
-    <button class="ghost-btn" id="setGuideBtn" type="button" style="width:100%;justify-content:center">📖 Quiet Log 이용 가이드 보기</button>
+    <button class="ghost-btn" id="setHistoryBtn" type="button" style="width:100%;justify-content:center">📜 Quiet Log 연혁</button>
     <div style="text-align:center;font-size:11.5px;color:var(--faint);padding-top:2px;line-height:1.45">Quiet Log <b>${esc(APP_VERSION)}</b><br>${new Date().getFullYear() >= 2027 ? '정식 운영 중 🎉' : '2027.01.01 v1.0.0 정식 오픈 예정'}${isAdmin() ? '<div style="margin-top:6px"><button class="mini-btn" id="previewV1Btn" type="button">🎉 v1.0 오픈 배너 미리보기</button></div>' : ''}</div>
     <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
   `, () => {
-    const gBtn = document.getElementById('setGuideBtn');
-    if (gBtn) gBtn.onclick = () => openUserGuideSheet();
+    const hBtn = document.getElementById('setHistoryBtn');
+    if (hBtn) hBtn.onclick = () => openHistorySheet();
     const pv1Btn = document.getElementById('previewV1Btn');
     if (pv1Btn) pv1Btn.onclick = () => { closeSheet(); openV1WelcomeModal(true); };
     const pBtn = document.getElementById('setPushBtn');

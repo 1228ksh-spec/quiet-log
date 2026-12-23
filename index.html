@@ -585,15 +585,15 @@ button:active { transform: scale(0.97); }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .cal-dow { text-align: center; font-size: 11.5px; font-weight: 600; color: var(--quiet); padding: 6px 0; }
 .cal-cell {
-  min-width: 0; min-height: 52px; border-radius: 10px; padding: 5px; display: flex; flex-direction: column;
-  align-items: flex-start; gap: 3px; border: 1px solid transparent;
+  min-width: 0; min-height: 52px; border-radius: 10px; padding: 3px 5px; display: flex; flex-direction: column;
+  align-items: flex-start; gap: 1px; border: 1px solid transparent;
 }
-.cal-cell.today { border: 1px solid transparent; background: var(--accent-soft); box-shadow: inset 0 0 0 0.5px var(--accent); padding: 5px; }
+.cal-cell.today { border: 1px solid transparent; background: var(--accent-soft); box-shadow: inset 0 0 0 0.5px var(--accent); padding: 3px 5px; }
 .cal-cell.has-event { background: #F3F4F6; }
 .cal-cell.has-event:not(.today):not(.birthday) { border-color: rgba(17, 24, 39, 0.06); }
 html.dark .cal-cell.has-event { background: rgba(255, 255, 255, 0.07); }
 html.dark .cal-cell.has-event:not(.today):not(.birthday) { border-color: rgba(255, 255, 255, 0.07); }
-.cal-day { font-size: 12px; font-weight: 600; height: 22px; display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.cal-day { font-size: 12px; font-weight: 600; height: 15px; display: inline-flex; align-items: center; gap: 2px; flex: none; line-height: 1; }
 .cal-day-num { display: inline-flex; align-items: center; }
 .cal-cell.today .cal-day { color: var(--accent) !important; font-weight: 800; font-size: 12.5px; }
 .cal-cell.today .cal-day-num {
@@ -860,6 +860,6 @@ html, body { touch-action: manipulation; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=186"></script>
+<script src="app.js?v=187"></script>
 </body>
 </html>
