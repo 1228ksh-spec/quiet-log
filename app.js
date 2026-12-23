@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.188 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.189 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -69,7 +69,8 @@ function highlightMemberMentions(escapedSegment) {
     const rawName = token.startsWith('@') ? token.slice(1) : token;
     const info = aliasMap.get(rawName);
     if (!info) return prefix + token;
-    return `${prefix}<span style="color:${info.color};font-weight:700">${esc(info.display)}</span>`;
+    const textColor = memberTextColor(info.color);
+    return `${prefix}<span style="color:${textColor};font-weight:700">${esc(info.display)}</span>`;
   });
 }
 
@@ -488,7 +489,7 @@ async function refreshAll(silent) {
     if (mine) me = mine;
     if (me && !me.color) {
       const used = new Set(members.filter(p => p.id !== me.id && p.color).map(p => p.color));
-      const free = MEMBER_COLORS.find(c => !used.has(c.hex));
+      const free = MEMBER_COLORS.find(c => !used.has(c.hex) && AUTO_MEMBER_COLORS.includes(c.hex)) || MEMBER_COLORS.find(c => !used.has(c.hex));
       if (free) {
         const { error } = await sb.from('profiles').update({ color: free.hex }).eq('id', me.id);
         if (!error) {
@@ -932,12 +933,12 @@ function bdayMsgTimeLabel(ts) {
 }
 function bdayNameBadgeHtml(name, userId) {
   const cHex = memberColorOf(name, userId);
-  return `<span class="bday-name-badge" style="display:inline-flex;align-items:center;justify-content:center;padding:5px 9px;border-radius:10px;background:${hexToRgba(cHex, 0.14)};border:1px solid ${hexToRgba(cHex, 0.32)};color:${cHex};font-weight:700;font-size:12px;line-height:1.2;white-space:nowrap">${esc(name)}</span>`;
+  return `<span class="bday-name-badge" style="display:inline-flex;align-items:center;justify-content:center;padding:5px 9px;border-radius:10px;${memberChipStyle(cHex)};font-weight:700;font-size:12px;line-height:1.2;white-space:nowrap">${esc(name)}</span>`;
 }
 function bdayLetterHtml(m) {
   const senderName = displayAuthor(m.from_name, m.from_user_id);
   const cHex = memberColorOf(senderName, m.from_user_id);
-  return `<div style="display:flex;flex-direction:column;gap:7px;padding:12px 13px;border-radius:14px;background:linear-gradient(135deg, ${hexToRgba(cHex, 0.12)}, var(--card));border:1px solid ${hexToRgba(cHex, 0.3)};text-align:left">
+  return `<div style="display:flex;flex-direction:column;gap:7px;padding:12px 13px;border-radius:14px;${memberCardStyle(cHex)};text-align:left">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
       ${bdayNameBadgeHtml(senderName, m.from_user_id)}
       <span style="font-size:11px;color:var(--faint);font-weight:600;white-space:nowrap">${esc(bdayMsgTimeLabel(m.created_at))}</span>
@@ -1073,7 +1074,7 @@ function openBirthdayComposerSheet(toUser) {
   const prevHtml = prevSent.length
     ? `<div style="margin-bottom:2px">
         <div style="font-size:11.5px;font-weight:700;color:var(--quiet);margin-bottom:6px">보낸 메시지 ${prevSent.length}통</div>
-        <div style="display:flex;flex-direction:column;gap:6px">${prevSent.map(m => `<div style="padding:9px 11px;border-radius:12px;background:${hexToRgba(cHex, 0.08)};border:1px solid ${hexToRgba(cHex, 0.24)};font-size:13px;color:var(--text);line-height:1.5;white-space:pre-wrap;word-break:break-word">${esc(m.message)}<div style="font-size:10.5px;color:var(--faint);margin-top:3px">${esc(bdayMsgTimeLabel(m.created_at))}${m.is_read ? ' · 읽음' : ' · 전송됨'}</div></div>`).join('')}</div>
+        <div style="display:flex;flex-direction:column;gap:6px">${prevSent.map(m => `<div style="padding:9px 11px;border-radius:12px;${memberBubbleStyle(cHex)};font-size:13px;color:var(--text);line-height:1.5;white-space:pre-wrap;word-break:break-word">${esc(m.message)}<div style="font-size:10.5px;color:var(--faint);margin-top:3px">${esc(bdayMsgTimeLabel(m.created_at))}${m.is_read ? ' · 읽음' : ' · 전송됨'}</div></div>`).join('')}</div>
       </div>`
     : '';
   openSheet(`
@@ -1497,25 +1498,91 @@ function endPickingFile(delayMs = 1500) {
   pickingFileTimer = setTimeout(() => { pickingFile = false; pickingFileTimer = null; }, delayMs);
 }
 
+// v189: full spectrum from White (#FFFFFF) to Black (#111827) + legacy colors kept for existing members
 const MEMBER_COLORS = [
-  { hex: '#9333EA', label: '퍼플' },
-  { hex: '#059669', label: '에메랄드' },
+  // Neutral spectrum (밝은 색 → 어두운 색)
+  { hex: '#FFFFFF', label: '화이트' },
+  { hex: '#94A3B8', label: '라이트 그레이' },
+  { hex: '#475569', label: '슬레이트' },
+  { hex: '#334155', label: '차콜' },
+  { hex: '#111827', label: '블랙' },
+  // Full color spectrum
+  { hex: '#DC2626', label: '레드' },
   { hex: '#EA580C', label: '오렌지' },
-  { hex: '#2563EB', label: '블루' },
-  { hex: '#E11D48', label: '로즈' },
   { hex: '#D97706', label: '앰버' },
-  { hex: '#0D9488', label: '틸' },
-  { hex: '#DB2777', label: '핑크' },
+  { hex: '#CA8A04', label: '골드' },
   { hex: '#65A30D', label: '라임' },
-  { hex: '#92400E', label: '브라운' },
+  { hex: '#059669', label: '에메랄드' },
+  { hex: '#0D9488', label: '틸' },
   { hex: '#0284C7', label: '스카이' },
-  { hex: '#4F46E5', label: '인디고' }
+  { hex: '#2563EB', label: '블루' },
+  { hex: '#4F46E5', label: '인디고' },
+  { hex: '#7C3AED', label: '바이올렛' },
+  { hex: '#9333EA', label: '퍼플' },
+  { hex: '#DB2777', label: '핑크' },
+  { hex: '#E11D48', label: '로즈' },
+  { hex: '#92400E', label: '브라운' }
 ];
+// v189: keep the original auto-assignment priority (legacy 12 colors, White/neutral never auto-picked first)
+const AUTO_MEMBER_COLORS = ['#9333EA', '#059669', '#EA580C', '#2563EB', '#E11D48', '#D97706', '#0D9488', '#DB2777', '#65A30D', '#92400E', '#0284C7', '#4F46E5'];
 function hexToRgba(hex, a) {
   const h = (hex || '').replace('#', '');
   if (h.length !== 6) return `rgba(79,70,229,${a})`;
   const n = parseInt(h, 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+/* v189 readability guard for White (#FFFFFF) & very light signature colors */
+function memberColorLuminance(hex) {
+  const h = (hex || '').replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(h)) return 0;
+  const lin = [0, 2, 4].map(i => {
+    const v = parseInt(h.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+function isWhiteMemberColor(hex) {
+  return (hex || '').replace('#', '').toUpperCase() === 'FFFFFF' || memberColorLuminance(hex) > 0.75;
+}
+// contrast with white below ~3:1 (화이트 · 라이트 그레이 · 골드) → needs dark ink or dark chip
+function isLightMemberColor(hex) {
+  return memberColorLuminance(hex) > 0.30;
+}
+function memberTextColor(hex) {
+  return isLightMemberColor(hex) ? 'var(--member-ink)' : hex;
+}
+function memberChipColors(hex) {
+  if (isWhiteMemberColor(hex)) return { bg: 'var(--member-white-bg)', fg: 'var(--member-white-fg)', border: 'var(--member-white-border)' };
+  if (isLightMemberColor(hex)) return { bg: hexToRgba(hex, 0.16), fg: 'var(--member-ink)', border: hexToRgba(hex, 0.55) };
+  return { bg: hexToRgba(hex, 0.14), fg: hex, border: hexToRgba(hex, 0.32) };
+}
+// name badge / pill: white gets a crisp dark backing chip (#334155 bg + #FFFFFF text in light mode)
+function memberChipStyle(hex) {
+  const c = memberChipColors(hex);
+  return `background:${c.bg};border:1px solid ${c.border};color:${c.fg}`;
+}
+// comment bubble: visible ring instead of an invisible white-on-white tint
+function memberBubbleStyle(hex) {
+  if (isWhiteMemberColor(hex)) return 'background:var(--member-white-bubble-bg);border:1px solid var(--member-white-border)';
+  if (isLightMemberColor(hex)) return `background:${hexToRgba(hex, 0.08)};border:1px solid ${hexToRgba(hex, 0.45)}`;
+  return `background:${hexToRgba(hex, 0.06)};border:1px solid ${hexToRgba(hex, 0.22)}`;
+}
+function memberCardStyle(hex) {
+  if (isWhiteMemberColor(hex)) return 'background:linear-gradient(135deg, var(--member-white-bubble-bg), var(--card));border:1px solid var(--member-white-border)';
+  if (isLightMemberColor(hex)) return `background:linear-gradient(135deg, ${hexToRgba(hex, 0.14)}, var(--card));border:1px solid ${hexToRgba(hex, 0.5)}`;
+  return `background:linear-gradient(135deg, ${hexToRgba(hex, 0.12)}, var(--card));border:1px solid ${hexToRgba(hex, 0.3)}`;
+}
+function memberAvatarStyle(hex) {
+  if (isWhiteMemberColor(hex)) return 'background:var(--member-white-bg);color:var(--member-white-fg);border:1.5px solid var(--member-ring)';
+  if (isLightMemberColor(hex)) return `background:${hexToRgba(hex, 0.16)};color:var(--member-ink);border:1.5px solid ${hexToRgba(hex, 0.55)}`;
+  return `background:${hexToRgba(hex, 0.14)};color:${hex}`;
+}
+function memberSwatchStyle(hex, active) {
+  const light = isLightMemberColor(hex);
+  const white = isWhiteMemberColor(hex);
+  const border = active ? '2px solid var(--text)' : white ? '1px solid #CBD5E1' : light ? `1.5px solid ${hexToRgba(hex, 0.55)}` : '2px solid transparent';
+  const shadow = active ? '0 0 0 2px var(--card) inset' : 'none';
+  return `width:32px;height:32px;border-radius:999px;background:${hex};color:${light ? '#334155' : '#fff'};font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;border:${border};box-shadow:${shadow}`;
 }
 function memberColorOf(authorName, authorId) {
   const m = members.find(p => (authorId && p.id === authorId) || p.name === authorName);
@@ -1559,18 +1626,17 @@ function buildCommentsUI(item, kind) {
     row.className = 'comment-item';
     const cName = displayAuthor(c.author, c.author_id);
     const cHex = memberColorOf(cName, c.author_id);
-    const nameColor = cHex;
     row.style.cssText = 'display:flex;flex-direction:row;align-items:center;gap:6px';
     const nameBadge = document.createElement('span');
     nameBadge.className = 'comment-author';
-    nameBadge.style.cssText = `flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;padding:5px 9px;border-radius:10px;background:${hexToRgba(cHex, 0.14)};border:1px solid ${hexToRgba(cHex, 0.32)};color:${nameColor};font-weight:700;font-size:12px;line-height:1.2;white-space:nowrap`;
+    nameBadge.style.cssText = `flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;padding:5px 9px;border-radius:10px;${memberChipStyle(cHex)};font-weight:700;font-size:12px;line-height:1.2;white-space:nowrap`;
     nameBadge.textContent = cName;
     row.appendChild(nameBadge);
     const bodyWrap = document.createElement('div');
     bodyWrap.style.cssText = 'flex:1;min-width:0;display:flex;align-items:center;gap:4px';
     const bubble = document.createElement('div');
     bubble.className = 'comment-bubble';
-    bubble.style.cssText = `flex:1;min-width:0;background:${hexToRgba(cHex, 0.06)};border:1px solid ${hexToRgba(cHex, 0.22)}`;
+    bubble.style.cssText = `flex:1;min-width:0;${memberBubbleStyle(cHex)}`;
     const cPhotos = getCommentPhotos(c);
     let photosHtml = '';
     if (cPhotos.length >= 1) {
@@ -1925,7 +1991,7 @@ function buildCommentsUI(item, kind) {
       const col = memberColorOf(p.name, p.id);
       const chip = document.createElement('button');
       chip.type = 'button';
-      chip.style.cssText = `padding:4px 10px;border-radius:999px;border:1px solid ${hexToRgba(col, 0.35)};background:${hexToRgba(col, 0.12)};color:${col};font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap`;
+      chip.style.cssText = `padding:4px 10px;border-radius:999px;${memberChipStyle(col)};font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap`;
       chip.textContent = sh;
       chip.onmousedown = (e) => e.preventDefault();
       chip.onclick = () => {
@@ -2198,7 +2264,7 @@ function openNewCommentsSheet() {
           <span style="font-size:11px;color:var(--quiet);flex-shrink:0">${esc(timeStr)}</span>
         </div>
         <div style="display:flex;align-items:flex-start;gap:6px">
-          <span style="flex-shrink:0;padding:2px 7px;border-radius:8px;background:${hexToRgba(cHex, 0.14)};border:1px solid ${hexToRgba(cHex, 0.3)};color:${cHex};font-size:11px;font-weight:700">${esc(cName)}</span>
+          <span style="flex-shrink:0;padding:2px 7px;border-radius:8px;${memberChipStyle(cHex)};font-size:11px;font-weight:700">${esc(cName)}</span>
           <span style="font-size:13px;color:var(--text);line-height:1.4;min-width:0;flex:1;word-break:break-word">${preview}</span>
         </div>
       </button>
@@ -2311,9 +2377,10 @@ function renderHeaderAndNav() {
     const myHex = me.color || '#9333EA';
     const myBtn = myLbl.closest('button');
     if (myBtn) {
-      myBtn.style.background = hexToRgba(myHex, 0.12);
-      myBtn.style.color = myHex;
-      myBtn.style.borderColor = hexToRgba(myHex, 0.3);
+      const mc = memberChipColors(myHex);
+      myBtn.style.background = mc.bg;
+      myBtn.style.color = mc.fg;
+      myBtn.style.borderColor = mc.border;
     }
   }
 
@@ -4265,7 +4332,7 @@ document.getElementById('settingsBtn').onclick = () => {
           b.type = 'button';
           b.title = owner ? `${c.label} (${owner.name} 사용 중)` : c.label;
           const active = pickedColor === c.hex;
-          b.style.cssText = `width:32px;height:32px;border-radius:999px;background:${c.hex};color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;border:2px solid ${active ? 'var(--text)' : 'transparent'};box-shadow:${active ? '0 0 0 2px var(--card) inset' : 'none'};opacity:${owner ? '0.32' : '1'};cursor:${owner ? 'not-allowed' : 'pointer'}`;
+          b.style.cssText = `${memberSwatchStyle(c.hex, active)};opacity:${owner ? '0.32' : '1'};cursor:${owner ? 'not-allowed' : 'pointer'}`;
           if (owner) b.textContent = owner.name.charAt(0);
           else if (active) b.textContent = '✓';
           b.onclick = async () => {
@@ -4290,7 +4357,7 @@ document.getElementById('membersBtn').onclick = () => {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">내 정보</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div style="display:flex;align-items:center;gap:10px">
-      <span class="avatar" style="width:38px;height:38px;font-size:16px;background:${hexToRgba(me.color || '#9333EA', 0.14)};color:${esc(me.color || '#9333EA')}">${esc(me.name.charAt(0))}</span>
+      <span class="avatar" style="width:38px;height:38px;font-size:16px;${memberAvatarStyle(me.color || '#9333EA')}">${esc(me.name.charAt(0))}</span>
       <div>
         <div style="font-weight:700;font-size:15px">${esc(me.name)} <span class="badge ${isAdmin() ? 'blue' : ''}" style="margin-left:4px">${isAdmin() ? '관리자' : '멤버'}</span></div>
         <div class="item-meta" style="margin-top:2px"><span>${esc(myEmail)}</span></div>
