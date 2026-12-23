@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.177 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.178 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -2873,20 +2873,14 @@ function renderTrips(root) {
     attRow.className = 'attendees';
     const allNames = members.length ? members.map(p => p.name) : [me.name];
     const joinedSet = new Set(validTripMembers);
-    const sortedTripNames = allNames.slice().sort((a, b) => {
-      const ra = joinedSet.has(a) ? 0 : (tripPast ? 2 : 1);
-      const rb = joinedSet.has(b) ? 0 : (tripPast ? 2 : 1);
-      return ra - rb;
-    });
+    const sortedTripNames = allNames.slice().sort((a, b) => (joinedSet.has(a) ? 0 : 1) - (joinedSet.has(b) ? 0 : 1));
     sortedTripNames.forEach(n => {
       const btn = document.createElement('button');
       btn.type = 'button';
       const joined = joinedSet.has(n);
-      btn.className = joined ? 'att-pill yes' : tripPast ? 'att-pill no' : 'att-pill';
-      btn.style.cssText = (joined || tripPast)
-        ? 'cursor:pointer;border:none'
-        : 'cursor:pointer;border:1px solid var(--border);background:var(--ground);color:var(--quiet)';
-      btn.textContent = joined ? `✓ ${n} · 참석` : tripPast ? `${n} · 불참` : `${n} · 대기`;
+      btn.className = joined ? 'att-pill yes' : 'att-pill no';
+      btn.style.cssText = 'cursor:pointer;border:none';
+      btn.textContent = joined ? `✓ ${n} · 참석` : `${n} · 불참`;
       btn.onclick = async () => {
         const next = joined
           ? validTripMembers.filter(x => x !== n)
