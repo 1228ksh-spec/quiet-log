@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.192 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.193 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -31,6 +31,8 @@ document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: 
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
 const TAB_LABELS = { calendar: '캘린더', meetups: '모임 & 참석', board: '게시판', bucket: '버킷리스트', trips: '여행기록', notices: '공지사항' };
 const ALL_TABS = ['calendar', 'meetups', 'board', 'bucket', 'trips', 'notices'];
+// Reserved tab_reads key: stores the '댓글 모두 읽음' (collector) baseline so it syncs across devices/browsers.
+const NC_BASELINE_TAB = '_nc_baseline';
 const TABLE_OF = { meetups: 'meetups', trips: 'trips', board: 'board_posts', bucket: 'bucket_items' };
 
 function normalizeDateStr(raw) {
@@ -794,10 +796,15 @@ async function enterApp(user) {
   const reads = readsRes && readsRes.data;
   const now = Date.now();
   if (!reads || !reads.length) {
+    // First-ever visit: seed every tab as seen now, plus the collector baseline.
     seenTabs = Object.fromEntries(ALL_TABS.map(t => [t, now]));
-    sb.from('tab_reads').upsert(ALL_TABS.map(t => ({ user_id: me.id, tab: t, last_seen: now }))).then(() => {});
+    setCollectorBaseline(now);
+    const seed = ALL_TABS.map(t => ({ user_id: me.id, tab: t, last_seen: now }));
+    seed.push({ user_id: me.id, tab: NC_BASELINE_TAB, last_seen: collectorBaseline || now });
+    sb.from('tab_reads').upsert(seed).then(() => {});
   } else {
-    seenTabs = Object.fromEntries(reads.map(r => [r.tab, Number(r.last_seen)]));
+    seenTabs = Object.fromEntries(ALL_TABS.map(t => [t, 0]));
+    applyTabReads(reads);
   }
   saveBootCache();
   renderAll();
@@ -817,6 +824,35 @@ async function markTabSeen(tab) {
   seenTabs[tab] = now; // synchronous: badges clear on the very next render
   saveBootCache();
   try { await sb.from('tab_reads').upsert({ user_id: me.id, tab, last_seen: now }); } catch {}
+}
+
+// Merge server tab_reads rows into local state (monotonic: a read marker only moves forward).
+function applyTabReads(reads) {
+  let changed = false;
+  if (!Array.isArray(reads)) return changed;
+  reads.forEach(r => {
+    if (!r || !r.tab) return;
+    const last = Number(r.last_seen) || 0;
+    if (r.tab === NC_BASELINE_TAB) {
+      if (setCollectorBaseline(last)) changed = true;
+    } else if (ALL_TABS.includes(r.tab) && last > (seenTabs[r.tab] || 0)) {
+      seenTabs[r.tab] = last;
+      changed = true;
+    }
+  });
+  return changed;
+}
+
+// Pull the latest server read markers (called on boot and whenever the app comes back to the screen).
+async function refreshTabReads() {
+  if (!me) return false;
+  try {
+    const { data, error } = await sb.from('tab_reads').select('*').eq('user_id', me.id);
+    if (error || !Array.isArray(data)) return false;
+    const changed = applyTabReads(data);
+    if (changed) saveBootCache();
+    return changed;
+  } catch { return false; }
 }
 
 function isAdmin() { return !!(me && me.role === 'admin'); }
@@ -2333,16 +2369,29 @@ function markItemCommentsSeen(tab, itemId) {
 function loadCollectorBaseline() {
   try {
     const raw = Number(localStorage.getItem('ql_nc_baseline_v1') || 0);
-    if (raw > 0) return raw;
-    const init = Date.now();
-    localStorage.setItem('ql_nc_baseline_v1', String(init));
-    return init;
-  } catch { return Date.now(); }
+    return raw > 0 ? raw : 0;
+  } catch { return 0; }
 }
 let collectorBaseline = loadCollectorBaseline();
-function markAllCollectorRead() {
-  collectorBaseline = Date.now();
+function setCollectorBaseline(ts) {
+  const v = Number(ts) || 0;
+  if (v <= collectorBaseline) return false;
+  collectorBaseline = v;
   try { localStorage.setItem('ql_nc_baseline_v1', String(collectorBaseline)); } catch {}
+  return true;
+}
+function markAllCollectorRead() {
+  const now = Date.now();
+  if (now > collectorBaseline) setCollectorBaseline(now);
+  // v193: sync the read-all moment to Supabase tab_reads so PC ↔ iPhone ↔ Safari ↔ PWA stay read.
+  // (Even if this row were rejected, the per-tab markTabSeen() calls below still clear those tabs on other devices.)
+  try {
+    if (me) {
+      Promise.resolve(sb.from('tab_reads').upsert({ user_id: me.id, tab: NC_BASELINE_TAB, last_seen: collectorBaseline }))
+        .then(res => { if (res && res.error) console.warn('tab_reads _nc_baseline upsert', res.error); })
+        .catch(err => console.warn('tab_reads _nc_baseline upsert', err));
+    }
+  } catch (err) { console.warn('tab_reads _nc_baseline upsert', err); }
 }
 
 function collectUnreadComments() {
@@ -2358,7 +2407,8 @@ function collectUnreadComments() {
   sources.forEach(({ tab, list }) => {
     list.forEach(item => {
       const itemSeen = seenItems[`${tab}:${item.id}`] || 0;
-      const lastSeen = Math.max(collectorBaseline, itemSeen);
+      // v193: also honor the server-synced tab_reads (seenTabs) — visiting the tab on any device reads its older comments.
+      const lastSeen = Math.max(collectorBaseline, seenTabs[tab] || 0, itemSeen);
       (item.comments || []).forEach(c => {
         if ((c.createdAt || 0) > lastSeen && c.author_id !== me.id) {
           results.push({ tab, item, comment: c });
@@ -4131,6 +4181,8 @@ function maybeBackgroundRefresh() {
   if (document.getElementById('sheetBackdrop').classList.contains('open')) return;
   const ae = document.activeElement;
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+  // v193: pull read markers (e.g. '댓글 모두 읽음' tapped on another device) so the bell clears without a reload.
+  refreshTabReads().then(changed => { if (changed && me) renderHeaderAndNav(); }).catch(() => {});
   refreshAll(true);
 }
 
