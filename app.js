@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.193 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.194 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -2598,33 +2598,8 @@ function renderHeaderAndNav() {
     const el = document.createElement('div');
     el.className = 'side-member-btn' + (p.id === me.id ? ' active' : '');
     el.innerHTML = `<span style="display:flex;align-items:center;gap:8px"><span class="avatar">${esc(p.name.charAt(0))}</span>${esc(p.name)}${p.role === 'admin' ? ' <span class="badge" style="padding:1px 6px;font-size:10px">관리자</span>' : ''}</span>${p.id === me.id ? '<span class="badge blue">나</span>' : ''}`;
-    if (isAdmin() && p.id !== me.id) {
-      const delBtn = document.createElement('button');
-      delBtn.className = 'mini-btn danger';
-      delBtn.style.cssText = 'min-height:22px;padding:0 7px;font-size:11px';
-      delBtn.textContent = '삭제';
-      delBtn.onclick = (e) => { e.stopPropagation(); removeMemberWithConfirm(p); };
-      el.appendChild(delBtn);
-    }
+    // v194: 관리자 회원 삭제 버튼 제거 (실수 방지 — 삭제가 필요하면 피클에게 요청)
     sideM.appendChild(el);
-  });
-}
-
-function removeMemberWithConfirm(p) {
-  if (!isAdmin() || !p || p.id === me.id) return;
-  const label = p.full_name || p.name;
-  confirmDelete(async () => {
-    const { data, error } = await sb.rpc('admin_remove_member', { p_user_id: p.id });
-    if (error || !data || !data.ok) {
-      showToast('멤버 삭제에 실패했어요' + (error ? ': ' + error.message : ''));
-      return;
-    }
-    showToast(`${label} 멤버를 삭제했어요`);
-    await refreshAll(true);
-  }, {
-    requireWord: '삭제',
-    title: `${label} 멤버를 삭제할까요?`,
-    desc: '해당 계정의 멤버 권한과 로그인 계정이 완전히 삭제되며 되돌릴 수 없어요.'
   });
 }
 
@@ -4904,12 +4879,7 @@ function openMyInfoSheet() {
               });
             };
             btnGrp.appendChild(warnBtn);
-            const delBtn = document.createElement('button');
-            delBtn.className = 'mini-btn danger';
-            delBtn.style.cssText = btnMiniCss;
-            delBtn.textContent = '삭제';
-            delBtn.onclick = () => removeMemberWithConfirm(p);
-            btnGrp.appendChild(delBtn);
+            // v194: 관리자 회원 삭제 버튼 제거 (실수 방지 — 삭제가 필요하면 피클에게 요청)
             topLine.appendChild(btnGrp);
             row.appendChild(topLine);
             if (p.nickname) {
