@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.194 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.195 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -46,6 +46,55 @@ function parseNicknames(raw) {
   return String(raw).split(',').map(s => s.trim()).filter(Boolean);
 }
 
+// v195: extract every @이름/@별명 mention token, including back-to-back chains like "@수호@영진@승우".
+// A chain may only start at the beginning of the text or right after a non-word, non-@ character,
+// so emails such as "abc@영진" or "test@수호.com" are never matched. No lookbehind is used (iOS Safari safe).
+function memberMentionTokens(text, names) {
+  if (!text || !Array.isArray(names) || !names.length) return [];
+  const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const alts = names.map(escRe).join('|');
+  const chainRe = new RegExp(`(^|[^가-힣A-Za-z0-9_@])((?:@(?:${alts}))+)`, 'g');
+  const oneRe = new RegExp(`^@(${alts})`);
+  const tokens = [];
+  let m;
+  while ((m = chainRe.exec(text)) !== null) {
+    let cursor = m.index + m[1].length;
+    let chain = m[2];
+    while (chain) {
+      const one = chain.match(oneRe);
+      if (!one) break;
+      tokens.push({ start: cursor, end: cursor + one[0].length, alias: one[1] });
+      cursor += one[0].length;
+      chain = chain.slice(one[0].length);
+    }
+  }
+  return tokens;
+}
+
+// v195: return the query being typed at the trailing "@..." of `before` (e.g. "@수호@영" -> "영").
+// Opens after start / punctuation / space and right after a finished @이름 token,
+// while ignoring emails and plain words ("abc@영", "안녕@수호" -> null).
+function mentionQueryAtEnd(before, memberList) {
+  if (!before || !Array.isArray(memberList) || !memberList.length) return null;
+  const tail = String(before).match(/@([가-힣A-Za-z0-9_]*)$/);
+  if (!tail) return null;
+  const atIdx = before.length - tail[0].length;
+  const prev = atIdx > 0 ? before[atIdx - 1] : '';
+  if (atIdx === 0 || !/[가-힣A-Za-z0-9_@]/.test(prev)) return tail[1];
+  const aliasNames = new Set();
+  memberList.forEach(p => {
+    if (!p || !p.name) return;
+    const full = String(p.name).trim();
+    const sh = shortName(full);
+    if (full.length >= 2) aliasNames.add(full);
+    if (sh && sh.length >= 2) aliasNames.add(sh);
+    parseNicknames(p.nickname).forEach(nick => { if (nick.length >= 1) aliasNames.add(nick); });
+  });
+  const names = Array.from(aliasNames).sort((a, b) => b.length - a.length);
+  const tokens = memberMentionTokens(String(before).slice(0, atIdx), names);
+  return tokens.length > 0 && tokens[tokens.length - 1].end === atIdx ? tail[1] : null;
+}
+
 function highlightMemberMentions(escapedSegment) {
   if (!escapedSegment || typeof members === 'undefined' || !Array.isArray(members) || !members.length) return escapedSegment;
   const aliasMap = new Map();
@@ -65,15 +114,18 @@ function highlightMemberMentions(escapedSegment) {
   });
   if (!aliasMap.size) return escapedSegment;
   const names = Array.from(aliasMap.keys()).sort((a, b) => b.length - a.length);
-  const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(^|[^가-힣A-Za-z0-9_])(@(?:${names.map(escRe).join('|')}))`, 'g');
-  return escapedSegment.replace(re, (_, prefix, token) => {
-    const rawName = token.startsWith('@') ? token.slice(1) : token;
-    const info = aliasMap.get(rawName);
-    if (!info) return prefix + token;
+  const tokens = memberMentionTokens(escapedSegment, names);
+  if (!tokens.length) return escapedSegment;
+  let out = '';
+  let pos = 0;
+  tokens.forEach(t => {
+    const info = aliasMap.get(t.alias);
+    if (!info) return;
     const textColor = memberTextColor(info.color);
-    return `${prefix}<span style="color:${textColor};font-weight:700">${esc(info.display)}</span>`;
+    out += escapedSegment.slice(pos, t.start) + `<span style="color:${textColor};font-weight:700">${esc(info.display)}</span>`;
+    pos = t.end;
   });
+  return out + escapedSegment.slice(pos);
 }
 
 function renderLinkedText(text) {
@@ -969,14 +1021,11 @@ function extractMentionedMemberIds(text) {
   });
   if (!nameToId.size) return [];
   const names = Array.from(nameToId.keys()).sort((a, b) => b.length - a.length);
-  const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(^|[^가-힣A-Za-z0-9_])@(${names.map(escRe).join('|')})`, 'g');
   const ids = new Set();
-  let m;
-  while ((m = re.exec(text)) !== null) {
-    const id = nameToId.get(m[2]);
+  memberMentionTokens(text, names).forEach(t => {
+    const id = nameToId.get(t.alias);
     if (id) ids.add(id);
-  }
+  });
   return Array.from(ids);
 }
 
@@ -2170,9 +2219,9 @@ function buildCommentsUI(item, kind) {
     const val = inp.value || '';
     const caret = typeof inp.selectionStart === 'number' ? inp.selectionStart : val.length;
     const before = val.slice(0, caret);
-    const m = before.match(/(?:^|[^가-힣A-Za-z0-9_])@([가-힣A-Za-z0-9_]*)$/);
-    if (!m || !Array.isArray(members) || !members.length) { hideMentionBar(); return; }
-    const q = m[1].toLowerCase();
+    const qRaw = mentionQueryAtEnd(before, members);
+    if (qRaw === null) { hideMentionBar(); return; }
+    const q = qRaw.toLowerCase();
     const candidates = members.filter(p => {
       if (!p || !p.id || !p.name || (me && p.id === me.id)) return false;
       const sh = shortName(p.name);
