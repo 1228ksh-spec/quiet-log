@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.195 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.196 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -2325,13 +2325,13 @@ function renderNotice() {
   if (isAdmin()) {
     document.getElementById('editNoticeBtn').onclick = openEditNoticeSheet;
     document.getElementById('delNoticeBtn').onclick = () => {
-      openConfirmDelete('한 줄 공지를 삭제할까요?', async () => {
+      confirmDelete(async () => {
         notice.text = '';
         renderNotice();
         const { error } = await sb.from('workspace_settings').update({ notice_text: '' }).eq('id', 1);
         if (error) { showToast('삭제 실패: ' + error.message); await refreshAll(true); return; }
         showToast('공지를 삭제했어요');
-      });
+      }, { title: '한 줄 공지를 삭제할까요?', desc: '상단에 표시된 한 줄 공지가 삭제돼요.' });
     };
   }
 }
@@ -2921,6 +2921,19 @@ function getTripDates(t) {
   return out;
 }
 
+// trips 테이블에는 종료일 컬럼이 없고 date + duration("2박 3일")만 저장하므로,
+// 수정 시트에서 '돌아오는 날짜'를 채우기 위해 duration에서 종료일을 역산한다.
+function calcTripEndDate(dateStr, duration) {
+  const base = String(dateStr || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) return '';
+  const m = String(duration || '').match(/(\d+)\s*일/);
+  const days = m ? Math.max(1, Math.min(60, Number(m[1]))) : 1;
+  if (days <= 1) return base;
+  const [y, mo, da] = base.split('-').map(Number);
+  const dt = new Date(y, mo - 1, da + days - 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
 // 모임 탭의 ✈️ 여행 일정(category: 'trip')은 출발일 date ~ 돌아오는 날 endDate 를 하루 단위로 펼친다.
 function getMeetupTripDates(m) {
   const base = String((m && m.date) || '').slice(0, 10);
@@ -3171,7 +3184,7 @@ function renderCalendar(root) {
   const upcomingPool = [];
   meetups.forEach(m => {
     if (!m.date) return;
-    if (calMemberFilter !== '전체' && (m.rsvp || {})[calMemberFilter] !== 'going') return;
+    if (calMemberFilter !== '전체' && (m.rsvp || {})[calMemberFilter] !== 'yes') return;
     const dates = isTripMeetup(m) ? getMeetupTripDates(m) : [(m.date || '').slice(0, 10)];
     if (!dates.length) return;
     const start = dates[0], end = dates[dates.length - 1];
@@ -5438,11 +5451,12 @@ function openEditTripSheet(t) {
   const newPhotos = [];
   const selectedMembers = new Set(Array.isArray(t.members) ? t.members : []);
   const names = members.length ? members.map(p => p.name) : [me.name];
+  const curEnd = calcTripEndDate(t.date, t.duration) || (t.date || '');
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">여행 기록 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>여행 제목</label><input id="etT" value="${esc(t.title)}"></div>
     <div class="field"><label>출발일</label><input id="etD" type="date" value="${esc(t.date || '')}"></div>
-    <div class="field"><label>돌아오는 날짜 <span id="etDurBadge" style="margin-left:6px;font-weight:700;color:var(--accent)">${esc(t.duration || '당일치기')}</span></label><input id="etEndD" type="date" min="${esc(t.date || '')}" value=""></div>
+    <div class="field"><label>돌아오는 날짜 <span id="etDurBadge" style="margin-left:6px;font-weight:700;color:var(--accent)">${esc(calcDurationLabel(t.date || '', curEnd))}</span></label><input id="etEndD" type="date" min="${esc(t.date || '')}" value="${esc(curEnd)}"></div>
     <div class="field"><label>장소</label><input id="etP" value="${esc(t.place || '')}"></div>
     <div class="field"><label>참여 인원</label><div class="attendees" id="etMembersPick"></div></div>
     <div class="field"><label>경비 메모 (선택)</label><input id="etB" value="${esc(t.budget || '')}"></div>
@@ -5495,6 +5509,7 @@ function openEditTripSheet(t) {
     };
     etD.onchange = syncEtDur;
     etEndD.onchange = syncEtDur;
+    syncEtDur();
     document.getElementById('etS').onclick = async () => {
       const title = document.getElementById('etT').value.trim();
       if (!title) { showToast('여행 제목을 입력해 주세요'); return; }
