@@ -35,33 +35,45 @@ module.exports = async (req, res) => {
     const isMention = !!body.isMention;
     const isNewPost = !!body.isNewPost;
     const isBirthdayMsg = !!body.isBirthdayMsg;
-    const bdayToUserId = isBirthdayMsg ? String(body.toUserId || '').trim() : '';
-    if (isBirthdayMsg && !bdayToUserId) return res.status(400).json({ error: 'Missing toUserId' });
+    const isBirthdayReply = !!body.isBirthdayReply; // v199: 생일 축하 DM 1:1 답장
+    const hasOtherMention = !!body.hasOtherMention; // v199: 다른 멤버를 @멘션한 댓글 여부
+    const isBdayDirect = isBirthdayMsg || isBirthdayReply;
+    const bdayToUserId = isBdayDirect ? String(body.toUserId || '').trim() : '';
+    if (isBdayDirect && !bdayToUserId) return res.status(400).json({ error: 'Missing toUserId' });
     const excludeUserIds = Array.isArray(body.excludeUserIds)
       ? body.excludeUserIds.map(x => String(x || '').trim()).filter(Boolean)
       : [];
     const rawUrl = String(body.url || '/');
     const safeUrl = rawUrl.startsWith('/') ? rawUrl : '/';
 
-    // Birthday DM: deliver ONLY to the recipient's own devices (never broadcast to other members)
-    let filter = isBirthdayMsg
+    // Birthday DM / Birthday reply: deliver ONLY to the recipient's own devices (never broadcast to other members)
+    let filter = isBdayDirect
       ? `enabled=eq.true&user_id=eq.${encodeURIComponent(bdayToUserId)}`
       : targetUserId
       ? `enabled=eq.true&user_id=eq.${encodeURIComponent(targetUserId)}`
       : `enabled=eq.true&user_id=neq.${encodeURIComponent(caller.id)}`;
-    if (!isBirthdayMsg && !targetUserId && excludeUserIds.length) {
+    if (!isBdayDirect && !targetUserId && excludeUserIds.length) {
       filter += `&user_id=not.in.(${excludeUserIds.map(encodeURIComponent).join(',')})`;
     }
 
-    // Fetch enabled push subscriptions (v197: include per-user notification prefs)
+    // Fetch enabled push subscriptions (v197: 3 prefs / v199: + notify_other_mention_comment)
     const subSelect = (cols) => `${SUPABASE_URL}/rest/v1/push_subscriptions?${filter}&select=${cols}`;
     const subHeaders = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` };
-    let subsResp = await fetch(subSelect('id,endpoint,p256dh,auth,notify_mention,notify_new_post,notify_comment'), { headers: subHeaders });
+    let subsResp = await fetch(subSelect('id,endpoint,p256dh,auth,notify_mention,notify_new_post,notify_comment,notify_other_mention_comment'), { headers: subHeaders });
     if (!subsResp.ok) {
       const errText = await subsResp.text().catch(() => '');
-      // Safe fallback: if 14_push_prefs.sql has not been applied yet, push must keep working (all prefs = ON)
-      if (/notify_mention|notify_new_post|notify_comment|column|schema cache/i.test(errText)) {
-        subsResp = await fetch(subSelect('id,endpoint,p256dh,auth'), { headers: subHeaders });
+      // Safe fallback: if 15_notify_other_mention_comment.sql / 14_push_prefs.sql has not been applied yet,
+      // push must keep working (a missing pref column means ON).
+      if (/notify_other_mention_comment|notify_mention|notify_new_post|notify_comment|column|schema cache/i.test(errText)) {
+        subsResp = await fetch(subSelect('id,endpoint,p256dh,auth,notify_mention,notify_new_post,notify_comment'), { headers: subHeaders });
+        if (!subsResp.ok) {
+          const errText2 = await subsResp.text().catch(() => '');
+          if (/notify_mention|notify_new_post|notify_comment|column|schema cache/i.test(errText2)) {
+            subsResp = await fetch(subSelect('id,endpoint,p256dh,auth'), { headers: subHeaders });
+          } else {
+            return res.status(500).json({ error: 'Failed to load subscriptions' });
+          }
+        }
       } else {
         return res.status(500).json({ error: 'Failed to load subscriptions' });
       }
@@ -70,14 +82,18 @@ module.exports = async (req, res) => {
     const allSubs = await subsResp.json();
     if (!Array.isArray(allSubs) || !allSubs.length) return res.status(200).json({ sent: 0 });
 
-    // v197: respect each subscriber's per-category toggle.
-    // Alert / birthday DM always send; mention/newPost/comment filter on their own flag.
+    // v197/v199: respect each subscriber's per-category toggle.
+    // Alert / birthday DM / birthday reply always send; mention/newPost/comment filter on their own flag.
+    // Normal comment: notify_comment must be ON; if the comment @mentions another member (hasOtherMention),
+    // the subscriber's '내 멘션이 아닌 댓글 알림' (notify_other_mention_comment) must also be ON.
     const subs = allSubs.filter((s) => {
       if (!s) return false;
-      if (isAlert || isBirthdayMsg) return true;
+      if (isAlert || isBdayDirect) return true;
       if (isMention) return s.notify_mention !== false;
       if (isNewPost) return s.notify_new_post !== false;
-      return s.notify_comment !== false;
+      if (s.notify_comment === false) return false;
+      if (hasOtherMention && s.notify_other_mention_comment === false) return false;
+      return true;
     });
     if (!subs.length) return res.status(200).json({ sent: 0 });
 
@@ -90,6 +106,11 @@ module.exports = async (req, res) => {
       sentAt,
     } : isBirthdayMsg ? {
       title: `🎂 ${authorName}님이 생일 축하 메시지를 보냈어요!`,
+      body: commentText,
+      url: safeUrl,
+      sentAt,
+    } : isBirthdayReply ? {
+      title: `💌 ${authorName}님이 생일 축하에 답장했어요!`,
       body: commentText,
       url: safeUrl,
       sentAt,
