@@ -2,11 +2,11 @@
 const SUPABASE_URL = 'https://trfuisdwiegeklfsdvfc.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
-const BOARD_CATEGORIES = ['여행', '모임', '자유'];
+const BOARD_CATEGORIES = ['여행', '모임', '모임 후기', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.196 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.197 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -949,6 +949,53 @@ function urlBase64ToUint8Array(base64String) {
   return out;
 }
 
+/* v197: 알림 3종 개별 ON/OFF (멘션 · 새 글 · 일반 댓글) */
+const PUSH_PREF_FIELDS = [
+  { key: 'mention', col: 'notify_mention', lsKey: 'ql_notify_mention', btnId: 'setNotifyMentionBtn' },
+  { key: 'newPost', col: 'notify_new_post', lsKey: 'ql_notify_new_post', btnId: 'setNotifyNewPostBtn' },
+  { key: 'comment', col: 'notify_comment', lsKey: 'ql_notify_comment', btnId: 'setNotifyCommentBtn' },
+];
+function readPushPrefLS(lsKey) { try { return localStorage.getItem(lsKey) !== '0'; } catch { return true; } }
+function writePushPrefLS(lsKey, v) { try { localStorage.setItem(lsKey, v ? '1' : '0'); } catch {} }
+const pushPrefs = {};
+PUSH_PREF_FIELDS.forEach(f => { pushPrefs[f.key] = readPushPrefLS(f.lsKey); });
+function isMissingPushPrefColumnError(err) {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = `${err.message || ''} ${err.details || ''} ${err.hint || ''}`.toLowerCase();
+  if (code === '42703' || code === 'PGRST204') return true;
+  const hasCol = /notify_mention|notify_new_post|notify_comment/.test(msg);
+  return hasCol && (msg.includes('column') || msg.includes('does not exist') || msg.includes('schema cache') || msg.includes('could not find'));
+}
+async function loadPushPrefsFromServer() {
+  if (!me) return false;
+  try {
+    const { data, error } = await sb.from('push_subscriptions')
+      .select('notify_mention,notify_new_post,notify_comment')
+      .eq('user_id', me.id).limit(1);
+    if (error) return false;
+    if (!Array.isArray(data) || !data.length) return false;
+    const r = data[0];
+    pushPrefs.mention = r.notify_mention !== false;
+    pushPrefs.newPost = r.notify_new_post !== false;
+    pushPrefs.comment = r.notify_comment !== false;
+    PUSH_PREF_FIELDS.forEach(f => writePushPrefLS(f.lsKey, !!pushPrefs[f.key]));
+    return true;
+  } catch { return false; }
+}
+async function savePushPrefsToServer() {
+  if (!me) return { ok: false, missing: false };
+  try {
+    const patch = {};
+    PUSH_PREF_FIELDS.forEach(f => { patch[f.col] = !!pushPrefs[f.key]; });
+    const { error } = await sb.from('push_subscriptions').update(patch).eq('user_id', me.id);
+    if (!error) return { ok: true, missing: false };
+    if (isMissingPushPrefColumnError(error)) return { ok: false, missing: true };
+    console.warn('push prefs save failed', error);
+    return { ok: false, missing: false, error };
+  } catch (e) { return { ok: false, missing: false, error: e }; }
+}
+
 async function getMyPushStatus() {
   if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
     return { supported: false, enabled: false };
@@ -985,14 +1032,21 @@ async function toggleMyPush(enable) {
       });
     }
     const json = sub.toJSON();
-    const { error } = await sb.from('push_subscriptions').upsert({
+    const baseRow = {
       user_id: me.id,
       endpoint: json.endpoint,
       p256dh: json.keys.p256dh,
       auth: json.keys.auth,
       enabled: true,
       updated_at: new Date().toISOString(),
-    }, { onConflict: 'endpoint' });
+    };
+    const prefRow = {};
+    PUSH_PREF_FIELDS.forEach(f => { prefRow[f.col] = !!pushPrefs[f.key]; });
+    let { error } = await sb.from('push_subscriptions').upsert({ ...baseRow, ...prefRow }, { onConflict: 'endpoint' });
+    // 14_push_prefs.sql 이 아직 적용되지 않은 DB에서도 알림 켜기가 막히지 않게
+    if (error && isMissingPushPrefColumnError(error)) {
+      ({ error } = await sb.from('push_subscriptions').upsert(baseRow, { onConflict: 'endpoint' }));
+    }
     if (error) { showToast('알림 저장 실패: ' + error.message); return false; }
     showToast('댓글 푸시 알림을 켰어요 🔔');
     return true;
@@ -1074,6 +1128,31 @@ async function sendNewPostPush(tabKey, postTitle, itemId, excludeUserIds) {
         authorName: me ? me.name : '멤버',
         targetTitle: `새 글 · ${tabLabel}`,
         commentText: postTitle || '새 글이 올라왔어요',
+        url,
+        excludeUserIds: Array.isArray(excludeUserIds) ? excludeUserIds : [],
+      }),
+    }).catch(() => {});
+  } catch {}
+}
+
+// v197: 일반 댓글 알림 — isMention/isNewPost/isAlert/isBirthdayMsg 플래그 없이 보내면 push.js 기본(comment) 분기로 전달된다.
+// (self 제외는 서버가 caller.id 로 처리, 이미 @멘션 알림을 받은 사용자는 excludeUserIds 로 중복 제외)
+async function sendNewCommentPush(kind, targetTitle, itemId, commentText, excludeUserIds) {
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session || !session.access_token) return;
+    const validTabs = ['meetups', 'trips', 'board', 'bucket', 'notices'];
+    const targetTab = (kind === 'board' && itemId && board.some(x => x.id === itemId && x.tag === '공지'))
+      ? 'notices'
+      : (validTabs.includes(kind) ? kind : 'meetups');
+    const url = `/?tab=${encodeURIComponent(targetTab)}${itemId ? `&item=${encodeURIComponent(itemId)}` : ''}`;
+    fetch('/api/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({
+        authorName: me ? me.name : '멤버',
+        targetTitle: targetTitle || 'Quiet Log',
+        commentText: commentText || '새 댓글을 남겼어요',
         url,
         excludeUserIds: Array.isArray(excludeUserIds) ? excludeUserIds : [],
       }),
@@ -2182,7 +2261,10 @@ function buildCommentsUI(item, kind) {
       }
       if (prevPhotos) prevPhotos.forEach(p => URL.revokeObjectURL(p.preview));
       showToast('댓글을 등록했어요');
-      sendMentionPushes(txt, item.title || 'Quiet Log', kind, item.id);
+      const commentPushText = txt || (photoUrls.length ? '사진을 남겼어요' : '새 댓글을 남겼어요');
+      sendMentionPushes(txt, item.title || 'Quiet Log', kind, item.id).then((mentionedIds) => {
+        sendNewCommentPush(kind, item.title || 'Quiet Log', item.id, commentPushText, mentionedIds);
+      });
     } catch (e) {
       showToast(e.message || '댓글 등록에 실패했어요');
     } finally {
@@ -4579,11 +4661,35 @@ document.getElementById('settingsBtn').onclick = () => {
     <div class="mini-section" style="padding:10px 12px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
         <div>
-          <div style="font-size:13px;font-weight:700">🔔 새 글 · 멘션 알림</div>
+          <div style="font-size:13px;font-weight:700">🔔 푸시 알림</div>
           <div id="setPushHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">확인 중…</div>
         </div>
         <button class="mini-btn" id="setPushBtn" type="button" disabled>불러오는 중</button>
       </div>
+      <div id="setPushPrefsBox" style="margin-top:9px;padding:2px 10px;border-radius:12px;background:var(--fill);opacity:.45">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)">
+          <div style="min-width:0">
+            <div style="font-size:12.5px;font-weight:700">🔔 @멘션 알림</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:1px">누군가 나를 @멘션하면 알려줘요</div>
+          </div>
+          <button class="mini-btn" id="setNotifyMentionBtn" type="button" disabled style="flex-shrink:0;min-width:50px;justify-content:center">켜짐</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)">
+          <div style="min-width:0">
+            <div style="font-size:12.5px;font-weight:700">📝 새 글 알림</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:1px">새 글이 올라오면 알려줘요</div>
+          </div>
+          <button class="mini-btn" id="setNotifyNewPostBtn" type="button" disabled style="flex-shrink:0;min-width:50px;justify-content:center">켜짐</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0">
+          <div style="min-width:0">
+            <div style="font-size:12.5px;font-weight:700">💬 일반 댓글 알림</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:1px">댓글이 달리면 알려줘요 (@멘션된 사람은 제외)</div>
+          </div>
+          <button class="mini-btn" id="setNotifyCommentBtn" type="button" disabled style="flex-shrink:0;min-width:50px;justify-content:center">켜짐</button>
+        </div>
+      </div>
+      <div id="setPushPrefsHint" style="display:none;font-size:11px;color:var(--muted);margin-top:6px">알림을 켜면 항목별로 받을지 고를 수 있어요</div>
     </div>
     <div class="mini-section" style="padding:10px 12px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
@@ -4631,23 +4737,57 @@ document.getElementById('settingsBtn').onclick = () => {
     if (pv1Btn) pv1Btn.onclick = () => { closeSheet(); openV1WelcomeModal(true); };
     const pBtn = document.getElementById('setPushBtn');
     const pHint = document.getElementById('setPushHint');
+    const prefsBox = document.getElementById('setPushPrefsBox');
+    const prefsHint = document.getElementById('setPushPrefsHint');
+    let pushOn = false;
+    const applyPrefsUI = () => {
+      PUSH_PREF_FIELDS.forEach(f => {
+        const b = document.getElementById(f.btnId);
+        if (!b) return;
+        const on = !!pushPrefs[f.key];
+        b.textContent = on ? '켜짐' : '꺼짐';
+        b.style.background = on ? 'var(--accent-soft)' : '';
+        b.style.color = on ? 'var(--accent)' : '';
+        b.style.borderColor = on ? 'var(--accent)' : '';
+        b.disabled = !pushOn;
+      });
+      if (prefsBox) prefsBox.style.opacity = pushOn ? '1' : '.45';
+      if (prefsHint) prefsHint.style.display = pushOn ? 'none' : 'block';
+    };
+    applyPrefsUI();
+    PUSH_PREF_FIELDS.forEach(f => {
+      const b = document.getElementById(f.btnId);
+      if (!b) return;
+      b.onclick = async () => {
+        if (!pushOn) return;
+        pushPrefs[f.key] = !pushPrefs[f.key];
+        writePushPrefLS(f.lsKey, pushPrefs[f.key]);
+        applyPrefsUI();
+        const res = await savePushPrefsToServer();
+        if (res.missing) showToast('이 기기에는 적용됐어요 · 서버 반영은 준비 중이에요');
+        else if (!res.ok) showToast('알림 설정 저장에 실패했어요');
+      };
+    });
     if (pBtn && pHint) {
-      let pushOn = false;
       const syncPushUI = async () => {
         const st = await getMyPushStatus();
         if (!st.supported) {
+          pushOn = false;
           pBtn.textContent = '미지원';
           pBtn.disabled = true;
           pHint.textContent = '아이폰은 홈 화면에 추가한 앱에서 켤 수 있어요';
+          applyPrefsUI();
           return;
         }
+        await loadPushPrefsFromServer();
         pushOn = st.enabled;
         pBtn.disabled = false;
         pBtn.textContent = pushOn ? '알림 끄기' : '알림 켜기';
         pBtn.style.background = pushOn ? 'var(--accent-soft)' : '';
         pBtn.style.color = pushOn ? 'var(--accent)' : '';
         pBtn.style.borderColor = pushOn ? 'var(--accent)' : '';
-        pHint.textContent = pushOn ? '새 글 · @멘션 시 알림을 받아요' : '기본은 꺼짐 · 원할 때만 켜서 받아요';
+        pHint.textContent = pushOn ? '새 글 · @멘션 · 댓글 알림을 받아요' : '기본은 꺼짐 · 원할 때만 켜서 받아요';
+        applyPrefsUI();
       };
       syncPushUI();
       pBtn.onclick = async () => {

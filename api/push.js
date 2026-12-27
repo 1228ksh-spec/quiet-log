@@ -53,14 +53,33 @@ module.exports = async (req, res) => {
       filter += `&user_id=not.in.(${excludeUserIds.map(encodeURIComponent).join(',')})`;
     }
 
-    // Fetch enabled push subscriptions
-    const subsResp = await fetch(
-      `${SUPABASE_URL}/rest/v1/push_subscriptions?${filter}&select=id,endpoint,p256dh,auth`,
-      { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
-    );
+    // Fetch enabled push subscriptions (v197: include per-user notification prefs)
+    const subSelect = (cols) => `${SUPABASE_URL}/rest/v1/push_subscriptions?${filter}&select=${cols}`;
+    const subHeaders = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` };
+    let subsResp = await fetch(subSelect('id,endpoint,p256dh,auth,notify_mention,notify_new_post,notify_comment'), { headers: subHeaders });
+    if (!subsResp.ok) {
+      const errText = await subsResp.text().catch(() => '');
+      // Safe fallback: if 14_push_prefs.sql has not been applied yet, push must keep working (all prefs = ON)
+      if (/notify_mention|notify_new_post|notify_comment|column|schema cache/i.test(errText)) {
+        subsResp = await fetch(subSelect('id,endpoint,p256dh,auth'), { headers: subHeaders });
+      } else {
+        return res.status(500).json({ error: 'Failed to load subscriptions' });
+      }
+    }
     if (!subsResp.ok) return res.status(500).json({ error: 'Failed to load subscriptions' });
-    const subs = await subsResp.json();
-    if (!Array.isArray(subs) || !subs.length) return res.status(200).json({ sent: 0 });
+    const allSubs = await subsResp.json();
+    if (!Array.isArray(allSubs) || !allSubs.length) return res.status(200).json({ sent: 0 });
+
+    // v197: respect each subscriber's per-category toggle.
+    // Alert / birthday DM always send; mention/newPost/comment filter on their own flag.
+    const subs = allSubs.filter((s) => {
+      if (!s) return false;
+      if (isAlert || isBirthdayMsg) return true;
+      if (isMention) return s.notify_mention !== false;
+      if (isNewPost) return s.notify_new_post !== false;
+      return s.notify_comment !== false;
+    });
+    if (!subs.length) return res.status(200).json({ sent: 0 });
 
     webpush.setVapidDetails(vapidSub, vapidPub, vapidPriv);
     const sentAt = Date.now();
