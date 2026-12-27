@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '모임 후기', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.197 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.198 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -1972,7 +1972,7 @@ function buildCommentsUI(item, kind) {
         photosHtml = `<div class="comment-photo-single" style="margin-top:6px;min-width:0"><img src="${esc(cPhotos[0])}" class="comment-photo-img" data-pidx="0" draggable="false" style="${cpImgStyle}"></div>`;
       }
     }
-    bubble.innerHTML = `${c.text ? `<span>${renderLinkedText(c.text)}</span>` : ''}${photosHtml}`;
+    bubble.innerHTML = `${c.text ? `<span style="white-space:pre-wrap;word-break:break-word">${renderLinkedText(c.text)}</span>` : ''}${photosHtml}`; /* v198: 댓글 줄바꿈(\n) 보존 */
     bodyWrap.appendChild(bubble);
     row.appendChild(bodyWrap);
     bubble.querySelectorAll('.comment-photo-img').forEach(img => {
