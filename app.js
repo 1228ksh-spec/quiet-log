@@ -15,7 +15,7 @@ function boardPostMatchesFilter(post, filter) {
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.204 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.205 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -316,7 +316,8 @@ function renderLinkedText(text) {
 }
 
 /* v204: YouTube 링크 미리보기 카드 — 공식 oEmbed(API 키·비용 0)로 제목·채널명을 받아 썸네일 카드로 보여 준다.
-   - 게시판·공지 본문, 모임·여행 메모, 버킷 본문, 댓글에서 유튜브 URL만 감지(watch?v= · youtu.be/ · shorts/ · m.youtube.com · music.youtube.com).
+   - 게시판 본문, 모임·여행 메모, 버킷 본문, 댓글에서 유튜브 URL만 감지(watch?v= · youtu.be/ · shorts/ · m.youtube.com · music.youtube.com).
+   - v205: 공지(renderNotices) 본문에서는 카드를 붙이지 않는다(공지는 기존 '링크 열기' 버튼만).
    - 기존 클릭 가능한 URL 텍스트는 그대로 두고, 그 아래에 카드가 붙는다. iframe 플레이어는 쓰지 않는다(아이폰 스크롤 속도 유지).
    - 카드를 누르면 새 탭(target=_blank rel=noopener)으로 유튜브가 열린다.
    - 결과는 메모리 + localStorage 캐시 → 스크롤/재렌더링 때 반복 요청 없음. 실패·오프라인이면 썸네일 + 'YouTube 동영상' 폴백. */
@@ -4622,13 +4623,6 @@ function renderNotices(root) {
           bodyEl.className = 'item-body';
           bodyEl.innerHTML = renderLinkedText(textOnly);
           card.appendChild(bodyEl);
-        }
-        // v204: 공지 본문에 유튜브 링크가 있으면 제목·채널·썸네일 미리보기 카드를 붙인다(원래 텍스트/링크 표시는 그대로).
-        const noticeYtHtml = buildYtPreviewStack(rawBody);
-        if (noticeYtHtml) {
-          const ytWrap = document.createElement('div');
-          ytWrap.innerHTML = noticeYtHtml;
-          while (ytWrap.firstChild) card.appendChild(ytWrap.firstChild);
         }
         if (urlMatches.length) {
           const linkWrap = document.createElement('div');
