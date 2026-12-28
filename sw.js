@@ -65,12 +65,27 @@ self.addEventListener('push', (event) => {
     if (data.sentAt && (Date.now() - Number(data.sentAt) > 30 * 60 * 1000)) {
       return;
     }
+    const title = data.title || 'Quiet Log';
+    const body = data.body || '새 댓글이 달렸어요!';
+    const url = data.url || '/';
+    // v200: 앱이 화면에 떠 있으면 인앱 알림음(QL_PUSH_RECEIVED)을 울리도록 알려준다.
+    // (백그라운드에서는 이 메시지를 받을 화면이 없으므로 기기 기본 알림·소리만 그대로 울린다)
+    try {
+      const clientList = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+      clientList.forEach((c) => {
+        if (c && (c.visibilityState === 'visible' || c.focused === true) && typeof c.postMessage === 'function') {
+          try {
+            c.postMessage({ type: 'QL_PUSH_RECEIVED', title, body, url, sentAt: data.sentAt || Date.now() });
+          } catch {}
+        }
+      });
+    } catch {}
     const nextCount = (await getBadgeCount()) + 1;
-    await self.registration.showNotification(data.title || 'Quiet Log', {
-      body: data.body || '새 댓글이 달렸어요!',
+    await self.registration.showNotification(title, {
+      body,
       icon: '/icon-512.png?v=2',
       badge: '/icon-512.png?v=2',
-      data: { url: data.url || '/' },
+      data: { url },
     });
     await setBadgeCount(nextCount);
   })());

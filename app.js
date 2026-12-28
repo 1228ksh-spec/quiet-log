@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '모임 후기', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.199 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.200 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -24,6 +24,172 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') clearPushAppBadge();
 });
 clearPushAppBadge();
+
+/* v200: 포그라운드 인앱 알림음 — 앱을 켜서 보고 있을 때만 짧고 명료한 두 음 벨(C6→G6)을 Web Audio로 재생 */
+const NOTIF_CHIME_COOLDOWN_MS = 1500;
+let notifAudioCtx = null;
+let notifAudioUnlocked = false;
+let notifChimeLastAt = 0;
+
+function getNotifAudioCtx() {
+  if (notifAudioCtx) return notifAudioCtx;
+  try {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return null;
+    notifAudioCtx = new Ctor();
+  } catch { notifAudioCtx = null; }
+  return notifAudioCtx;
+}
+
+// 첫 사용자 제스처(pointerdown/keydown)에서 AudioContext를 깨워 둔다 (iOS Safari는 제스처 안에서만 resume 허용)
+function unlockNotifAudio() {
+  const ctx = getNotifAudioCtx();
+  if (!ctx) return false;
+  try {
+    if (ctx.state === 'suspended') {
+      const p = ctx.resume();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  } catch {}
+  if (!notifAudioUnlocked) {
+    try {
+      // 제스처 안에서 무음 버퍼를 한 번 재생해 iOS Web Audio 잠금을 완전히 푼다
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+      notifAudioUnlocked = true;
+    } catch {}
+  }
+  return true;
+}
+function onFirstNotifGesture() {
+  unlockNotifAudio();
+  window.removeEventListener('pointerdown', onFirstNotifGesture);
+  window.removeEventListener('keydown', onFirstNotifGesture);
+}
+window.addEventListener('pointerdown', onFirstNotifGesture, { passive: true });
+window.addEventListener('keydown', onFirstNotifGesture);
+
+function scheduleNotifChime(ctx) {
+  const t0 = ctx.currentTime + 0.01;
+  const note = (freq, startAt, dur, type, peak, overtone) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    try { osc.frequency.setValueAtTime(freq, t0 + startAt); } catch { osc.frequency.value = freq; }
+    gain.gain.setValueAtTime(0.0001, t0 + startAt);
+    gain.gain.linearRampToValueAtTime(peak, t0 + startAt + 0.008); // 8ms 부드러운 어택
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + startAt + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t0 + startAt);
+    osc.stop(t0 + startAt + dur + 0.02);
+    if (overtone) {
+      // 벨 느낌의 옅은 2배음(triangle)
+      note(freq * 2, startAt, dur * 0.55, 'triangle', peak * 0.18, false);
+    }
+  };
+  note(1046.5, 0, 0.14, 'sine', 0.18, true);     // C6
+  note(1568.0, 0.105, 0.15, 'sine', 0.18, true); // G6 (총 ~0.25초)
+  return true;
+}
+
+function playNotifChime() {
+  try {
+    if (typeof document === 'undefined' || document.visibilityState !== 'visible') return false;
+    const now = Date.now();
+    if (notifChimeLastAt && (now - notifChimeLastAt) < NOTIF_CHIME_COOLDOWN_MS) return false;
+    const ctx = getNotifAudioCtx();
+    if (!ctx) return false;
+    if (ctx.state === 'running') {
+      notifChimeLastAt = now;
+      return scheduleNotifChime(ctx);
+    }
+    if (ctx.state === 'suspended') {
+      let p = null;
+      try { p = ctx.resume(); } catch {}
+      if (p && typeof p.then === 'function') {
+        // resume 완료 후 재생 (세션이 살아있으면 여기서 running이 된다)
+        return p.then(() => {
+          if (ctx.state !== 'running') return false;
+          const t = Date.now();
+          if (notifChimeLastAt && (t - notifChimeLastAt) < NOTIF_CHIME_COOLDOWN_MS) return false;
+          notifChimeLastAt = t;
+          return scheduleNotifChime(ctx);
+        }).catch(() => false);
+      }
+      if (ctx.state === 'running') {
+        notifChimeLastAt = now;
+        return scheduleNotifChime(ctx);
+      }
+    }
+    return false; // 아직 첫 터치 전 — 다음 알림부터 울린다
+  } catch { return false; }
+}
+
+/* v200: 인앱 새 알림 감지 — 첫 refreshAll은 기준선만 조용히 잡고, 이후 새로 생긴
+   내 미읽음 멘션·댓글·생일 DM·생일 답장·관리자 안내가 보이면 알림음을 울린다. */
+let notifAlertSeenKeys = null;
+let notifAlertSeenForId = '';
+
+function collectMyAlertKeys() {
+  if (!me || !me.id) return [];
+  const keys = [];
+  const dup = new Map();
+  const pushKey = (raw) => {
+    const n = (dup.get(raw) || 0) + 1;
+    dup.set(raw, n);
+    keys.push(n === 1 ? raw : `${raw}#${n}`);
+  };
+  const scanComments = (items, kind, tabOf) => {
+    (items || []).forEach(it => {
+      if (!it) return;
+      const lastSeen = seenTabs[tabOf(it)] || 0;
+      (it.comments || []).forEach(c => {
+        if (!c) return;
+        const authorId = c.author_id || '';
+        if (authorId ? authorId === me.id : c.author === me.name) return;
+        const ts = Number(c.createdAt) || 0;
+        if (ts <= lastSeen) return; // 이미 본 탭의 댓글
+        pushKey(`c:${kind}:${it.id}:${ts}:${authorId || c.author || ''}`);
+      });
+    });
+  };
+  scanComments(meetups, 'meetup', () => 'meetups');
+  scanComments(trips, 'trip', () => 'trips');
+  scanComments(board, 'board', it => (it.tag === '공지' ? 'notices' : 'board'));
+  scanComments(bucket, 'bucket', () => 'bucket');
+  const year = curBdayYear();
+  (bdayMsgs || []).forEach(m => {
+    if (!m || !m.id || m.to_user_id !== me.id) return;
+    if (m.from_user_id === me.id) return;
+    if (Number(m.bday_year) !== year) return;
+    if (m.is_read) return;
+    pushKey(`${m.reply_to_id ? 'br' : 'bd'}:${m.id}`);
+  });
+  const adminAlert = String(me.pending_alert || '').trim();
+  if (adminAlert) pushKey(`alert:${adminAlert}`);
+  return keys;
+}
+
+function syncNotifAlertBaseline() {
+  if (!me || !me.id) return false;
+  const keys = collectMyAlertKeys();
+  const next = new Set(keys);
+  if (notifAlertSeenKeys === null || notifAlertSeenForId !== me.id) {
+    notifAlertSeenKeys = next; // 첫 로드 기준선 — 소리 없음
+    notifAlertSeenForId = me.id;
+    return false;
+  }
+  let hasNew = false;
+  next.forEach(k => { if (!notifAlertSeenKeys.has(k)) hasNew = true; });
+  notifAlertSeenKeys = next;
+  if (hasNew) return playNotifChime();
+  return false;
+}
+
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 let showNewCommentsBtn = (() => { try { return localStorage.getItem('ql_show_new_comments_btn') === '1'; } catch { return false; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
@@ -560,6 +726,8 @@ async function refreshAll(silent) {
   if (bi.data) bucket = bi.data.map(normalizeBucket);
   if (bm && bm.data) bdayMsgs = bm.data.filter(m => m && me && (m.to_user_id === me.id || m.from_user_id === me.id));
   if (bm && bm.error) console.warn('birthday_messages', bm.error);
+  // v200: 조회가 온전히 성공했을 때만 인앱 알림음 기준선을 갱신한다(일시 오류로 생긴 헛소리 방지)
+  if (!firstErr && !(bm && bm.error)) syncNotifAlertBaseline();
   saveBootCache();
   if (!document.getElementById('appShell').hidden) renderAll();
   if (!silent) autoPromoteEndedTrips();
@@ -917,10 +1085,15 @@ function canManage(author, authorId) {
 
 const VAPID_PUBLIC_KEY = 'BJ-9U8-CnDsEW7suhmDv3dz6nP8JHLMkPGdyzRmHQoF7wohjdGIKX6oA2fMqegAuSfduRh0Ub9SWmLtIfvP5yzU';
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js?v=2').then((reg) => {
+  navigator.serviceWorker.register('/sw.js?v=3').then((reg) => {
     try { reg.update(); } catch {}
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', (ev) => {
+    if (ev.data && ev.data.type === 'QL_PUSH_RECEIVED') {
+      // v200: 앱이 화면에 떠 있을 때 푸시가 오면 짧은 인앱 알림음(백그라운드에서는 OS 알림 소리 그대로)
+      if (document.visibilityState === 'visible') playNotifChime();
+      return;
+    }
     if (ev.data && ev.data.type === 'OPEN_TARGET' && ev.data.url) {
       try {
         const u = new URL(ev.data.url, location.origin);
@@ -4758,7 +4931,8 @@ function buildUserGuideHTML() {
         row('알림 켜기', '기본값은 꺼짐이에요. 원하시는 분만 ⚙️ 개인 설정에서 <b>알림 켜기</b>를 누르세요.'),
         row('아이폰', '<b>설정 → 알림 → Quiet Log</b>에서 <b>배너 · 사운드</b>를 켜 주세요.<br>• 벨소리 모드: <i>사운드 및 햅틱 → 벨소리 시 햅틱 재생</i> 켜면 <b>소리+진동 함께</b><br>• 무음 모드: <i>무음 모드 시 햅틱 재생</i> 켜면 <b>진동만</b><br>• 조용히 받기: <i>사운드</i>만 끄면 배너만 떠요.'),
         row('갤럭시', '홈 화면 Quiet Log 아이콘 길게 누르기 → <b>ⓘ → 알림</b>(또는 브라우저 사이트 알림 설정).<br>• 소리 모드: 진동 옵션 켜 두면 <b>소리+진동 함께</b><br>• 진동 모드: 진동만 / 무음 모드: 배너만 조용히 표시'),
-        row('배너 클릭', '앱을 쓰는 중이든 닫혀 있든 알림 배너를 누르면 해당 글로 바로 이동해요.')
+        row('배너 클릭', '앱을 쓰는 중이든 닫혀 있든 알림 배너를 누르면 해당 글로 바로 이동해요.'),
+        row('인앱 알림음', '앱을 켜서 보고 있을 때 알림이 오면 <b>짧고 명료한 두 음 벨 소리</b>가 알림 배너와 함께 울려요. 백그라운드에서는 기기 기본 알림 소리 그대로예요.<br>• 아이폰은 그 세션에서 <b>한 번 터치한 뒤부터</b> 소리가 켜져요.')
       ].join(''))}
 
       ${sec('07', '개인 설정(⚙️) & 내 정보', [
@@ -6140,6 +6314,8 @@ function openEditBucketSheet(b) {
     } else if (evt === 'SIGNED_OUT') {
       localStorage.removeItem('ql_boot_cache_v1');
       me = null;
+      notifAlertSeenKeys = null;
+      notifAlertSeenForId = '';
       if (document.getElementById('authScreen').hidden) showAuth('signin');
     }
   });
