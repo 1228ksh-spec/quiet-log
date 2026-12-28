@@ -397,8 +397,10 @@ button:active { transform: scale(0.97); }
   gap: 6px;
 }
 .board-poll-btn {
+  position: relative;
+  overflow: hidden;
   min-height: 38px;
-  padding: 6px 12px;
+  padding: 6px 12px 7px;
   border-radius: var(--radius-inner);
   background: var(--fill);
   border: 1px solid transparent;
@@ -409,6 +411,18 @@ button:active { transform: scale(0.97); }
   font-size: 13px;
   font-weight: 600;
   text-align: left;
+}
+.board-poll-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+.board-poll-btn.picked .board-poll-fill {
+  background: var(--accent);
+  opacity: 0.14;
 }
 .board-poll-btn.picked {
   background: var(--accent-soft);
@@ -917,6 +931,6 @@ html, body { touch-action: manipulation; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=201"></script>
+<script src="app.js?v=202"></script>
 </body>
 </html>

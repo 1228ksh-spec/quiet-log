@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '모임 후기', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.201 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.202 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -1932,7 +1932,7 @@ function openV1WelcomeModal(isPreview = false) {
     <div style="display:flex;flex-direction:column;gap:7px">
       ${row('📅', '캘린더', '모임·여행 일정이 한눈에 뜨고, <b>내 폰 캘린더(아이폰·갤럭시·네이버)</b>에 자동 추가할 수 있어요.')}
       ${row('🙋', '모임 · 참석', '<b>참석 / 불참 / 미정</b> 여부를 버튼 한 번에 체크하고 정산·지도까지 함께 관리해요.')}
-      ${row('💬', '게시판', '<b>자유 주제와 여행 토론</b>, 공개·익명 투표와 사진까지 편하게 올려요.')}
+      ${row('💬', '게시판', '<b>자유 주제와 여행 토론</b>, 공개·익명·복수 선택 투표와 사진까지 편하게 올려요.')}
       ${row('⭐', '버킷리스트', '하고 싶은 것·원하는 것을 적어요. <b>하트를 가장 많이 받은 글이 맨 위</b>에 올라가요!')}
       ${row('✈️', '여행기록', '여행 모임이 끝나면 자동으로 모여요. <b>사진·후기·별점</b>을 기록하고 평균 점수만 공개돼요.')}
       ${row('📌', '공지사항', '모두가 계속 참고할 글을 모아 두는 공간이에요. (상단 이용 가이드 포함)')}
@@ -4232,34 +4232,60 @@ function renderBoard(root) {
     if (bStrip) card.appendChild(bStrip);
     if (p.pollOptions && p.pollOptions.length) {
       const isAnonPoll = p.pollOptions.some(o => !!o.anonymous);
+      // v202: 복수 선택 투표 — 모든 선택지에 multi:true가 저장돼 있으면 2개 이상 고를 수 있다.
+      const isMultiPoll = p.pollOptions.some(o => !!o.multi);
+      // 참여 인원은 '사람 수'(중복 제거) 기준 — 복수 선택에서도 3명 참여 / 2표 67%처럼 읽히도록.
+      const voterSet = new Set();
+      p.pollOptions.forEach(o => (o.votes || []).forEach(n => voterSet.add(n)));
+      const uniqueVoters = voterSet.size;
       const pMeta = document.createElement('div');
-      pMeta.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:8px;margin-bottom:-2px';
-      pMeta.innerHTML = isAnonPoll
+      pMeta.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;margin-bottom:-2px';
+      let metaHtml = isAnonPoll
         ? '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:700">🔒 익명 투표</span>'
         : '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--fill);color:var(--quiet);font-size:11px;font-weight:700">👁️ 공개 투표</span>';
+      if (isMultiPoll) {
+        metaHtml += '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--card);border:1px solid var(--border);color:var(--quiet);font-size:11px;font-weight:700">☑️ 복수 선택</span>';
+      }
+      pMeta.innerHTML = metaHtml;
       card.appendChild(pMeta);
       const pBox = document.createElement('div');
       pBox.className = 'board-poll';
       p.pollOptions.forEach((opt, idx) => {
         const votes = opt.votes || [];
         const picked = votes.includes(me.name);
+        const pct = uniqueVoters ? Math.round(votes.length / uniqueVoters * 100) : 0;
         const btn = document.createElement('button');
+        btn.type = 'button';
         btn.className = 'board-poll-btn' + (picked ? ' picked' : '');
+        btn.dataset.pollIdx = String(idx);
+        btn.setAttribute('aria-pressed', picked ? 'true' : 'false');
+        const countText = uniqueVoters ? `${votes.length}표 · ${pct}%` : `${votes.length}표`;
         const rightText = isAnonPoll
-          ? `${votes.length}표`
-          : `${votes.length}표 · ${votes.length ? votes.join(', ') : '투표 없음'}`;
-        btn.innerHTML = `<span>${esc(opt.label)}</span><span style="font-size:12px;color:var(--quiet)">${esc(rightText)}</span>`;
+          ? countText
+          : `${countText} · ${votes.length ? votes.join(', ') : '투표 없음'}`;
+        btn.innerHTML = `<span class="board-poll-fill" style="width:${pct}%" aria-hidden="true"></span><span style="position:relative">${esc(opt.label)}</span><span style="position:relative;font-size:12px;color:var(--quiet);text-align:right">${esc(rightText)}</span>`;
         btn.onclick = async () => {
           const nextOpts = (p.pollOptions || []).map((o, i) => {
-            if (i !== idx) return o;
-            const v = (o.votes || []);
-            return { ...o, votes: v.includes(me.name) ? v.filter(n => n !== me.name) : v.concat([me.name]) };
+            const v = Array.isArray(o.votes) ? o.votes : [];
+            const has = v.includes(me.name);
+            if (i === idx) {
+              return { ...o, votes: has ? v.filter(n => n !== me.name) : v.concat([me.name]) };
+            }
+            if (isMultiPoll) return o; // 복수 선택: 다른 선택지에 누른 내 표는 그대로 둔다
+            // 단일 선택: 내 표를 새 선택지 하나로 옮긴다(다른 선택지의 내 표는 뺀다)
+            return has ? { ...o, votes: v.filter(n => n !== me.name) } : o;
           });
           await patchItem('board', p.id, { poll_options: nextOpts });
         };
         pBox.appendChild(btn);
       });
       card.appendChild(pBox);
+      const pFoot = document.createElement('div');
+      pFoot.style.cssText = 'margin-top:5px;font-size:11px;color:var(--quiet);font-weight:600;line-height:1.4';
+      pFoot.textContent = uniqueVoters
+        ? `🗳️ ${uniqueVoters}명 참여${isMultiPoll ? ' · 여러 개 선택 가능' : ''}`
+        : '🗳️ 아직 투표가 없어요';
+      card.appendChild(pFoot);
     }
     const tools = document.createElement('div');
     tools.className = 'card-tools';
@@ -4268,12 +4294,13 @@ function renderBoard(root) {
     copyBtn.textContent = '📋 카톡 복사';
     copyBtn.onclick = () => {
       const isAnonPoll = (p.pollOptions || []).some(o => !!o.anonymous);
+      const isMultiPoll = (p.pollOptions || []).some(o => !!o.multi);
       const pollTxt = (p.pollOptions && p.pollOptions.length)
         ? '\n' + p.pollOptions.map(o => isAnonPoll
             ? `- ${o.label}: ${(o.votes || []).length}표`
             : `- ${o.label}: ${(o.votes || []).length}표(${(o.votes || []).join(', ') || '없음'})`).join('\n')
         : '';
-      copySummary(`🗳️ [${p.title}]${isAnonPoll ? ' (익명)' : ''}${pollTxt}`);
+      copySummary(`🗳️ [${p.title}]${isAnonPoll ? ' (익명)' : ''}${isMultiPoll ? ' (복수 선택)' : ''}${pollTxt}`);
     };
     tools.appendChild(copyBtn);
 
@@ -5045,7 +5072,7 @@ function buildUserGuideHTML() {
 
       ${sec('03', '각 탭 활용하기', [
         row('모임참석', '참석·불참·미정을 버튼 한 번에 체크하고(<b>참석 → 미정 → 대기 → 불참</b> 순 자동 정렬), 정산 완료와 카톡 요약 복사를 할 수 있어요. 국내 장소는 <b>네이버지도</b>, 해외는 <b>구글맵</b>(쉼표 구분 시 각각)으로 열려요.'),
-        row('게시판', '자유롭게 이야기하고 사진 첨부, <b>공개 / 익명 투표</b>도 만들 수 있어요.'),
+        row('게시판', '자유롭게 이야기하고 사진 첨부, <b>공개 / 익명 / 복수 선택 투표</b>도 만들 수 있어요.'),
         row('버킷리스트', '함께 가고·해보고 싶은 일을 모으고 하트(좋아요)로 우선순위를 정해요. 내가 누른 건 채워진 하트로 보이고, 미완료 중 <b>하트 1위</b> 글은 최상단에 강조 표시돼요.'),
         row('여행기록', '모임 탭에서 만든 여행 모임이 끝나면 자동으로 넘어와요. 사진·후기를 수정할 수 있고, 참여 멤버만 1~5점 별점을 매길 수 있으며 <b>평균 점수만</b> 공개돼요.'),
         row('공지사항', '모두가 계속 참고할 글을 모아 두는 곳이에요. 제목을 누르면 본문이 펼쳐지고, 중요 공지는 상단 카드로 바로 이동해요.')
@@ -5963,9 +5990,10 @@ function openAddBoardSheet() {
       <div id="pPollWrap" style="display:none;margin-top:8px">
         <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px">투표 항목 (쉼표로 구분)</label>
         <input id="pPoll" placeholder="예: 강릉, 속초, 양양" style="width:100%;box-sizing:border-box">
-        <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px">
           <button type="button" class="cat-chip on" id="pPollPublic" style="min-height:30px;padding:0 11px;font-size:12px">👁️ 공개 투표</button>
           <button type="button" class="cat-chip" id="pPollAnon" style="min-height:30px;padding:0 11px;font-size:12px">🔒 익명 투표</button>
+          <label class="cat-chip" id="pPollMultiLbl" title="2개 이상 선택 가능" style="min-height:30px;padding:0 11px;font-size:12px;display:inline-flex;align-items:center;cursor:pointer"><input type="checkbox" id="pPollMulti" style="display:none">☑️ 복수 선택</label>
         </div>
       </div>
     </div>
@@ -5974,17 +6002,22 @@ function openAddBoardSheet() {
     bindPhotoPicker('pPh', 'pPrev', photos);
     let usePoll = false;
     let pollAnonymous = false;
+    let pollMulti = false;
     const pollToggle = document.getElementById('pPollToggle');
     const pollWrap = document.getElementById('pPollWrap');
     const pollInp = document.getElementById('pPoll');
     const pPubBtn = document.getElementById('pPollPublic');
     const pAnonBtn = document.getElementById('pPollAnon');
+    const pMultiChk = document.getElementById('pPollMulti');
+    const pMultiLbl = document.getElementById('pPollMultiLbl');
     const syncPollVis = () => {
       pPubBtn.classList.toggle('on', !pollAnonymous);
       pAnonBtn.classList.toggle('on', pollAnonymous);
+      pMultiLbl.classList.toggle('on', pollMulti);
     };
     pPubBtn.onclick = () => { pollAnonymous = false; syncPollVis(); };
     pAnonBtn.onclick = () => { pollAnonymous = true; syncPollVis(); };
+    pMultiChk.onchange = () => { pollMulti = pMultiChk.checked; syncPollVis(); };
     pollToggle.onclick = () => {
       usePoll = !usePoll;
       pollWrap.style.display = usePoll ? 'block' : 'none';
@@ -6016,7 +6049,7 @@ function openAddBoardSheet() {
       try {
         const photoUrls = await uploadAll(photos);
         const pollOptions = usePoll
-          ? pollInp.value.split(',').map(s => s.trim()).filter(Boolean).map(label => ({ label, votes: [], anonymous: pollAnonymous }))
+          ? pollInp.value.split(',').map(s => s.trim()).filter(Boolean).map(label => ({ label, votes: [], anonymous: pollAnonymous, multi: pollMulti }))
           : [];
         const now = new Date();
         const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -6283,6 +6316,7 @@ function openEditBoardSheet(p) {
   const existingOpts = Array.isArray(p.pollOptions) ? p.pollOptions : [];
   let usePoll = existingOpts.length > 0;
   let pollAnonymous = existingOpts.some(o => !!o.anonymous);
+  let pollMulti = existingOpts.some(o => !!o.multi);
   let pickedTag = isNoticePost ? '공지' : (BOARD_CATEGORIES.includes(p.tag) ? p.tag : '자유');
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">${isNoticePost ? '공지사항 수정' : '게시글 수정'}</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
@@ -6304,9 +6338,10 @@ function openEditBoardSheet(p) {
       <div id="epPollWrap" style="display:${usePoll ? 'block' : 'none'};margin-top:8px">
         <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px">투표 항목 (쉼표로 구분 · 같은 이름은 기존 표 유지)</label>
         <input id="epPoll" value="${esc(existingOpts.map(o => o.label).join(', '))}" placeholder="예: 강릉, 속초, 양양" style="width:100%;box-sizing:border-box">
-        <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px">
           <button type="button" class="cat-chip ${!pollAnonymous ? 'on' : ''}" id="epPollPublic" style="min-height:30px;padding:0 11px;font-size:12px">👁️ 공개 투표</button>
           <button type="button" class="cat-chip ${pollAnonymous ? 'on' : ''}" id="epPollAnon" style="min-height:30px;padding:0 11px;font-size:12px">🔒 익명 투표</button>
+          <label class="cat-chip ${pollMulti ? 'on' : ''}" id="epPollMultiLbl" title="2개 이상 선택 가능" style="min-height:30px;padding:0 11px;font-size:12px;display:inline-flex;align-items:center;cursor:pointer"><input type="checkbox" id="epPollMulti" ${pollMulti ? 'checked' : ''} style="display:none">☑️ 복수 선택</label>
         </div>
       </div>
     </div>`}
@@ -6317,6 +6352,8 @@ function openEditBoardSheet(p) {
     const epPollInp = document.getElementById('epPoll');
     const epPubBtn = document.getElementById('epPollPublic');
     const epAnonBtn = document.getElementById('epPollAnon');
+    const epMultiChk = document.getElementById('epPollMulti');
+    const epMultiLbl = document.getElementById('epPollMultiLbl');
     if (epPollToggle && epPollWrap && epPollInp) {
       const syncEpPollBtn = () => {
         epPollWrap.style.display = usePoll ? 'block' : 'none';
@@ -6334,9 +6371,11 @@ function openEditBoardSheet(p) {
       const syncEpVis = () => {
         if (epPubBtn) epPubBtn.classList.toggle('on', !pollAnonymous);
         if (epAnonBtn) epAnonBtn.classList.toggle('on', pollAnonymous);
+        if (epMultiLbl) epMultiLbl.classList.toggle('on', pollMulti);
       };
       if (epPubBtn) epPubBtn.onclick = () => { pollAnonymous = false; syncEpVis(); };
       if (epAnonBtn) epAnonBtn.onclick = () => { pollAnonymous = true; syncEpVis(); };
+      if (epMultiChk) epMultiChk.onchange = () => { pollMulti = epMultiChk.checked; syncEpVis(); };
     }
     const oldBox = document.getElementById('epOldPrev');
     const drawOld = () => {
@@ -6386,7 +6425,8 @@ function openEditBoardSheet(p) {
             patch.poll_options = epPollInp.value.split(',').map(s => s.trim()).filter(Boolean).map(label => ({
               label,
               votes: prevVotes.get(label) || [],
-              anonymous: pollAnonymous
+              anonymous: pollAnonymous,
+              multi: pollMulti
             }));
           } else {
             patch.poll_options = [];
