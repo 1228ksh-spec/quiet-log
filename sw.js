@@ -83,8 +83,8 @@ self.addEventListener('push', (event) => {
     const nextCount = (await getBadgeCount()) + 1;
     await self.registration.showNotification(title, {
       body,
-      icon: '/icon-512.png?v=2',
-      badge: '/icon-512.png?v=2',
+      icon: '/icon-512.png?v=203',
+      badge: '/icon-512.png?v=203',
       data: { url },
     });
     await setBadgeCount(nextCount);

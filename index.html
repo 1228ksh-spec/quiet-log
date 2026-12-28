@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Quiet Log</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/icon-512.png?v=2">
-<link rel="icon" type="image/png" href="/icon-512.png?v=2">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=203">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=203">
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon-64x64.png?v=203">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet">
@@ -18,7 +19,7 @@
 <meta property="og:title" content="Quiet Log">
 <meta property="og:description" content="우리 모임 · 캘린더 · 여행기록 · 게시판 · 버킷리스트">
 <meta property="og:url" content="https://quietlog.vercel.app/">
-<meta property="og:image" content="https://quietlog.vercel.app/icon-512.png?v=2">
+<meta property="og:image" content="https://quietlog.vercel.app/icon-512.png?v=203">
 <style>
 :root {
   color-scheme: light;
@@ -332,16 +333,31 @@ button:active { transform: scale(0.97); }
   justify-content: flex-end;
 }
 .tab-write-btn {
-  min-height: 38px;
-  padding: 0 14px;
+  min-height: 32px;
+  padding: 0 11px;
   border-radius: 10px;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+/* v203: 모임 탭 '새 모임 만들기' 왼쪽 한 줄 안내 */
+.tab-action-hint {
+  flex: 1;
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--quiet);
+  letter-spacing: -0.05em;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cal-cell.birthday {
   background: rgba(236, 72, 153, 0.12);
@@ -782,6 +798,107 @@ html, body { touch-action: manipulation; }
 .mini-btn.green-on { background: var(--green-bg); color: var(--green); border-color: transparent; }
 .mini-btn[disabled] { opacity: .6; }
 .pack-item .pack-remove { min-height: 22px; padding: 0 6px; font-size: 11px; border: none; background: transparent; color: var(--faint); }
+/* v203: 버킷 달성 체크 — 작성자·관리자 전용(그 외 읽기 전용 표시) */
+.check-btn.locked {
+  border-style: dashed;
+  border-color: var(--faint);
+  background: transparent;
+  color: var(--faint);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.check-btn.locked.done {
+  background: var(--faint);
+  border-color: var(--faint);
+  border-style: solid;
+  color: #FFFFFF;
+  opacity: 0.5;
+}
+.check-btn.locked:active { transform: none; }
+
+/* v203: 버킷 인기 1위 공동 동점 전광판 — 3.5초마다 부드럽게 순환 */
+.bucket-top-ticker {
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--accent);
+  background: var(--accent-soft);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.btt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.btt-label { font-size: 11px; font-weight: 800; color: var(--accent); letter-spacing: -0.01em; }
+.btt-meta { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.btt-dots { display: inline-flex; align-items: center; gap: 3px; }
+.btt-dot {
+  width: 5px; height: 5px; border-radius: 999px; background: var(--accent);
+  opacity: 0.25; transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.btt-dot.on { opacity: 1; transform: scale(1.3); }
+.btt-count { font-size: 10.5px; font-weight: 800; color: var(--accent); opacity: 0.85; font-variant-numeric: tabular-nums; }
+.btt-body { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.btt-title { min-width: 0; flex: 1; overflow: hidden; font-size: 14px; font-weight: 800; color: var(--text); line-height: 1.35; }
+.btt-title-text {
+  display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.btt-title-text.out { opacity: 0; transform: translateY(-6px); }
+.btt-title-text.in { opacity: 0; transform: translateY(6px); transition: none; }
+.btt-heart {
+  flex-shrink: 0; padding: 4px 10px; border-radius: 999px; background: var(--card);
+  border: 1px solid var(--border); font-size: 12px; font-weight: 800; color: #E11D48;
+}
+
+/* v203: 이용 가이드 가독성 개선 */
+.guide-intro { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--quiet); line-height: 1.55; }
+.guide-list { display: flex; flex-direction: column; gap: 10px; }
+.guide-hero {
+  border: 1.5px solid var(--accent); border-radius: 14px; padding: 14px;
+  background: var(--accent-soft); display: flex; flex-direction: column; gap: 8px;
+}
+.guide-hero-title { font-size: 14.5px; font-weight: 800; color: var(--accent); letter-spacing: -0.01em; }
+.guide-hero-sub { font-size: 12.5px; color: var(--text); line-height: 1.55; }
+.guide-hero-sub b { font-weight: 800; }
+.guide-hero-rows { display: flex; flex-direction: column; gap: 5px; padding-top: 2px; }
+.guide-hero-row { font-size: 12.5px; line-height: 1.55; color: var(--text); }
+.guide-hero-os { display: inline-block; min-width: 104px; font-weight: 800; color: var(--accent); }
+.guide-sec { border: 1px solid var(--border); border-radius: 14px; background: var(--card); overflow: hidden; }
+.guide-sec[open] { border-color: var(--accent); }
+.guide-sec-head {
+  list-style: none; cursor: pointer; padding: 12px 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; user-select: none;
+}
+.guide-sec-head::-webkit-details-marker { display: none; }
+.guide-sec-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.guide-num {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+  border-radius: 8px; background: var(--accent-soft); color: var(--accent);
+  font-size: 11px; font-weight: 800; flex-shrink: 0;
+}
+.guide-sec[open] .guide-num { background: var(--accent); color: var(--on-accent); }
+.guide-sec-title { font-size: 14.5px; font-weight: 800; color: var(--text); line-height: 1.35; letter-spacing: -0.01em; }
+.guide-arrow { font-size: 10px; color: var(--quiet); flex-shrink: 0; }
+.guide-sec-body {
+  padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px;
+  border-top: 1px solid var(--border); background: var(--fill);
+}
+.guide-row { display: flex; align-items: flex-start; gap: 9px; line-height: 1.6; }
+.guide-tag {
+  flex-shrink: 0; min-width: 62px; padding: 2px 8px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--border); color: var(--accent);
+  font-size: 11px; font-weight: 800; text-align: center; margin-top: 1px;
+}
+.guide-text { flex: 1; min-width: 0; font-size: 13px; color: var(--quiet); }
+.guide-text b { color: var(--text); font-weight: 800; }
+.guide-text .hl { color: var(--accent); font-weight: 800; }
+.guide-text .warn { color: var(--red, #DC2626); font-weight: 800; }
+.guide-pill {
+  display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px;
+  background: var(--accent); color: var(--on-accent); font-size: 10.5px; font-weight: 800; vertical-align: middle;
+}
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -818,7 +935,7 @@ html, body { touch-action: manipulation; }
 <div class="auth-screen" id="authScreen" hidden>
   <div class="auth-card">
     <div class="auth-brand">
-      <img class="brand-mark" src="icon-512.png?v=2" alt="Quiet Log">
+      <img class="brand-mark" src="icon-192.png?v=203" alt="Quiet Log">
       <div>
         <h1 class="auth-title" id="authTitle">Quiet Log</h1>
         <div class="brand-sub">우리들만의 작은 기록장</div>
@@ -870,7 +987,7 @@ html, body { touch-action: manipulation; }
 <div class="app-shell" id="appShell" hidden>
   <aside class="sidebar">
     <div class="brand">
-      <img class="brand-mark" id="sideMark" src="icon-512.png?v=2" alt="Quiet Log">
+      <img class="brand-mark" id="sideMark" src="icon-192.png?v=203" alt="Quiet Log">
       <div>
         <div class="brand-name" id="sideTitle">Quiet Log</div>
         <div class="brand-sub" id="sideSub">멤버 6명</div>
@@ -895,7 +1012,7 @@ html, body { touch-action: manipulation; }
   <div class="main-col">
     <header class="topbar">
       <div class="top-left">
-        <img class="mobile-brand-mark" id="mobMark" src="icon-512.png?v=2" alt="Quiet Log">
+        <img class="mobile-brand-mark" id="mobMark" src="icon-192.png?v=203" alt="Quiet Log">
         <h1 class="top-title" id="topTitle">Quiet Log · 모임 & 참석</h1>
       </div>
       <div class="top-actions">
@@ -931,6 +1048,6 @@ html, body { touch-action: manipulation; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=202"></script>
+<script src="app.js?v=203"></script>
 </body>
 </html>

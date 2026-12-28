@@ -2,11 +2,20 @@
 const SUPABASE_URL = 'https://trfuisdwiegeklfsdvfc.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
 const PHOTO_BUCKET = 'quiet-log-photos';
-const BOARD_CATEGORIES = ['여행', '모임', '모임 후기', '자유'];
+const BOARD_CATEGORIES = ['여행준비', '모임 후기', '자유'];
+// v203: 게시판 카테고리 개편 — '여행'→'여행준비', '모임' 삭제(기존 '모임' 글은 '전체'에서만 보임)
+// 기존 '여행' 글이 새 '여행준비' 필터에도 그대로 잡히도록 표시/매칭을 따로 둔다(저장값은 건드리지 않음).
+const LEGACY_BOARD_TAG_MAP = { '여행': '여행준비' };
+function boardDisplayTag(tag) { return LEGACY_BOARD_TAG_MAP[tag] || tag || ''; }
+function boardPostMatchesFilter(post, filter) {
+  if (!post) return false;
+  if (filter === '전체') return true;
+  return boardDisplayTag(post.tag) === filter;
+}
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.202 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.203 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -883,15 +892,52 @@ async function patchItem(kind, id, patch, opts) {
 
 async function insertRow(kind, row) {
   const { data: inserted, error } = await sb.from(TABLE_OF[kind]).insert(row).select('id').maybeSingle();
-  if (error) { showToast('저장 실패: ' + error.message); return false; }
+  if (error) { showToast('저장 실패: ' + error.message); return ''; }
   await refreshAll(true);
-  const newId = inserted && inserted.id ? inserted.id : '';
+  const newId = (inserted && inserted.id) ? inserted.id : (row && row.id) || '';
   const postTitle = row.title || '새 글';
   const postBody = row.body || row.note || '';
   const tabKey = (kind === 'board' && row.tag === '공지') ? 'notices' : kind;
   const mentionedIds = await sendMentionPushes(`${postTitle}\n${postBody}`, postTitle, tabKey, newId);
   sendNewPostPush(tabKey, postTitle, newId, mentionedIds);
-  return true;
+  return newId;
+}
+
+/* v203: 새 글 등록 직후 — 시트를 닫고 새 글이 있는 곳으로 화면을 옮긴다.
+   · 게시판·공지는 최신 글이 맨 위에 오는 정렬이라 목록 맨 위로 스크롤하고 새 카드를 잠깐 강조
+   · 모임·버킷·여행기록은 새 카드를 focusCardById로 부드럽게 이동·강조(다른 페이지면 그 페이지로 전환)
+   · 현재 카테고리 필터에 가려 새 글이 안 보이면 필터를 '전체'로 풀어 보이게 한다 */
+function revealNewlyCreated(kind, newId, row) {
+  if (!newId) return;
+  const isNotice = kind === 'board' && row && row.tag === '공지';
+  const tab = isNotice ? 'notices' : kind;
+  if (kind === 'board' && !isNotice && boardFilter !== '전체' && !boardPostMatchesFilter(row, boardFilter)) {
+    boardFilter = '전체';
+  }
+  if (kind === 'bucket' && bucketFilter !== '전체' && row && row.category !== bucketFilter) {
+    bucketFilter = '전체';
+  }
+  if (tab === 'board' || tab === 'notices') {
+    listPageState[tab] = 1;
+    renderAll();
+    requestAnimationFrame(() => setTimeout(() => {
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err) { window.scrollTo(0, 0); }
+      const el = queryCardById(newId);
+      if (el) {
+        el.style.transition = 'box-shadow 0.25s ease';
+        el.style.boxShadow = '0 0 0 3px var(--accent)';
+        setTimeout(() => { el.style.boxShadow = ''; }, 1600);
+      }
+    }, 70));
+    return;
+  }
+  const order = lastListOrder[tab] || [];
+  if (queryCardById(newId) || order.includes(String(newId))) {
+    focusCardById(newId);
+    return;
+  }
+  // 목록에서 찾지 못하면(정렬·필터 등) 맨 위로 폴백
+  try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err) { window.scrollTo(0, 0); }
 }
 
 function extractStoragePath(url) {
@@ -1197,7 +1243,7 @@ function canManage(author, authorId) {
 
 const VAPID_PUBLIC_KEY = 'BJ-9U8-CnDsEW7suhmDv3dz6nP8JHLMkPGdyzRmHQoF7wohjdGIKX6oA2fMqegAuSfduRh0Ub9SWmLtIfvP5yzU';
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js?v=3').then((reg) => {
+  navigator.serviceWorker.register('/sw.js?v=4').then((reg) => {
     try { reg.update(); } catch {}
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', (ev) => {
@@ -2146,8 +2192,9 @@ function buildTabActionBtn(label, onClick, leftEl) {
     bar.appendChild(leftEl);
   }
   const btn = document.createElement('button');
+  btn.type = 'button';
   btn.className = 'tab-write-btn';
-  btn.innerHTML = `<svg class="glyph" style="width:15px;height:15px"><use href="#glyph-plus"></use></svg><span>${esc(label)}</span>`;
+  btn.innerHTML = `<svg class="glyph" style="width:14px;height:14px"><use href="#glyph-plus"></use></svg><span>${esc(label)}</span>`;
   btn.onclick = onClick;
   bar.appendChild(btn);
   return bar;
@@ -3391,7 +3438,19 @@ function renderMeetups(root) {
   const leftPill = unansweredMeetups.length
     ? makeUnansweredPill(unansweredMeetups.length, '미선택', () => focusCardById(unansweredMeetups[0].id))
     : null;
-  root.appendChild(buildTabActionBtn('새 모임 만들기', openAddMeetupSheet, leftPill));
+  // v203: '새 모임 만들기' 왼쪽에 여행 모임 자동 이전 안내 (한 줄·말줄임)
+  const meetupHint = document.createElement('div');
+  meetupHint.className = 'tab-action-hint';
+  meetupHint.textContent = '여행 모임은 일정 마무리 후 여행기록으로 자동 이전돼요';
+  meetupHint.title = meetupHint.textContent;
+  root.appendChild(buildTabActionBtn('새 모임 만들기', openAddMeetupSheet, meetupHint));
+  if (leftPill) {
+    const pillBar = document.createElement('div');
+    pillBar.className = 'tab-action-bar';
+    pillBar.style.cssText = 'justify-content:flex-start;gap:8px';
+    pillBar.appendChild(leftPill);
+    root.appendChild(pillBar);
+  }
   if (!meetups.length) {
     root.appendChild(emptyCard('아직 예정된 모임이 없어요. 첫 모임을 만들어 친구들을 불러 보세요!'));
     return;
@@ -4173,7 +4232,7 @@ function renderTrips(root) {
 function renderBoard(root) {
   const normalBoard = board.filter(p => p.tag !== '공지');
   // v192: 알림·딥링크로 점프할 글이 현재 카테고리 필터에 가려져 있으면 '전체'로 풀어준다.
-  if (pendingFocusItemId && boardFilter !== '전체' && normalBoard.some(p => p.id === pendingFocusItemId) && !normalBoard.some(p => p.id === pendingFocusItemId && p.tag === boardFilter)) {
+  if (pendingFocusItemId && boardFilter !== '전체' && normalBoard.some(p => p.id === pendingFocusItemId) && !normalBoard.some(p => p.id === pendingFocusItemId && boardPostMatchesFilter(p, boardFilter))) {
     boardFilter = '전체';
     listPageState.board = 1;
   }
@@ -4203,7 +4262,7 @@ function renderBoard(root) {
     root.appendChild(emptyCard('아직 게시글이 없어요. 여행·일정·장소를 같이 정해 보세요!'));
     return;
   }
-  const items = boardFilter === '전체' ? normalBoard : normalBoard.filter(p => p.tag === boardFilter);
+  const items = boardFilter === '전체' ? normalBoard : normalBoard.filter(p => boardPostMatchesFilter(p, boardFilter));
   if (!items.length) {
     root.appendChild(emptyCard(`'${boardFilter}' 카테고리에 아직 글이 없어요.`));
     return;
@@ -4224,7 +4283,7 @@ function renderBoard(root) {
             <span>${esc(p.date || '')}</span>
           </div>
         </div>
-        <span class="badge blue">${esc(p.tag)}</span>
+        <span class="badge blue">${esc(boardDisplayTag(p.tag))}</span>
       </div>
       ${p.body ? `<p class="item-body">${renderLinkedText(p.body)}</p>` : ''}
     `;
@@ -4566,12 +4625,13 @@ function openAddNoticePostSheet() {
         const photoUrls = await uploadAll(photos);
         const now = new Date();
         const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        const ok = await insertRow('board', {
+        const noticeRow = {
           id: uid(), title, tag: '공지', body: document.getElementById('npB').value.trim(),
           author_id: me.id, author_name: me.name, date: dateStr,
           photos: photoUrls, poll_options: [], comments: [], created_at: Date.now()
-        });
-        if (ok) { closeSheet(); showToast('공지사항을 등록했어요'); }
+        };
+        const newId = await insertRow('board', noticeRow);
+        if (newId) { closeSheet(); showToast('공지사항을 등록했어요'); revealNewlyCreated('board', newId, noticeRow); }
       } catch (e) {
         showToast(e.message || '사진 업로드에 실패했어요');
       } finally {
@@ -4583,7 +4643,14 @@ function openAddNoticePostSheet() {
 }
 
 /* ---------- render: bucket ---------- */
+let bucketTickerTimer = null;
+let bucketTickerResumeTimer = null;
+function clearBucketTicker() {
+  if (bucketTickerTimer) { clearInterval(bucketTickerTimer); bucketTickerTimer = null; }
+  if (bucketTickerResumeTimer) { clearTimeout(bucketTickerResumeTimer); bucketTickerResumeTimer = null; }
+}
 function renderBucket(root) {
+  clearBucketTicker();
   // v192: 알림·딥링크로 점프할 항목이 현재 카테고리 필터에 가려져 있으면 '전체'로 풀어준다.
   if (pendingFocusItemId && bucketFilter !== '전체' && bucket.some(b => b.id === pendingFocusItemId) && !bucket.some(b => b.id === pendingFocusItemId && b.category === bucketFilter)) {
     bucketFilter = '전체';
@@ -4635,29 +4702,94 @@ function renderBucket(root) {
 
   // Highlight top uncompleted bucket item (most hearts >= 1) right above the grid, like Next Event / Pinned Notice
   // (v192: 인기 1위 점프 카드는 페이지와 무관하게 항상 상단 유지 — 다른 페이지의 항목이면 그 페이지로 전환해 점프)
+  // (v203: 하트 최고점 동점이 2개 이상이면 전광판처럼 3.5초마다 번갈아 보여주고, 1개면 그대로 고정)
   const topTodoByVotes = [...todo].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
   const maxVotes = topTodoByVotes.length ? (topTodoByVotes[0].votes || []).length : 0;
   if (maxVotes >= 1) {
-    const topItem = topTodoByVotes[0];
-    const jumpCard = document.createElement('button');
-    jumpCard.type = 'button';
-    jumpCard.style.cssText = 'width:100%;text-align:left;padding:12px 14px;border-radius:14px;border:1.5px solid var(--accent);background:var(--accent-soft);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px';
-    jumpCard.innerHTML = `
-      <div style="min-width:0;flex:1">
-        <div style="font-size:11px;font-weight:800;color:var(--accent);margin-bottom:2px">🏆 인기 1위 버킷</div>
-        <div style="font-size:14px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(topItem.title)}</div>
-      </div>
-      <span style="flex-shrink:0;padding:4px 10px;border-radius:999px;background:var(--card);border:1px solid var(--border);font-size:12px;font-weight:800;color:#E11D48">❤️ ${maxVotes}</span>
-    `;
-    jumpCard.onclick = () => {
-      const target = root.querySelector(`[data-item-id="${topItem.id}"]`);
-      if (!target) { focusCardById(topItem.id); return; }
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      target.style.transition = 'box-shadow 0.25s ease';
-      target.style.boxShadow = '0 0 0 2px var(--accent)';
-      setTimeout(() => { target.style.boxShadow = ''; }, 1400);
-    };
-    root.appendChild(jumpCard);
+    const topTied = topTodoByVotes.filter(b => (b.votes || []).length === maxVotes);
+    if (topTied.length >= 2) {
+      const ticker = document.createElement('button');
+      ticker.type = 'button';
+      ticker.className = 'bucket-top-ticker';
+      ticker.id = 'bucketTopTicker';
+      ticker.setAttribute('aria-label', `인기 1위 버킷 ${topTied.length}개 순환 — 누르면 해당 항목으로 이동`);
+      ticker.innerHTML = `
+        <div class="btt-head">
+          <span class="btt-label">🏆 인기 1위 버킷 · 공동 ${topTied.length}</span>
+          <span class="btt-meta">
+            <span class="btt-dots" aria-hidden="true">${topTied.map((_, i) => `<span class="btt-dot${i === 0 ? ' on' : ''}"></span>`).join('')}</span>
+            <span class="btt-count">1/${topTied.length}</span>
+          </span>
+        </div>
+        <div class="btt-body">
+          <span class="btt-title"><span class="btt-title-text">${esc(topTied[0].title)}</span></span>
+          <span class="btt-heart">❤️ ${maxVotes}</span>
+        </div>`;
+      const titleEl = ticker.querySelector('.btt-title-text');
+      const countEl = ticker.querySelector('.btt-count');
+      const dotEls = Array.from(ticker.querySelectorAll('.btt-dot'));
+      let cur = 0;
+      let hoverPaused = false;
+      let touchPaused = false;
+      let swapTimer = null;
+      const paintText = (i) => {
+        titleEl.textContent = topTied[i].title;
+        countEl.textContent = `${i + 1}/${topTied.length}`;
+        dotEls.forEach((d, k) => d.classList.toggle('on', k === i));
+      };
+      const advanceTicker = () => {
+        if (hoverPaused || touchPaused) return;
+        cur = (cur + 1) % topTied.length;
+        titleEl.classList.remove('in');
+        titleEl.classList.add('out');
+        clearTimeout(swapTimer);
+        swapTimer = setTimeout(() => {
+          if (!titleEl.isConnected) return;
+          paintText(cur);
+          titleEl.classList.remove('out');
+          titleEl.classList.add('in');
+          requestAnimationFrame(() => requestAnimationFrame(() => titleEl.classList.remove('in')));
+        }, 190);
+      };
+      ticker.onclick = () => { focusCardById(topTied[cur].id); };
+      ticker.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') hoverPaused = true; });
+      ticker.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hoverPaused = false; });
+      ticker.addEventListener('touchstart', () => {
+        touchPaused = true;
+        if (bucketTickerResumeTimer) { clearTimeout(bucketTickerResumeTimer); bucketTickerResumeTimer = null; }
+      }, { passive: true });
+      const endTouchPause = () => {
+        if (bucketTickerResumeTimer) clearTimeout(bucketTickerResumeTimer);
+        bucketTickerResumeTimer = setTimeout(() => { touchPaused = false; bucketTickerResumeTimer = null; }, 3500);
+      };
+      ticker.addEventListener('touchend', endTouchPause, { passive: true });
+      ticker.addEventListener('touchcancel', endTouchPause, { passive: true });
+      clearBucketTicker();
+      bucketTickerTimer = setInterval(advanceTicker, 3500);
+      root.appendChild(ticker);
+    } else {
+      const topItem = topTied[0] || topTodoByVotes[0];
+      const jumpCard = document.createElement('button');
+      jumpCard.type = 'button';
+      jumpCard.id = 'bucketTopJump';
+      jumpCard.style.cssText = 'width:100%;text-align:left;padding:12px 14px;border-radius:14px;border:1.5px solid var(--accent);background:var(--accent-soft);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px';
+      jumpCard.innerHTML = `
+        <div style="min-width:0;flex:1">
+          <div style="font-size:11px;font-weight:800;color:var(--accent);margin-bottom:2px">🏆 인기 1위 버킷</div>
+          <div style="font-size:14px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(topItem.title)}</div>
+        </div>
+        <span style="flex-shrink:0;padding:4px 10px;border-radius:999px;background:var(--card);border:1px solid var(--border);font-size:12px;font-weight:800;color:#E11D48">❤️ ${maxVotes}</span>
+      `;
+      jumpCard.onclick = () => {
+        const target = root.querySelector(`[data-item-id="${topItem.id}"]`);
+        if (!target) { focusCardById(topItem.id); return; }
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.style.transition = 'box-shadow 0.25s ease';
+        target.style.boxShadow = '0 0 0 2px var(--accent)';
+        setTimeout(() => { target.style.boxShadow = ''; }, 1400);
+      };
+      root.appendChild(jumpCard);
+    }
   }
 
   [
@@ -4689,10 +4821,12 @@ function renderBucket(root) {
       card.dataset.itemId = b.id;
       const votes = b.votes || [];
       const voted = votes.includes(me.name);
+      // v203: 달성 체크(done)는 글 작성자와 관리자만 가능 — 그 외에는 읽기 전용(점선·흐림) + 토스트 안내
+      const canCheckDone = isAdmin() || canManage(b.author, b.author_id);
       const top = document.createElement('div');
       top.className = 'bucket-row';
       top.innerHTML = `
-        <button class="check-btn ${b.done ? 'done' : ''}" aria-label="완료">
+        <button type="button" class="check-btn ${b.done ? 'done' : ''}${canCheckDone ? '' : ' locked'}" aria-label="${canCheckDone ? (b.done ? '달성 체크 해제' : '달성 체크') : '달성 체크 · 작성자와 관리자만 가능'}" aria-disabled="${canCheckDone ? 'false' : 'true'}"${canCheckDone ? '' : ' title="작성자와 관리자만 달성 체크할 수 있어요"'}>
           ${b.done ? '<svg class="glyph" style="width:14px;height:14px"><use href="#glyph-check"></use></svg>' : ''}
         </button>
         <div class="bucket-main">
@@ -4705,7 +4839,10 @@ function renderBucket(root) {
         </div>
         <button class="vote-btn ${voted ? 'voted' : ''}"><svg class="glyph" style="width:14px;height:14px;fill:${voted ? 'currentColor' : 'none'}"><use href="#glyph-heart"></use></svg>${votes.length}</button>
       `;
-      top.querySelector('.check-btn').onclick = async () => { await patchItem('bucket', b.id, { done: !b.done }); };
+      top.querySelector('.check-btn').onclick = async () => {
+        if (!canCheckDone) { showToast('작성자와 관리자만 달성 체크할 수 있어요'); return; }
+        await patchItem('bucket', b.id, { done: !b.done });
+      };
       top.querySelector('.vote-btn').onclick = async () => {
         const next = voted ? votes.filter(n => n !== me.name) : votes.concat([me.name]);
         await patchItem('bucket', b.id, { votes: next });
@@ -4740,6 +4877,7 @@ function renderBucket(root) {
 /* ---------- render all / tabs ---------- */
 function renderAll() {
   if (!me) return;
+  clearBucketTicker();
   // Whatever route showed this tab (tab click, swipe, notification sheet, deep link, push, restore),
   // showing it counts as accessing it → clear its NEW / comment badges immediately.
   if (document.visibilityState === 'visible' && !document.getElementById('appShell').hidden) markTabSeen(currentTab);
@@ -5030,91 +5168,93 @@ async function uploadAll(photosArr) {
 /* ---------- sheets ---------- */
 function buildUserGuideHTML() {
   const row = (tag, text) => `
-    <div style="display:flex;align-items:flex-start;gap:8px;line-height:1.55">
-      <span style="flex-shrink:0;display:inline-block;min-width:60px;padding:2px 7px;border-radius:999px;background:var(--fill);color:var(--text);font-size:11.5px;font-weight:700;text-align:center">${tag}</span>
-      <span style="font-size:13px;color:var(--text);flex:1;min-width:0">${text}</span>
+    <div class="guide-row">
+      <span class="guide-tag">${tag}</span>
+      <span class="guide-text">${text}</span>
     </div>`;
   const sec = (num, title, body, isOpen = false) => `
-    <details${isOpen ? ' open' : ''} style="border:1px solid var(--border);border-radius:14px;background:var(--card);overflow:hidden">
-      <summary style="list-style:none;cursor:pointer;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;user-select:none">
-        <span style="display:flex;align-items:center;gap:8px;min-width:0">
-          <span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:7px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:800;flex-shrink:0">${num}</span>
-          <span style="font-size:14px;font-weight:800;color:var(--text)">${title}</span>
+    <details class="guide-sec"${isOpen ? ' open' : ''}>
+      <summary class="guide-sec-head">
+        <span class="guide-sec-left">
+          <span class="guide-num">${num}</span>
+          <span class="guide-sec-title">${title}</span>
         </span>
-        <span class="guide-arrow" style="font-size:11px;color:var(--quiet);flex-shrink:0">▼</span>
+        <span class="guide-arrow">▼</span>
       </summary>
-      <div style="padding:0 14px 13px;display:flex;flex-direction:column;gap:7px;border-top:1px solid var(--border);padding-top:10px">${body}</div>
+      <div class="guide-sec-body">${body}</div>
     </details>`;
   return `
-    <p style="margin:0 0 12px;font-size:13px;color:var(--quiet);line-height:1.5">각 항목을 누르면 자세한 안내가 펼쳐져요.</p>
-    <div style="display:flex;flex-direction:column;gap:10px">
-      <div style="border:1.5px solid var(--accent);border-radius:14px;padding:14px;background:var(--accent-soft);display:flex;flex-direction:column;gap:8px">
-        <div style="font-size:14px;font-weight:800;color:var(--accent)">📱 먼저 홈 화면에 앱처럼 설치해 보세요</div>
-        <div style="font-size:12.5px;color:var(--text);line-height:1.5">주소창 없이 진짜 앱처럼 열리고, <b>댓글·멘션 푸시 알림</b>도 켜실 수 있어요.</div>
-        <div style="display:flex;flex-direction:column;gap:6px;padding-top:2px;font-size:12.5px;line-height:1.5">
-          <div><b>아이폰 (Safari)</b> · 하단 <b>공유(□↑)</b> → <b>홈 화면에 추가</b></div>
-          <div><b>갤럭시 (크롬·삼성인터넷)</b> · 메뉴(⋮ / ≡) → <b>홈 화면에 추가</b> 또는 <b>앱 설치</b></div>
+    <p class="guide-intro">궁금한 항목을 누르면 자세한 안내가 펼쳐져요.</p>
+    <div class="guide-list">
+      <div class="guide-hero">
+        <div class="guide-hero-title">📱 먼저 홈 화면에 앱처럼 설치해 보세요</div>
+        <div class="guide-hero-sub">주소창 없이 진짜 앱처럼 열리고, <b>댓글·멘션 푸시 알림</b>도 켜실 수 있어요.</div>
+        <div class="guide-hero-rows">
+          <div class="guide-hero-row"><span class="guide-hero-os">아이폰 (Safari)</span>하단 <b>공유(□↑)</b> → <b>홈 화면에 추가</b></div>
+          <div class="guide-hero-row"><span class="guide-hero-os">갤럭시 (크롬·삼성)</span>메뉴(⋮ / ≡) → <b>홈 화면에 추가</b> 또는 <b>앱 설치</b></div>
         </div>
       </div>
 
       ${sec('01', '기본 조작', [
-        row('화면 이동', '위쪽 메뉴 탭을 누르거나 화면을 좌우로 스와이프해 이동해요.'),
-        row('새로고침', '화면 맨 위에서 아래로 쭉 당기면 최신 내용으로 새로 불러와요.'),
-        row('새 글·댓글', '새 게시글은 <b>NEW</b>, 새 댓글은 <b>보라색 개수 숫자</b>, 모임 미선택은 <b>주황색 숫자</b> 배지로 표시돼요. (캘린더는 새 모임 글만 NEW)')
+        row('화면 이동', '위쪽 메뉴 탭을 누르거나 화면을 <b>좌우로 스와이프</b>해 이동해요.'),
+        row('새로고침', '화면 맨 위에서 아래로 쭉 <b>당기면</b> 최신 내용으로 새로 불러와요.'),
+        row('새 글·댓글', '새 게시글은 <span class="hl">NEW</span>, 새 댓글은 <span class="hl">보라색 개수 숫자</span>, 모임 미선택은 <span class="hl">주황색 숫자</span> 배지로 표시돼요. (캘린더는 새 모임 글만 NEW)'),
+        row('등록 직후', '새 글을 등록하면 시트가 닫히고 <b>방금 올린 글이 있는 곳으로 화면이 부드럽게 이동</b>해요.')
       ].join(''), true)}
 
       ${sec('02', '캘린더 (첫 화면)', [
-        row('일정 터치', '일정이 있는 날짜를 누르면 아래 상세 일정으로 바로 이동해요.'),
-        row('빈 날 터치', '비어 있는 날짜를 누르면 그 날짜로 새 모임을 바로 잡을 수 있어요.'),
+        row('일정 터치', '일정이 있는 날짜를 누르면 <b>아래 상세 일정</b>으로 바로 이동해요.'),
+        row('빈 날 터치', '비어 있는 날짜를 누르면 <b>그 날짜로 새 모임</b>을 바로 잡을 수 있어요.'),
         row('강조 카드', '달력 바로 아래 <b>오늘 / 다음 일정</b> 카드를 누르면 해당 모임으로 이동해요.'),
-        row('공휴일·생일', '빨간 날은 국가공휴일, 🎂 표시는 친구 생일이에요.')
+        row('공휴일·생일', '빨간 날은 <b>국가공휴일</b>, 🎂 표시는 <b>친구 생일</b>이에요.')
       ].join(''))}
 
       ${sec('03', '각 탭 활용하기', [
-        row('모임참석', '참석·불참·미정을 버튼 한 번에 체크하고(<b>참석 → 미정 → 대기 → 불참</b> 순 자동 정렬), 정산 완료와 카톡 요약 복사를 할 수 있어요. 국내 장소는 <b>네이버지도</b>, 해외는 <b>구글맵</b>(쉼표 구분 시 각각)으로 열려요.'),
-        row('게시판', '자유롭게 이야기하고 사진 첨부, <b>공개 / 익명 / 복수 선택 투표</b>도 만들 수 있어요.'),
-        row('버킷리스트', '함께 가고·해보고 싶은 일을 모으고 하트(좋아요)로 우선순위를 정해요. 내가 누른 건 채워진 하트로 보이고, 미완료 중 <b>하트 1위</b> 글은 최상단에 강조 표시돼요.'),
-        row('여행기록', '모임 탭에서 만든 여행 모임이 끝나면 자동으로 넘어와요. 사진·후기를 수정할 수 있고, 참여 멤버만 1~5점 별점을 매길 수 있으며 <b>평균 점수만</b> 공개돼요.'),
-        row('공지사항', '모두가 계속 참고할 글을 모아 두는 곳이에요. 제목을 누르면 본문이 펼쳐지고, 중요 공지는 상단 카드로 바로 이동해요.')
+        row('모임참석', '참석·불참·미정을 버튼 한 번에 체크하고(<b>참석 → 미정 → 대기 → 불참</b> 순 자동 정렬), 정산 완료와 카톡 요약 복사를 할 수 있어요. 국내 장소는 <b>네이버지도</b>, 해외는 <b>구글맵</b>(쉼표 구분 시 각각)으로 열려요. <b>여행 모임(✈️ 여행)</b>은 일정이 마무리되면 <span class="hl">여행기록</span> 탭으로 자동 이전돼요.'),
+        row('게시판', '카테고리는 <b>여행준비 · 모임 후기 · 자유</b>. 사진 첨부와 <b>공개 / 익명 / ☑️ 복수 선택</b> 투표를 만들 수 있어요. 복수 선택 투표는 <b>여러 개를 동시에</b> 고르고 다시 누르면 철회돼요.'),
+        row('버킷리스트', '함께 가고·해보고 싶은 일을 모으고 <b>하트(좋아요)</b>로 우선순위를 정해요. <b>달성 체크(✓)는 제안한 작성자와 관리자만</b> 할 수 있고, 미완료 중 <b>하트 1위</b>는 맨 위에 강조돼요. <b>동점이면 3.5초마다 번갈아</b> 보여줘요.'),
+        row('여행기록', '모임 탭에서 만든 여행 모임이 끝나면 <b>자동으로 넘어와요</b>. 사진·후기를 수정할 수 있고, <b>참여 멤버만</b> 1~5점 별점을 매길 수 있으며 <b>평균 점수만</b> 공개돼요.'),
+        row('공지사항', '모두가 계속 참고할 글을 모아 두는 곳이에요. 제목을 누르면 본문이 펼쳐지고, <b>중요 공지</b>는 상단 카드로 바로 이동해요.')
       ].join(''))}
 
       ${sec('04', '댓글 · 사진 · @멘션', [
         row('확인 창', '등록 버튼이나 엔터를 누르면 <b>“댓글을 등록할까요?”</b> 창이 먼저 떠요. 실수로 올라가는 걸 막아 줘요.'),
-        row('@멘션', '댓글창에 <b>@</b>만 치면 멤버 <b>이름</b> 목록이 떠서 바로 선택할 수 있어요. 별명이 있는 멤버는 등록 후 <b>@</b> 없이 <b>대표색 별명</b>으로 자동 표시돼요.'),
+        row('@멘션', '댓글창에 <b>@</b>만 치면 멤버 <b>이름</b> 목록이 떠서 바로 선택할 수 있어요. 별명이 있는 멤버는 등록 후 <b>@ 없이 대표색 별명</b>으로 자동 표시돼요.'),
         row('멘션 알림', '일반 댓글에는 알림이 울리지 않아요. <b>@이름</b>·<b>@별명</b>으로 지목된 멤버와 <b>새 게시글</b>에만 알림이 가요(중복 없음).'),
-        row('사진 첨부', '사진 아이콘으로 댓글마다 <b>최대 6장</b>까지 한 번에 고르거나 나눠서 첨부할 수 있어요. 1~4장은 <b>한 줄 가로 배열</b>, 5~6장은 <b>옆으로 밀어서(스와이프)</b> 넘겨 볼 수 있고, 누르면 이전·다음으로 넘겨 볼 수 있어요. 갤럭시 <b>HEIC(고효율)</b> 사진도 자동 변환·압축돼요.<div style="margin-top:5px;line-height:1.5"><span style="color:var(--red, #DC2626);font-weight:700">※ 댓글 사진은 등록 후 3개월(90일)이 지나면 매달 1일 자동 삭제돼요.</span> (본문 사진·댓글 글자는 삭제되지 않아요!)</div>'),
+        row('사진 첨부', '사진 아이콘으로 댓글마다 <b>최대 6장</b>까지 한 번에 고르거나 나눠서 첨부할 수 있어요. 1~4장은 <b>한 줄 가로 배열</b>, 5~6장은 <b>옆으로 밀어서(스와이프)</b> 넘겨 볼 수 있고, 누르면 이전·다음으로 넘겨 볼 수 있어요. 갤럭시 <b>HEIC(고효율)</b> 사진도 자동 변환·압축돼요.<div style="margin-top:5px;line-height:1.55"><span class="warn">※ 댓글 사진은 등록 후 3개월(90일)이 지나면 매달 1일 자동 삭제돼요.</span> (본문 사진·댓글 글자는 삭제되지 않아요!)</div>'),
         row('수정·삭제', '댓글 오른쪽 <b>⋯</b> 버튼에서 <b>본인이 작성한 글·댓글만</b> 수정·삭제할 수 있어요. 수정해도 알림은 다시 안 가요.'),
-        row('접기 보기', '댓글이 5개 이상이면 최근 4개만 먼저 보이고, 위 버튼으로 이전 댓글을 펼쳐요.')
+        row('접기 보기', '댓글이 5개 이상이면 <b>최근 4개</b>만 먼저 보이고, 위 버튼으로 이전 댓글을 펼쳐요.')
       ].join(''))}
 
-      ${sec('05', '내 폰 캘린더에 자동 연동하기 <span style="display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:var(--accent);color:#fff;font-size:10.5px;font-weight:800;vertical-align:middle">추천</span>', [
+      ${sec('05', '내 폰 캘린더에 자동 연동하기 <span class="guide-pill">추천</span>', [
         row('아이폰', '캘린더 탭 맨 아래 <b>🍎 아이폰 캘린더 바로 추가</b> → 구독하기'),
         row('구글·갤럭시', '<b>📅 구글 캘린더 바로 추가</b> → 사용할 구글 계정 선택'),
         row('네이버', '<b>주소 복사</b> 후 PC 웹(calendar.naver.com) 구독 캘린더(+) → URL로 구독하기')
       ].join(''))}
 
       ${sec('06', '알림 소리 · 진동 설정', [
-        row('알림 켜기', '기본값은 꺼짐이에요. 원하시는 분만 ⚙️ 개인 설정에서 <b>알림 켜기</b>를 누르세요.'),
+        row('알림 켜기', '<b>기본값은 꺼짐</b>이에요. 원하시는 분만 ⚙️ 개인 설정에서 <b>알림 켜기</b>를 누르세요.'),
         row('아이폰', '<b>설정 → 알림 → Quiet Log</b>에서 <b>배너 · 사운드</b>를 켜 주세요.<br>• 벨소리 모드: <i>사운드 및 햅틱 → 벨소리 시 햅틱 재생</i> 켜면 <b>소리+진동 함께</b><br>• 무음 모드: <i>무음 모드 시 햅틱 재생</i> 켜면 <b>진동만</b><br>• 조용히 받기: <i>사운드</i>만 끄면 배너만 떠요.'),
         row('갤럭시', '홈 화면 Quiet Log 아이콘 길게 누르기 → <b>ⓘ → 알림</b>(또는 브라우저 사이트 알림 설정).<br>• 소리 모드: 진동 옵션 켜 두면 <b>소리+진동 함께</b><br>• 진동 모드: 진동만 / 무음 모드: 배너만 조용히 표시'),
-        row('배너 클릭', '앱을 쓰는 중이든 닫혀 있든 알림 배너를 누르면 해당 글로 바로 이동해요.'),
+        row('배너 클릭', '앱을 쓰는 중이든 닫혀 있든 <b>알림 배너를 누르면 해당 글로 바로 이동</b>해요.'),
         row('인앱 알림음', '앱을 켜서 보고 있을 때 알림이 오면 <b>짧고 명료한 두 음 벨 소리</b>가 알림 배너와 함께 울려요. 백그라운드에서는 기기 기본 알림 소리 그대로예요.<br>• 아이폰은 그 세션에서 <b>한 번 터치한 뒤부터</b> 소리가 켜져요.')
       ].join(''))}
 
       ${sec('07', '개인 설정(⚙️) & 내 정보', [
+        row('개인 설정', '⚙️ 개인 설정에서 <b>푸시 알림(멘션·새 글·댓글)</b>, <b>화면 테마</b>, <b>탭 댓글 숫자</b>, <b>🕒 댓글 작성 시간 표시</b>, <b>알림창에 새 댓글 포함</b>을 바꿀 수 있어요.'),
         row('댓글 숫자', '탭에 뜨는 안 읽은 댓글 개수 배지는 ⚙️ 개인 설정에서 언제든 <b>켜짐 / 꺼짐</b>을 바꿀 수 있어요.'),
-        row('댓글 시간', '댓글에 달린 시각(오늘은 <b>14:45</b>, 이전 날은 <b>12.27 09:12</b>)이 궁금하다면 ⚙️ 개인 설정의 <b>🕒 댓글 작성 시간 표시</b>를 켜세요. 기본은 꺼짐이에요.'),
+        row('댓글 시간', '댓글에 달린 시각(<b>오늘은 14:45</b>, <b>이전 날은 12.27 09:12</b>)이 궁금하다면 <b>⚙️ 개인 설정 → 🕒 댓글 작성 시간 표시</b>를 켜세요. <b>기본은 꺼짐</b>이에요.'),
         row('모아보기', '상단 <b>💬 새 댓글 모아보기</b> 버튼은 기본 <b>꺼짐</b>이에요. ⚙️ 개인 설정에서 켜면 전체 탭의 새 댓글을 최신순으로 한 번에 봐요.'),
-        row('아이콘 배지', '아이폰 홈 화면 앱은 새 글·멘션 알림 수만큼 아이콘에 숫자가 뜨고, 앱을 열면 자동으로 지워져요. (갤럭시는 OS 기본 배지)'),
-        row('내 대표 색', '상단 <b>내 정보</b>에서 <b>화이트~블랙 20색</b> 중 하나로 바꿀 수 있어요. 댓글 이름 배지·말풍선·멘션 등 <b>나를 구분하는 고유 색</b>이고, 다른 멤버와 겹치지 않게 고를 수 있어요.'),
-        row('화면 테마', '눈이 편한 다크모드와 일반(라이트)모드를 언제든 바꿀 수 있어요.'),
+        row('아이콘 배지', '아이폰 홈 화면 앱은 새 글·멘션 알림 수만큼 <b>아이콘에 숫자</b>가 뜨고, 앱을 열면 자동으로 지워져요. (갤럭시는 OS 기본 배지)'),
+        row('내 대표 색', '상단 <b>내 이름 버튼</b> → <b>내 정보</b>에서 <b>화이트~블랙 20색</b> 중 하나로 바꿀 수 있어요. 댓글 이름 배지·말풍선·멘션 등 <b>나를 구분하는 고유 색</b>이고, 다른 멤버와 겹치지 않게 고를 수 있어요.'),
+        row('화면 테마', '눈이 편한 <b>다크모드</b>와 <b>일반(라이트)모드</b>를 언제든 바꿀 수 있어요.'),
         row('내 정보', '이름·생일(MM-DD)·<b>대표색(화이트~블랙 20색)</b>을 수정해요. 생일 당일 첫 접속 때는 <b>축하 팝업</b>이 떠요!')
       ].join(''))}
 
       ${sec('08', '보안 & 익명성', [
         row('비밀번호', '단방향 암호화로 저장돼 <b>관리자도 절대 볼 수 없어요.</b> 잊어버리면 로그인 화면에서 재설정하세요.'),
-        row('익명·별점', '<b>익명 투표</b>와 여행 별점은 누가 선택했는지 관리자 화면에서도 보이지 않아요.'),
-        row('폐쇄형 공간', '초대코드로 가입한 우리 멤버만 내용을 열람할 수 있어요.')
+        row('익명·별점', '<b>익명 투표</b>와 여행 별점은 누가 선택했는지 <b>관리자 화면에서도 보이지 않아요.</b>'),
+        row('폐쇄형 공간', '초대코드로 가입한 <b>우리 멤버만</b> 내용을 열람할 수 있어요.')
       ].join(''))}
     </div>
   `;
@@ -5312,15 +5452,6 @@ document.getElementById('settingsBtn').onclick = () => {
         <button class="mini-btn" id="setNcBtnToggle" type="button" style="${showNewCommentsBtn ? 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent)' : ''}">${showNewCommentsBtn ? '켜짐' : '꺼짐'}</button>
       </div>
     </div>
-    <div class="mini-section" style="padding:10px 12px">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <div>
-          <div style="font-size:13px;font-weight:700">🎨 내 대표 색</div>
-          <div style="font-size:11.5px;color:var(--muted);margin-top:2px">화이트~블랙 20색 · <b>내 정보</b>에서 바꿀 수 있어요</div>
-        </div>
-        <button class="mini-btn" id="setOpenMyInfoBtn" type="button">내 정보</button>
-      </div>
-    </div>
     ${todayLocalYMD() >= '2027-01-01' ? '<button class="ghost-btn" id="setHistoryBtn" type="button" style="width:100%;justify-content:center">📜 Quiet Log 연혁</button>' : ''}
     <div style="text-align:center;font-size:11.5px;color:var(--faint);padding-top:2px;line-height:1.45">Quiet Log <b>${esc(APP_VERSION)}</b><br>${new Date().getFullYear() >= 2027 ? '정식 운영 중 🎉' : '2027.01.01 v1.0.0 정식 오픈 예정'}${isAdmin() ? '<div style="margin-top:6px"><button class="mini-btn" id="previewV1Btn" type="button">🎉 v1.0 오픈 배너 미리보기</button></div>' : ''}</div>
     <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
@@ -5456,8 +5587,6 @@ document.getElementById('settingsBtn').onclick = () => {
         renderHeaderAndNav();
       };
     }
-    const openInfoBtn = document.getElementById('setOpenMyInfoBtn');
-    if (openInfoBtn) openInfoBtn.onclick = () => { closeSheet(); openMyInfoSheet(); };
   });
 };
 
@@ -5852,14 +5981,19 @@ function openAddMeetupSheet(prefillDate) {
         const settleObj = selectedCat === 'trip'
           ? { done: false, by: '', category: 'trip', endDate: endRaw || date }
           : { done: false, by: '' };
-        const ok = await insertRow('meetups', {
+        const meetupRow = {
           id: uid(), title, date, time: selectedCat === 'trip' ? '' : document.getElementById('mTm').value.trim(),
           place: document.getElementById('mP').value.trim() || '장소 미정',
           note: document.getElementById('mN').value.trim(),
           author_id: me.id, author_name: me.name,
           rsvp: { [me.name]: 'yes' }, settle: settleObj, comments: [], created_at: Date.now()
-        });
-        if (ok) { closeSheet(); showToast(selectedCat === 'trip' ? '여행 일정을 등록했어요' : '모임을 등록했어요'); }
+        };
+        const newId = await insertRow('meetups', meetupRow);
+        if (newId) {
+          closeSheet();
+          showToast(selectedCat === 'trip' ? '여행 일정을 등록했어요' : '모임을 등록했어요');
+          revealNewlyCreated('meetups', newId, meetupRow);
+        }
       } finally {
         mSubmitting = false;
         if (btn.isConnected) { btn.disabled = false; btn.textContent = '등록'; }
@@ -5929,15 +6063,16 @@ function openAddTripSheet() {
       try {
         btn.textContent = photos.length ? '사진 올리는 중…' : '저장 중…';
         const photoUrls = await uploadAll(photos);
-        const ok = await insertRow('trips', {
+        const tripRow = {
           id: uid(), title, date, duration,
           place: document.getElementById('tP').value.trim() || '-', budget: document.getElementById('tB').value.trim(),
           body: document.getElementById('tBd').value.trim(),
           author_id: me.id, author_name: me.name,
           members: Array.from(selectedMembers), photos: photoUrls,
           settle: { done: false, by: '' }, comments: [], created_at: Date.now()
-        });
-        if (ok) { closeSheet(); showToast('여행을 기록했어요'); }
+        };
+        const newId = await insertRow('trips', tripRow);
+        if (newId) { closeSheet(); showToast('여행을 기록했어요'); revealNewlyCreated('trips', newId, tripRow); }
       } catch (e) {
         showToast(e.message || '사진 업로드에 실패했어요');
       } finally {
@@ -5968,7 +6103,7 @@ function openEditNoticeSheet() {
 
 function openAddBoardSheet() {
   const photos = [];
-  let pickedTag = (boardFilter !== '전체' && BOARD_CATEGORIES.includes(boardFilter)) ? boardFilter : '여행';
+  let pickedTag = (boardFilter !== '전체' && BOARD_CATEGORIES.includes(boardFilter)) ? boardFilter : BOARD_CATEGORIES[0];
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">게시판 글쓰기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field">
@@ -6053,12 +6188,13 @@ function openAddBoardSheet() {
           : [];
         const now = new Date();
         const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        const ok = await insertRow('board', {
+        const boardRow = {
           id: uid(), title, tag: pickedTag, body: document.getElementById('pB').value.trim(),
           author_id: me.id, author_name: me.name, date: dateStr,
           photos: photoUrls, poll_options: pollOptions, comments: [], created_at: Date.now()
-        });
-        if (ok) { closeSheet(); showToast('게시글을 등록했어요'); }
+        };
+        const newId = await insertRow('board', boardRow);
+        if (newId) { closeSheet(); showToast('게시글을 등록했어요'); revealNewlyCreated('board', newId, boardRow); }
       } catch (e) {
         showToast(e.message || '사진 업로드에 실패했어요');
       } finally {
@@ -6101,12 +6237,13 @@ function openAddBucketSheet() {
       btn.disabled = true;
       btn.textContent = '등록 중…';
       try {
-        const ok = await insertRow('bucket', {
+        const bucketRow = {
           id: uid(), title, body: document.getElementById('bB').value.trim(), category: pickedCat,
           author_id: me.id, author_name: me.name, votes: [me.name], done: false,
           comments: [], created_at: Date.now()
-        });
-        if (ok) { closeSheet(); showToast('버킷리스트에 추가했어요'); }
+        };
+        const newId = await insertRow('bucket', bucketRow);
+        if (newId) { closeSheet(); showToast('버킷리스트에 추가했어요'); revealNewlyCreated('bucket', newId, bucketRow); }
       } finally {
         bSubmitting = false;
         if (btn.isConnected) { btn.disabled = false; btn.textContent = '등록'; }
@@ -6317,7 +6454,7 @@ function openEditBoardSheet(p) {
   let usePoll = existingOpts.length > 0;
   let pollAnonymous = existingOpts.some(o => !!o.anonymous);
   let pollMulti = existingOpts.some(o => !!o.multi);
-  let pickedTag = isNoticePost ? '공지' : (BOARD_CATEGORIES.includes(p.tag) ? p.tag : '자유');
+  let pickedTag = isNoticePost ? '공지' : (BOARD_CATEGORIES.includes(boardDisplayTag(p.tag)) ? boardDisplayTag(p.tag) : '자유');
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">${isNoticePost ? '공지사항 수정' : '게시글 수정'}</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     ${isNoticePost ? '' : '<div class="field"><label>카테고리 선택</label><div class="cat-chips" id="epCatChips"></div></div>'}
