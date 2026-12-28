@@ -15,7 +15,7 @@ function boardPostMatchesFilter(post, filter) {
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.203 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.204 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -314,6 +314,141 @@ function renderLinkedText(text) {
     return highlightMemberMentions(part);
   }).join('');
 }
+
+/* v204: YouTube 링크 미리보기 카드 — 공식 oEmbed(API 키·비용 0)로 제목·채널명을 받아 썸네일 카드로 보여 준다.
+   - 게시판·공지 본문, 모임·여행 메모, 버킷 본문, 댓글에서 유튜브 URL만 감지(watch?v= · youtu.be/ · shorts/ · m.youtube.com · music.youtube.com).
+   - 기존 클릭 가능한 URL 텍스트는 그대로 두고, 그 아래에 카드가 붙는다. iframe 플레이어는 쓰지 않는다(아이폰 스크롤 속도 유지).
+   - 카드를 누르면 새 탭(target=_blank rel=noopener)으로 유튜브가 열린다.
+   - 결과는 메모리 + localStorage 캐시 → 스크롤/재렌더링 때 반복 요청 없음. 실패·오프라인이면 썸네일 + 'YouTube 동영상' 폴백. */
+const YT_OEMBED_LS_KEY = 'ql_yt_oembed_v1';
+const YT_OEMBED_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const YT_OEMBED_MAX = 200;
+const YT_MAX_PER_POST = 3;
+const YT_MAX_PER_COMMENT = 2;
+const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+let ytOembedStore = null;
+const ytOembedPending = new Set();
+const ytOembedFailed = new Set();
+
+function ytOembedGetStore() {
+  if (ytOembedStore) return ytOembedStore;
+  ytOembedStore = {};
+  try {
+    const raw = localStorage.getItem(YT_OEMBED_LS_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === 'object') {
+      const now = Date.now();
+      Object.keys(parsed).forEach(vid => {
+        const it = parsed[vid];
+        if (!YT_ID_RE.test(vid) || !it || typeof it.title !== 'string' || !it.title) return;
+        if (now - Number(it.ts || 0) > YT_OEMBED_TTL_MS) return;
+        ytOembedStore[vid] = { title: it.title, author: typeof it.author === 'string' ? it.author : '', ts: Number(it.ts) || now };
+      });
+    }
+  } catch { ytOembedStore = {}; }
+  return ytOembedStore;
+}
+function ytOembedCacheGet(vid) {
+  if (!YT_ID_RE.test(vid || '')) return null;
+  const store = ytOembedGetStore();
+  const hit = store[vid];
+  if (!hit) return null;
+  if (Date.now() - (hit.ts || 0) > YT_OEMBED_TTL_MS) { delete store[vid]; return null; }
+  return hit;
+}
+function ytOembedCacheSet(vid, info) {
+  if (!YT_ID_RE.test(vid || '') || !info || !info.title) return;
+  const store = ytOembedGetStore();
+  store[vid] = { title: info.title, author: info.author || '', ts: Date.now() };
+  const keys = Object.keys(store);
+  if (keys.length > YT_OEMBED_MAX) {
+    keys.sort((a, b) => (store[a].ts || 0) - (store[b].ts || 0));
+    keys.slice(0, keys.length - YT_OEMBED_MAX).forEach(k => delete store[k]);
+  }
+  try { localStorage.setItem(YT_OEMBED_LS_KEY, JSON.stringify(store)); } catch {}
+}
+function extractYouTubeIds(text, max = YT_MAX_PER_POST) {
+  if (!text) return [];
+  const src = String(text);
+  if (!/youtu\.?be/i.test(src)) return [];
+  // youtube.com/watch?v=ID · youtu.be/ID · youtube.com/shorts/ID · m./music. 하위 도메인 · embed/live
+  // 다른 URL의 쿼리 파라미터(= & ? %) 안에 박힌 주소는 제외한다 (앞 글자 경계에 = ? & % 불허).
+  const re = /(?:^|[^A-Za-z0-9._\-\/=?&%])(?:https?:\/\/)?(?:(?:www|m|music)\.)?(?:youtube\.com\/(?:watch\?(?:[^\s#]*?&(?:amp;)?)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/g;
+  const seen = new Set();
+  const out = [];
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    const vid = m[1];
+    if (seen.has(vid)) continue;
+    seen.add(vid);
+    out.push(vid);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+function ytCardHTML(vid, variant) {
+  const cached = ytOembedCacheGet(vid);
+  const title = cached ? cached.title : 'YouTube 동영상';
+  const sub = cached && cached.author ? `▶ YouTube · ${cached.author}` : '▶ YouTube';
+  const cls = variant === 'comment' ? 'yt-card yt-card--comment' : 'yt-card';
+  return `<a class="${cls}" href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener" data-yt-vid="${vid}" aria-label="YouTube 동영상 미리보기">` +
+    `<span class="yt-thumb" aria-hidden="true"><img src="https://i.ytimg.com/vi/${vid}/hqdefault.jpg" alt="" loading="lazy" decoding="async" draggable="false" onerror="this.style.visibility='hidden'"><span class="yt-play">▶</span></span>` +
+    `<span class="yt-meta"><span class="yt-title">${esc(title)}</span><span class="yt-sub">${esc(sub)}</span></span>` +
+    `</a>`;
+}
+function buildYtPreviewStack(text, variant = 'post') {
+  const max = variant === 'comment' ? YT_MAX_PER_COMMENT : YT_MAX_PER_POST;
+  const vids = extractYouTubeIds(text, max);
+  if (!vids.length) return '';
+  return `<div class="yt-stack" data-yt-variant="${variant}">${vids.map(v => ytCardHTML(v, variant)).join('')}</div>`;
+}
+function ytApplyOembedMeta(card, vid) {
+  if (!card) return;
+  const info = ytOembedCacheGet(vid);
+  if (!info) { card.dataset.ytState = 'fallback'; return; }
+  const titleEl = card.querySelector('.yt-title');
+  const subEl = card.querySelector('.yt-sub');
+  if (titleEl) titleEl.textContent = info.title;
+  if (subEl) subEl.textContent = info.author ? `▶ YouTube · ${info.author}` : '▶ YouTube';
+  card.setAttribute('aria-label', `${info.title} (YouTube)`);
+  card.dataset.ytState = 'ok';
+}
+function ytHydrateCard(card) {
+  if (!card || card.dataset.ytBound === '1') return;
+  card.dataset.ytBound = '1';
+  const vid = card.dataset.ytVid || '';
+  if (!YT_ID_RE.test(vid)) return;
+  if (ytOembedCacheGet(vid)) { ytApplyOembedMeta(card, vid); return; }
+  if (ytOembedFailed.has(vid) || ytOembedPending.has(vid)) return;
+  ytOembedPending.add(vid);
+  const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${vid}`)}&format=json`;
+  fetch(oembedUrl)
+    .then(r => { if (!r.ok) throw new Error('oembed ' + r.status); return r.json(); })
+    .then(data => {
+      const title = String((data && data.title) || '').trim().slice(0, 200);
+      if (!title) throw new Error('oembed empty title');
+      const author = String((data && data.author_name) || '').trim().slice(0, 120);
+      ytOembedCacheSet(vid, { title, author });
+    })
+    .catch(() => { ytOembedFailed.add(vid); })
+    .finally(() => {
+      ytOembedPending.delete(vid);
+      document.querySelectorAll(`.yt-card[data-yt-vid="${vid}"]`).forEach(c => ytApplyOembedMeta(c, vid));
+    });
+}
+(function setupYtPreviewHydration() {
+  if (typeof MutationObserver === 'undefined' || !document.body) return;
+  const scan = (node) => {
+    if (!node || node.nodeType !== 1) return;
+    if (node.classList && node.classList.contains('yt-card')) { ytHydrateCard(node); return; }
+    if (node.querySelectorAll) node.querySelectorAll('.yt-card').forEach(ytHydrateCard);
+  };
+  const mo = new MutationObserver(list => {
+    for (const m of list) for (const n of m.addedNodes) scan(n);
+  });
+  mo.observe(document.body, { childList: true, subtree: true });
+  document.querySelectorAll('.yt-card').forEach(ytHydrateCard);
+})();
 
 const OVERSEAS_PLACE_RE = /(일본|오사카|교토|도쿄|후쿠오카|삿포로|홋카이도|오키나와|나고야|고베|요코하마|나라|시부야|신주쿠|간사이|큐슈|대만|타이베이|타이중|가오슝|타이난|지우펀|홍콩|마카오|중국|상하이|베이징|칭다오|선전|광저우|장가계|하얼빈|태국|방콕|치앙마이|푸켓|파타야|끄라비|베트남|다낭|나트랑|호치민|하노이|푸꾸옥|달랏|호이안|싱가포르|말레이시아|쿠알라룸푸르|코타키나발루|페낭|인도네시아|발리|자카르타|필리핀|세부|보라카이|마닐라|보홀|클락|라오스|비엔티안|방비엥|캄보디아|씨엠립|괌|사이판|하와이|호놀룰루|미국|뉴욕|로스앤젤레스|샌프란시스코|시애틀|라스베가스|라스베이거스|시카고|보스턴|캐나다|밴쿠버|토론토|호주|시드니|멜버른|브리즈번|뉴질랜드|오클랜드|퀸즈타운|유럽|프랑스|파리|니스|영국|런던|이탈리아|로마|피렌체|베네치아|밀라노|나폴리|스페인|바르셀로나|마드리드|세비야|그라나다|포르투갈|리스본|포르투|스위스|취리히|인터라켄|루체른|제네바|독일|베를린|뮌헨|프랑크푸르트|오스트리아|비엔나|빈|잘츠부르크|할슈타트|체코|프라하|헝가리|부다페스트|네덜란드|암스테르담|벨기에|브뤼셀|크로아티아|두브로브니크|그리스|아테네|산토리니|튀르키예|터키|이스탄불|카파도키아|노르웨이|스웨덴|핀란드|덴마크|아이슬란드|두바이|아부다비|몽골|울란바토르|이집트|카이로|모로코|인도|네팔|스리랑카)/i;
 
@@ -2523,7 +2658,7 @@ function buildCommentsUI(item, kind) {
     // v201: 개인 설정 '댓글 작성 시간 표시'가 켜져 있으면 기존 createdAt으로 작은 시각 라벨을 붙인다(DB 변경 없음)
     const cTimeLabel = showCommentTime ? formatCommentTime(c.createdAt) : '';
     const timeHtml = cTimeLabel ? `<span class="comment-time" style="display:block;margin-top:3px;font-size:10px;font-weight:600;line-height:1.1;letter-spacing:.01em;color:var(--quiet);opacity:.78;text-align:right;white-space:nowrap;user-select:none;-webkit-user-select:none">${esc(cTimeLabel)}</span>` : '';
-    bubble.innerHTML = `${c.text ? `<span style="white-space:pre-wrap;word-break:break-word">${renderLinkedText(c.text)}</span>` : ''}${photosHtml}${timeHtml}`; /* v198: 댓글 줄바꿈(\n) 보존 */
+    bubble.innerHTML = `${c.text ? `<span style="white-space:pre-wrap;word-break:break-word">${renderLinkedText(c.text)}</span>` : ''}${c.text ? buildYtPreviewStack(c.text, 'comment') : ''}${photosHtml}${timeHtml}`; /* v198: 댓글 줄바꿈(\n) 보존 */
     bodyWrap.appendChild(bubble);
     row.appendChild(bodyWrap);
     bubble.querySelectorAll('.comment-photo-img').forEach(img => {
@@ -3492,7 +3627,7 @@ function renderMeetups(root) {
         </div>
         <span class="badge green">참석 ${yesCount}/${members.length}</span>
       </div>
-      ${m.note ? `<p class="item-body">${renderLinkedText(m.note)}</p>` : ''}
+      ${m.note ? `<p class="item-body">${renderLinkedText(m.note)}</p>${buildYtPreviewStack(m.note)}` : ''}
       ${needsMyChoice ? `<div style="display:inline-flex;align-items:center;gap:5px;align-self:flex-start;margin-bottom:6px;padding:3px 9px;border-radius:999px;background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;font-size:11.5px;font-weight:700">⏳ 참석 여부를 선택해 주세요</div>` : ''}
       <div class="rsvp-row">
         <button class="rsvp-btn ${myStatus === 'yes' ? 'yes' : ''}" data-status="yes">참석</button>
@@ -4172,7 +4307,7 @@ function renderTrips(root) {
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">${tAvg ? `<span class="badge" style="background:#FEF3C7;color:#B45309;border:1px solid #FCD34D;font-weight:800">★ ${tAvg}</span>` : ''}<span class="badge amber">여행</span></div>
       </div>
-      ${t.body ? `<p class="item-body">${renderLinkedText(t.body)}</p>` : ''}
+      ${t.body ? `<p class="item-body">${renderLinkedText(t.body)}</p>${buildYtPreviewStack(t.body)}` : ''}
       ${needsTripChoice ? `<div style="display:inline-flex;align-items:center;gap:5px;align-self:flex-start;margin-bottom:6px;padding:3px 9px;border-radius:999px;background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;font-size:11.5px;font-weight:700">⏳ 아래 이름을 눌러 참여 여부를 선택해 주세요</div>` : ''}
       ${needsMyRating ? `<div style="display:inline-flex;align-items:center;gap:5px;align-self:flex-start;margin-bottom:6px;padding:3px 9px;border-radius:999px;background:#FFFBEB;border:1px solid #FCD34D;color:#92400E;font-size:11.5px;font-weight:700">⭐ 아직 평점을 남기지 않았어요</div>` : ''}
     `;
@@ -4285,7 +4420,7 @@ function renderBoard(root) {
         </div>
         <span class="badge blue">${esc(boardDisplayTag(p.tag))}</span>
       </div>
-      ${p.body ? `<p class="item-body">${renderLinkedText(p.body)}</p>` : ''}
+      ${p.body ? `<p class="item-body">${renderLinkedText(p.body)}</p>${buildYtPreviewStack(p.body)}` : ''}
     `;
     const bStrip = buildPhotoStrip(p.photos);
     if (bStrip) card.appendChild(bStrip);
@@ -4487,6 +4622,13 @@ function renderNotices(root) {
           bodyEl.className = 'item-body';
           bodyEl.innerHTML = renderLinkedText(textOnly);
           card.appendChild(bodyEl);
+        }
+        // v204: 공지 본문에 유튜브 링크가 있으면 제목·채널·썸네일 미리보기 카드를 붙인다(원래 텍스트/링크 표시는 그대로).
+        const noticeYtHtml = buildYtPreviewStack(rawBody);
+        if (noticeYtHtml) {
+          const ytWrap = document.createElement('div');
+          ytWrap.innerHTML = noticeYtHtml;
+          while (ytWrap.firstChild) card.appendChild(ytWrap.firstChild);
         }
         if (urlMatches.length) {
           const linkWrap = document.createElement('div');
@@ -4835,7 +4977,7 @@ function renderBucket(root) {
             ${b.category ? `<span class="badge blue" style="flex-shrink:0">${esc(b.category)}</span>` : ''}
           </div>
           <div class="item-meta"><span>제안 · ${esc(displayAuthor(b.author, b.author_id))}</span></div>
-          ${b.body ? `<div class="item-body" style="margin-top:6px">${renderLinkedText(b.body)}</div>` : ''}
+          ${b.body ? `<div class="item-body" style="margin-top:6px">${renderLinkedText(b.body)}</div>${buildYtPreviewStack(b.body)}` : ''}
         </div>
         <button class="vote-btn ${voted ? 'voted' : ''}"><svg class="glyph" style="width:14px;height:14px;fill:${voted ? 'currentColor' : 'none'}"><use href="#glyph-heart"></use></svg>${votes.length}</button>
       `;

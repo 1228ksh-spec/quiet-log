@@ -899,6 +899,50 @@ html, body { touch-action: manipulation; }
   display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px;
   background: var(--accent); color: var(--on-accent); font-size: 10.5px; font-weight: 800; vertical-align: middle;
 }
+/* v204: YouTube 링크 미리보기 카드 (oEmbed 제목·채널 + 16:9 썸네일, iframe 없음) */
+.yt-stack { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.comment-bubble .yt-stack { margin-top: 6px; }
+.yt-card {
+  display: flex; align-items: stretch; min-width: 0;
+  text-decoration: none; color: var(--text);
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  overflow: hidden; -webkit-tap-highlight-color: transparent;
+  transition: background .15s ease, border-color .15s ease;
+}
+.yt-card:active { background: var(--fill); border-color: var(--accent); }
+.yt-thumb {
+  position: relative; flex: 0 0 128px; width: 128px; height: 72px;
+  background: #000; overflow: hidden; display: block;
+}
+.yt-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
+.yt-play {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 26px; height: 26px; border-radius: 999px; background: rgba(0, 0, 0, .62);
+  color: #fff; font-size: 10px; line-height: 1; display: flex; align-items: center; justify-content: center;
+  pointer-events: none;
+}
+.yt-meta {
+  flex: 1; min-width: 0; padding: 7px 10px;
+  display: flex; flex-direction: column; justify-content: center; gap: 4px;
+}
+.yt-title {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: 13px; font-weight: 700; line-height: 17px; height: 34px;
+  color: var(--text); word-break: break-word;
+}
+.yt-sub {
+  display: block; font-size: 11px; font-weight: 600; line-height: 1.25; color: var(--quiet);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.yt-card--comment { border-radius: 10px; }
+.yt-card--comment .yt-thumb { flex-basis: 96px; width: 96px; height: 54px; }
+.yt-card--comment .yt-play { width: 22px; height: 22px; font-size: 9px; }
+.yt-card--comment .yt-meta { padding: 4px 8px; gap: 2px; }
+.yt-card--comment .yt-title { font-size: 11.5px; line-height: 15px; height: 30px; }
+.yt-card--comment .yt-sub { font-size: 10px; }
+html.dark .yt-card { background: var(--fill); }
+html.dark .comment-bubble .yt-card { background: var(--card); }
+html.dark .yt-card:active { background: var(--card); }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -1048,6 +1092,6 @@ html, body { touch-action: manipulation; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=203"></script>
+<script src="app.js?v=204"></script>
 </body>
 </html>
