@@ -6,7 +6,7 @@ const BOARD_CATEGORIES = ['여행', '모임', '모임 후기', '자유'];
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.200 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.201 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -192,6 +192,8 @@ function syncNotifAlertBaseline() {
 
 let showCommentBadge = (() => { try { return localStorage.getItem('ql_show_comment_badge') !== '0'; } catch { return true; } })();
 let showNewCommentsBtn = (() => { try { return localStorage.getItem('ql_show_new_comments_btn') === '1'; } catch { return false; } })();
+// v201: 댓글 작성 시간 표시(개인 설정 토글 · 기본 꺼짐) — 기존 댓글 모양을 바꾸지 않는다
+let showCommentTime = (() => { try { return localStorage.getItem('ql_show_comment_time') === '1'; } catch { return false; } })();
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -750,7 +752,109 @@ function listOfKind(kind) {
   return null;
 }
 
-async function patchItem(kind, id, patch) {
+/* ---------- v201: 재렌더(patchItem→renderAll) 후 보던 카드 위치 유지 ----------
+   patchItem()은 renderAll()로 #mainArea를 통째로 비웠다가 다시 그린다.
+   iOS Safari는 이 순간(특히 포커스됐던 댓글 입력칸이 사라지며 키보드가 내려갈 때) 문서 스크롤을
+   크게 튀겨, 사용자가 보던 카드와 새로 단 댓글에서 멀어진다.
+   → 재렌더 직전 '댓글을 단 카드의 뷰포트 상단 오프셋'을 저장해 두고, 같은 카드가 다시 그려지면
+     그 카드가 같은 화면 위치에 오도록 되돌린다. 새 댓글이 화면 아래로 벗어나면 그만큼만 살짝 내려
+     보이게 한다. 키보드가 내려가는 동안 iOS가 스크롤을 또 건드릴 수 있어 rAF와 짧은 setTimeout으로
+     몇 차례 더 맞춰 주고, 사용자가 화면을 직접 만지면(touchstart/wheel) 즉시 중단한다. */
+let activeScrollAnchor = null;
+function clearScrollAnchorTimers(state) {
+  if (!state || !state.timers) return;
+  state.timers.forEach(t => {
+    if (t.raf) { try { cancelAnimationFrame(t.id); } catch {} } else clearTimeout(t.id);
+  });
+  state.timers = [];
+}
+function disposeScrollAnchor(state) {
+  if (!state) return;
+  clearScrollAnchorTimers(state);
+  if (state.detach) { try { state.detach(); } catch {} state.detach = null; }
+  if (activeScrollAnchor === state) activeScrollAnchor = null;
+}
+function queryCardById(id) {
+  if (!id) return null;
+  try { return document.querySelector(`#mainArea [data-item-id="${CSS.escape(String(id))}"]`); } catch { return null; }
+}
+function captureScrollAnchor(itemId, opts) {
+  disposeScrollAnchor(activeScrollAnchor);
+  const id = itemId == null ? '' : String(itemId);
+  const card = queryCardById(id);
+  const rect = card ? card.getBoundingClientRect() : null;
+  return {
+    id,
+    cardTop: rect ? rect.top : null,
+    scrollY: window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0,
+    revealComments: !!(opts && opts.revealComments),
+    aborted: false,
+    timers: [],
+    detach: null
+  };
+}
+function anchoredScrollTarget(state) {
+  const card = queryCardById(state.id);
+  const curY = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+  if (!card) return state.scrollY; // 카드가 사라진 경우(필터·페이지 변경 등) 원래 위치로 폴백
+  let target = state.cardTop !== null ? (card.getBoundingClientRect().top + curY) - state.cardTop : state.scrollY;
+  if (state.revealComments) {
+    const commentEls = card.querySelectorAll('.comments-box .comment-item');
+    const lastComment = commentEls.length ? commentEls[commentEls.length - 1] : null;
+    if (lastComment) {
+      const r = lastComment.getBoundingClientRect();
+      const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      const overflow = (r.bottom + curY - target) - (vh - 14);
+      if (overflow > 0) target += overflow; // 새 댓글이 화면 밖이면 보이는 만큼만 살짝 내린다
+    }
+  }
+  const docH = Math.max(document.documentElement.scrollHeight || 0, document.body ? document.body.scrollHeight : 0);
+  const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+  return Math.max(0, Math.min(target, Math.max(0, docH - vh)));
+}
+function applyScrollAnchor(state) {
+  if (!state || state.aborted) return;
+  const y = anchoredScrollTarget(state);
+  const curY = window.scrollY || window.pageYOffset || 0;
+  if (Math.abs(curY - y) < 1) return;
+  try { window.scrollTo({ top: y, left: 0, behavior: 'auto' }); }
+  catch { window.scrollTo(0, y); }
+  if (Math.abs((window.scrollY || window.pageYOffset || 0) - y) > 2) {
+    try { document.documentElement.scrollTop = y; } catch {}
+  }
+}
+function restoreScrollAnchor(state) {
+  if (!state) return;
+  state.aborted = false;
+  activeScrollAnchor = state;
+  clearScrollAnchorTimers(state);
+  applyScrollAnchor(state); // renderAll 직후 즉시(같은 태스크) — 튀는 화면이 그려지기 전에 되돌린다
+  if (!state.detach) {
+    const stop = () => { state.aborted = true; disposeScrollAnchor(state); };
+    window.addEventListener('touchstart', stop, { passive: true });
+    window.addEventListener('wheel', stop, { passive: true });
+    state.detach = () => {
+      window.removeEventListener('touchstart', stop);
+      window.removeEventListener('wheel', stop);
+    };
+  }
+  const raf1 = requestAnimationFrame(() => {
+    applyScrollAnchor(state);
+    const raf2 = requestAnimationFrame(() => applyScrollAnchor(state));
+    state.timers.push({ raf: true, id: raf2 });
+  });
+  state.timers.push({ raf: true, id: raf1 });
+  [60, 180, 360, 600].forEach((ms, i, list) => {
+    const id = setTimeout(() => {
+      if (state.aborted) return;
+      applyScrollAnchor(state);
+      if (i === list.length - 1) disposeScrollAnchor(state); // 마지막 보정 후 감시 종료
+    }, ms);
+    state.timers.push({ raf: false, id });
+  });
+}
+
+async function patchItem(kind, id, patch, opts) {
   const arr = listOfKind(kind);
   const idx = arr ? arr.findIndex(x => x.id === id) : -1;
   const prev = idx > -1 ? { ...arr[idx] } : null;
@@ -758,11 +862,19 @@ async function patchItem(kind, id, patch) {
     const mapped = { ...patch };
     if (mapped.poll_options) mapped.pollOptions = mapped.poll_options;
     arr[idx] = { ...arr[idx], ...mapped };
+    // v201: renderAll()로 이 카드가 다시 그려져도 보던 위치(카드 앵커)를 그대로 유지한다.
+    const anchor = (opts && opts.scrollAnchor) || captureScrollAnchor(id, opts);
     renderAll();
+    restoreScrollAnchor(anchor);
   }
   const { error } = await sb.from(TABLE_OF[kind]).update(patch).eq('id', id);
   if (error) {
-    if (prev && idx > -1) { arr[idx] = prev; renderAll(); }
+    if (prev && idx > -1) {
+      arr[idx] = prev;
+      const anchor = captureScrollAnchor(id, opts);
+      renderAll();
+      restoreScrollAnchor(anchor);
+    }
     showToast('저장 실패: ' + error.message);
     return false;
   }
@@ -2296,6 +2408,21 @@ function displayAuthor(authorName, authorId) {
 
 const expandedComments = {};
 
+/* v201: 댓글 작성 시간 라벨 — 오늘 댓글은 HH:MM, 다른 날은 MM.DD HH:MM, 다른 해는 YYYY.MM.DD HH:MM */
+function formatCommentTime(ts) {
+  const ms = Number(ts);
+  if (!ms || !isFinite(ms)) return '';
+  const d = new Date(ms);
+  if (isNaN(d.getTime())) return '';
+  const now = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  const hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (sameDay) return hm;
+  const md = `${p2(d.getMonth() + 1)}.${p2(d.getDate())}`;
+  return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}.${md} ${hm}`;
+}
+
 function buildCommentsUI(item, kind) {
   const itemKey = `${kind}:${item.id}`;
   const MAX_COMMENT_PHOTOS = 6;
@@ -2346,7 +2473,10 @@ function buildCommentsUI(item, kind) {
         photosHtml = `<div class="comment-photo-single" style="margin-top:6px;min-width:0"><img src="${esc(cPhotos[0])}" class="comment-photo-img" data-pidx="0" draggable="false" style="${cpImgStyle}"></div>`;
       }
     }
-    bubble.innerHTML = `${c.text ? `<span style="white-space:pre-wrap;word-break:break-word">${renderLinkedText(c.text)}</span>` : ''}${photosHtml}`; /* v198: 댓글 줄바꿈(\n) 보존 */
+    // v201: 개인 설정 '댓글 작성 시간 표시'가 켜져 있으면 기존 createdAt으로 작은 시각 라벨을 붙인다(DB 변경 없음)
+    const cTimeLabel = showCommentTime ? formatCommentTime(c.createdAt) : '';
+    const timeHtml = cTimeLabel ? `<span class="comment-time" style="display:block;margin-top:3px;font-size:10px;font-weight:600;line-height:1.1;letter-spacing:.01em;color:var(--quiet);opacity:.78;text-align:right;white-space:nowrap;user-select:none;-webkit-user-select:none">${esc(cTimeLabel)}</span>` : '';
+    bubble.innerHTML = `${c.text ? `<span style="white-space:pre-wrap;word-break:break-word">${renderLinkedText(c.text)}</span>` : ''}${photosHtml}${timeHtml}`; /* v198: 댓글 줄바꿈(\n) 보존 */
     bodyWrap.appendChild(bubble);
     row.appendChild(bodyWrap);
     bubble.querySelectorAll('.comment-photo-img').forEach(img => {
@@ -2597,6 +2727,9 @@ function buildCommentsUI(item, kind) {
     if ((!txt && !arr.length) || sending) return;
     sending = true;
     commentBusyCount++;
+    // v201: 네트워크 응답을 기다리는 동안(iOS 키보드가 내려가며) 스크롤이 움직여도
+    // 등록 직전 보던 카드 위치로 되돌릴 수 있게 지금 앵커를 잡아 둔다.
+    const scrollAnchor = captureScrollAnchor(item.id, { revealComments: true });
     sendBtn.disabled = true;
     sendBtn.textContent = arr.length ? '올리는 중…' : '등록 중…';
     try {
@@ -2625,7 +2758,7 @@ function buildCommentsUI(item, kind) {
       delete pendingCommentDrafts[itemKey];
       delete pendingCommentPhotos[itemKey];
       inp.value = '';
-      const ok = await patchItem(kind, item.id, { comments: next });
+      const ok = await patchItem(kind, item.id, { comments: next }, { scrollAnchor, revealComments: true });
       if (!ok) {
         if (prevDraft !== undefined) pendingCommentDrafts[itemKey] = prevDraft;
         if (prevPhotos) pendingCommentPhotos[itemKey] = prevPhotos;
@@ -2653,6 +2786,12 @@ function buildCommentsUI(item, kind) {
     const arr = pendingCommentPhotos[itemKey] || [];
     const txt = inp.value.trim();
     if ((!txt && !arr.length) || sending) return;
+    // v201: 확인 모달을 여는 순간 댓글 입력칸 포커스를 풀어 iOS 키보드를 먼저 내린다.
+    // (확인 버튼을 누를 때 포커스된 입력칸이 renderAll로 사라지며 스크롤이 튀는 것을 막고,
+    //  키보드가 내려가며 생기는 스크롤 변화도 보던 카드 위치로 되돌린다)
+    const blurAnchor = captureScrollAnchor(item.id);
+    if (document.activeElement === inp) { try { inp.blur(); } catch {} }
+    restoreScrollAnchor(blurAnchor);
     const preview = txt ? `<div style="background:var(--fill);border-radius:10px;padding:10px 12px;font-size:13.5px;white-space:pre-wrap;word-break:break-word">${esc(txt)}</div>` : '';
     const photoNote = arr.length ? `<div style="font-size:12px;color:var(--muted);margin-top:6px">📎 사진 ${arr.length}장 첨부됨</div>` : '';
     openSheet(`
@@ -4937,6 +5076,7 @@ function buildUserGuideHTML() {
 
       ${sec('07', '개인 설정(⚙️) & 내 정보', [
         row('댓글 숫자', '탭에 뜨는 안 읽은 댓글 개수 배지는 ⚙️ 개인 설정에서 언제든 <b>켜짐 / 꺼짐</b>을 바꿀 수 있어요.'),
+        row('댓글 시간', '댓글에 달린 시각(오늘은 <b>14:45</b>, 이전 날은 <b>12.27 09:12</b>)이 궁금하다면 ⚙️ 개인 설정의 <b>🕒 댓글 작성 시간 표시</b>를 켜세요. 기본은 꺼짐이에요.'),
         row('모아보기', '상단 <b>💬 새 댓글 모아보기</b> 버튼은 기본 <b>꺼짐</b>이에요. ⚙️ 개인 설정에서 켜면 전체 탭의 새 댓글을 최신순으로 한 번에 봐요.'),
         row('아이콘 배지', '아이폰 홈 화면 앱은 새 글·멘션 알림 수만큼 아이콘에 숫자가 뜨고, 앱을 열면 자동으로 지워져요. (갤럭시는 OS 기본 배지)'),
         row('내 대표 색', '상단 <b>내 정보</b>에서 <b>화이트~블랙 20색</b> 중 하나로 바꿀 수 있어요. 댓글 이름 배지·말풍선·멘션 등 <b>나를 구분하는 고유 색</b>이고, 다른 멤버와 겹치지 않게 고를 수 있어요.'),
@@ -5130,6 +5270,15 @@ document.getElementById('settingsBtn').onclick = () => {
     <div class="mini-section" style="padding:10px 12px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
         <div>
+          <div style="font-size:13px;font-weight:700">🕒 댓글 작성 시간 표시</div>
+          <div id="setCmtTimeHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">${showCommentTime ? '댓글에 단 시각을 작게 함께 보여줘요' : '댓글에 시각을 표시하지 않아요'}</div>
+        </div>
+        <button class="mini-btn" id="setCmtTimeBtn" type="button" style="${showCommentTime ? 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent)' : ''}">${showCommentTime ? '켜짐' : '꺼짐'}</button>
+      </div>
+    </div>
+    <div class="mini-section" style="padding:10px 12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div>
           <div style="font-size:13px;font-weight:700">💬 알림창에 새 댓글 포함</div>
           <div id="setNcBtnHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">${showNewCommentsBtn ? '상단 💬에 참석 미선택 + 새 댓글을 같이 표시해요' : '기본은 꺼짐 · 참석 미선택만 표시 (켜면 새 댓글도 함께)'}</div>
         </div>
@@ -5247,6 +5396,23 @@ document.getElementById('settingsBtn').onclick = () => {
         cbBtn.style.borderColor = showCommentBadge ? 'var(--accent)' : '';
         cbHint.textContent = showCommentBadge ? '탭에 안 읽은 댓글 개수를 표시해요' : '탭에 댓글 숫자를 표시하지 않아요';
         renderHeaderAndNav();
+      };
+    }
+    const ctBtn = document.getElementById('setCmtTimeBtn');
+    const ctHint = document.getElementById('setCmtTimeHint');
+    if (ctBtn && ctHint) {
+      ctBtn.onclick = () => {
+        showCommentTime = !showCommentTime;
+        try { localStorage.setItem('ql_show_comment_time', showCommentTime ? '1' : '0'); } catch {}
+        ctBtn.textContent = showCommentTime ? '켜짐' : '꺼짐';
+        ctBtn.style.background = showCommentTime ? 'var(--accent-soft)' : '';
+        ctBtn.style.color = showCommentTime ? 'var(--accent)' : '';
+        ctBtn.style.borderColor = showCommentTime ? 'var(--accent)' : '';
+        ctHint.textContent = showCommentTime ? '댓글에 단 시각을 작게 함께 보여줘요' : '댓글에 시각을 표시하지 않아요';
+        // v201: 설정을 바꾸면 댓글이 즉시 다시 그려진다(모달 뒤 페이지 스크롤 위치는 그대로)
+        const anchor = captureScrollAnchor('');
+        renderAll();
+        restoreScrollAnchor(anchor);
       };
     }
     const ncToggle = document.getElementById('setNcBtnToggle');
