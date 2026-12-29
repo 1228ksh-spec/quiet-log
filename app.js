@@ -15,7 +15,7 @@ function boardPostMatchesFilter(post, filter) {
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.206 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.207 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -719,7 +719,7 @@ function openSheet(html, onBind) {
   sheet.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', closeSheet));
   if (onBind) onBind();
 }
-function closeSheet() { backdrop.classList.remove('open'); bdayMsgModalShowing = false; }
+function closeSheet() { backdrop.classList.remove('open'); bdayMsgModalShowing = false; const avm = document.getElementById('avatarPickerModal'); if (avm) avm.remove(); }
 backdrop.addEventListener('click', e => { if (e.target === backdrop) closeSheet(); });
 
 /* ---------- auth screens ---------- */
@@ -2688,6 +2688,200 @@ function buildProfileColorPicker(box, opts = {}) {
   drawColors();
   return { redraw: drawColors };
 }
+/* ---------- v207: 내 정보 — 프로필 사진 · 월간 보스 아바타 · 댓글 이름표 미리보기 ---------- */
+/* 월간 보스 아바타 레지스트리.
+   매월 새 보스가 추가될 때 이 배열에 항목 하나만 더하면 「내 정보 → 📷 프로필 사진」 팝업의
+   아바타 선택 타일에 자동으로 나타난다(UI 코드 수정 0).
+   항목: { id: 고유 키, name: 보스 이름, sub: 부제, url: 아바타 이미지 경로/주소 }
+   ※ 본서버는 2027-01-04 v1.1.0 레이드 공개 전까지 비워 둔다(미공개 보스 누출 방지). */
+const BOSS_AVATAR_REGISTRY = [];
+function avatarPickerAvatarTiles() {
+  return (Array.isArray(BOSS_AVATAR_REGISTRY) ? BOSS_AVATAR_REGISTRY : [])
+    .filter(a => a && typeof a === 'object' && a.id && a.url)
+    .map(a => ({ id: String(a.id), label: String(a.name || a.id), sub: String(a.sub || ''), url: String(a.url) }));
+}
+function memberAvatarUrlOf(p) {
+  return (p && typeof p.avatar_url === 'string') ? p.avatar_url.trim() : '';
+}
+function isUploadedAvatarUrl(url) {
+  return !!url && String(url).indexOf(`/storage/v1/object/public/${PHOTO_BUCKET}/`) > -1;
+}
+function memberAvatarHtml(p, size, colorHex) {
+  const cHex = colorHex || memberColorOf(p && p.name, p && p.id) || '#4F46E5';
+  const sz = Number(size) || 44;
+  const url = memberAvatarUrlOf(p);
+  if (url) {
+    return `<img class="avatar avatar-photo" src="${esc(url)}" alt="" loading="lazy" draggable="false" style="width:${sz}px;height:${sz}px;border-radius:999px;object-fit:cover;display:inline-flex;flex-shrink:0;background:var(--fill);padding:0;border:1.5px solid var(--member-ring)">`;
+  }
+  return `<span class="avatar" style="width:${sz}px;height:${sz}px;font-size:${Math.max(11, Math.round(sz * 0.4))}px;${memberAvatarStyle(cHex)}">${esc((p && p.name ? p.name.charAt(0) : '?'))}</span>`;
+}
+/* 프로필 사진: 정사각형 256×256 중앙 크롭 JPEG (기존 사진 압축 헬퍼 재사용) */
+async function compressAvatarBlob(file) {
+  const src = await compressImageBlob(file, 1024, 0.85);
+  const objUrl = URL.createObjectURL(src);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('프로필 사진을 불러오지 못했어요'));
+      i.src = objUrl;
+    });
+    const side = Math.min(img.width, img.height) || 1;
+    const sx = Math.round((img.width - side) / 2);
+    const sy = Math.round((img.height - side) / 2);
+    const canvas = document.createElement('canvas');
+    canvas.width = 256; canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, 256, 256);
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, 256, 256);
+    const out = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.82));
+    if (!out) throw new Error('프로필 사진 압축에 실패했어요');
+    return out;
+  } finally {
+    URL.revokeObjectURL(objUrl);
+  }
+}
+async function uploadAvatarBlob(blob) {
+  const path = `${me.id}/avatar-${Date.now()}.jpg`;
+  const { error } = await sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: false });
+  if (error) throw new Error('프로필 사진 업로드 실패: ' + error.message);
+  const { data } = sb.storage.from(PHOTO_BUCKET).getPublicUrl(path);
+  return data.publicUrl;
+}
+async function removeAvatarStorage(url) {
+  if (!isUploadedAvatarUrl(url)) return;
+  try {
+    const marker = `/storage/v1/object/public/${PHOTO_BUCKET}/`;
+    const idx = String(url).indexOf(marker);
+    if (idx === -1) return;
+    const path = decodeURIComponent(String(url).slice(idx + marker.length).split('?')[0]);
+    if (path) await sb.storage.from(PHOTO_BUCKET).remove([path]);
+  } catch {}
+}
+/* 프로필 사진 저장: url(업로드 사진 / 보스 아바타) 또는 null(기본 글자 아바타로 되돌리기) */
+async function setMyAvatarUrl(url) {
+  if (!me) return { ok: false };
+  const oldUrl = memberAvatarUrlOf(me);
+  const next = url ? String(url) : null;
+  const { error } = await sb.from('profiles').update({ avatar_url: next }).eq('id', me.id);
+  if (error) return { ok: false, error };
+  me.avatar_url = next;
+  const mm = members.find(p => p.id === me.id);
+  if (mm) mm.avatar_url = next;
+  if (oldUrl && oldUrl !== next) removeAvatarStorage(oldUrl);
+  saveBootCache();
+  return { ok: true, prev: oldUrl, next };
+}
+function refreshMyAvatarViews() {
+  const slot = document.getElementById('meAvatarSlot');
+  if (slot) slot.innerHTML = memberAvatarHtml(me, 44, me.color || '#9333EA');
+  renderAll();
+}
+function closeAvatarPickerModal() {
+  const el = document.getElementById('avatarPickerModal');
+  if (el) el.remove();
+}
+/* 「내 정보 → 📷 프로필 사진」 팝업: 0번 타일 = 사진 업로드, 그다음 기본 아바타, 그 뒤 월간 보스 아바타(레지스트리) */
+function openAvatarPickerModal() {
+  if (!me) return;
+  closeAvatarPickerModal();
+  const curUrl = memberAvatarUrlOf(me);
+  const tiles = avatarPickerAvatarTiles();
+  const col = me.color || '#9333EA';
+  const defaultOn = !curUrl;
+  const uploadOn = !!curUrl && isUploadedAvatarUrl(curUrl) && !tiles.some(t => t.url === curUrl);
+  const bossTilesHtml = tiles.map(t => {
+    const on = curUrl === t.url;
+    return `<button type="button" class="avpick-tile${on ? ' is-on' : ''}" data-avatar-url="${esc(t.url)}" data-avatar-id="${esc(t.id)}" aria-pressed="${on ? 'true' : 'false'}">
+        <span class="avpick-orb"><img src="${esc(t.url)}" alt="" draggable="false"></span>
+        <span class="avpick-label">${esc(t.label)}</span>
+        ${t.sub ? `<span class="avpick-sub">${esc(t.sub)}</span>` : ''}
+        ${on ? '<span class="avpick-tick" aria-hidden="true">✓</span>' : ''}
+      </button>`;
+  }).join('');
+  const wrap = document.createElement('div');
+  wrap.className = 'avpick-backdrop';
+  wrap.id = 'avatarPickerModal';
+  wrap.setAttribute('role', 'dialog');
+  wrap.setAttribute('aria-modal', 'true');
+  wrap.setAttribute('aria-label', '프로필 사진 선택');
+  wrap.innerHTML = `<div class="avpick-card">
+      <div class="sheet-head"><h3 class="sheet-title">프로필 사진</h3><button type="button" class="icon-pill" id="avatarPickerClose" aria-label="닫기"><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+      <div class="avpick-desc">사진을 올리거나, 아래 아바타 중 하나를 골라 보세요.</div>
+      <div class="avpick-grid" id="avatarPickerGrid">
+        <button type="button" class="avpick-tile avpick-upload${uploadOn ? ' is-on' : ''}" id="avatarUploadTile" aria-pressed="${uploadOn ? 'true' : 'false'}">
+          <span class="avpick-orb" aria-hidden="true">📷</span>
+          <span class="avpick-label" id="avatarUploadLabel">📷 사진 업로드</span>
+          <span class="avpick-sub">내 사진으로 설정</span>
+          ${uploadOn ? '<span class="avpick-tick" aria-hidden="true">✓</span>' : ''}
+        </button>
+        <button type="button" class="avpick-tile${defaultOn ? ' is-on' : ''}" id="avatarDefaultTile" data-avatar-default="1" aria-pressed="${defaultOn ? 'true' : 'false'}">
+          <span class="avpick-orb">${memberAvatarHtml({ name: me.name, avatar_url: '' }, 52, col)}</span>
+          <span class="avpick-label">기본 아바타</span>
+          <span class="avpick-sub">글자 아바타</span>
+          ${defaultOn ? '<span class="avpick-tick" aria-hidden="true">✓</span>' : ''}
+        </button>
+        ${bossTilesHtml}
+      </div>
+      <div class="avpick-note" id="avatarPickerNote">🌙 새 아바타는 매월 보스가 추가될 때마다 여기에 자동으로 열려요.</div>
+      <input type="file" id="meAvatarFile" accept="image/*" style="display:none">
+    </div>`;
+  document.body.appendChild(wrap);
+  wrap.addEventListener('click', e => { if (e.target === wrap) closeAvatarPickerModal(); });
+  const closeBtn = wrap.querySelector('#avatarPickerClose');
+  if (closeBtn) closeBtn.onclick = closeAvatarPickerModal;
+  const fileInp = wrap.querySelector('#meAvatarFile');
+  const uploadTile = wrap.querySelector('#avatarUploadTile');
+  const uploadLabel = wrap.querySelector('#avatarUploadLabel');
+  const setUploadBusy = (busy) => {
+    if (uploadTile) uploadTile.disabled = !!busy;
+    if (uploadLabel) uploadLabel.textContent = busy ? '⏳ 사진 준비 중…' : '📷 사진 업로드';
+  };
+  if (uploadTile && fileInp) {
+    uploadTile.onclick = () => { if (!uploadTile.disabled) fileInp.click(); };
+    fileInp.onchange = async () => {
+      const f = (fileInp.files || [])[0];
+      fileInp.value = '';
+      if (!f) return;
+      setUploadBusy(true);
+      try {
+        const blob = await compressAvatarBlob(f);
+        const url = await uploadAvatarBlob(blob);
+        const res = await setMyAvatarUrl(url);
+        if (!res.ok) {
+          removeAvatarStorage(url);
+          showToast('프로필 사진 저장 실패: ' + (res.error && res.error.message ? res.error.message : ''));
+          setUploadBusy(false);
+          return;
+        }
+        refreshMyAvatarViews();
+        closeAvatarPickerModal();
+        showToast('프로필 사진을 등록했어요 📸');
+      } catch (e) {
+        showToast((e && e.message) || '프로필 사진을 처리하지 못했어요');
+        setUploadBusy(false);
+      }
+    };
+  }
+  wrap.querySelectorAll('[data-avatar-url]').forEach(btn => {
+    btn.onclick = async () => {
+      const url = btn.getAttribute('data-avatar-url') || '';
+      const res = await setMyAvatarUrl(url);
+      if (!res.ok) { showToast('아바타 저장 실패: ' + (res.error && res.error.message ? res.error.message : '')); return; }
+      refreshMyAvatarViews();
+      closeAvatarPickerModal();
+      showToast('아바타를 적용했어요');
+    };
+  });
+  const defTile = wrap.querySelector('#avatarDefaultTile');
+  if (defTile) defTile.onclick = async () => {
+    const res = await setMyAvatarUrl(null);
+    if (!res.ok) { showToast('기본 아바타 저장 실패: ' + (res.error && res.error.message ? res.error.message : '')); return; }
+    refreshMyAvatarViews();
+    closeAvatarPickerModal();
+    showToast('기본 아바타로 되돌렸어요');
+  };
+}
 function memberColorOf(authorName, authorId) {
   const m = members.find(p => (authorId && p.id === authorId) || p.name === authorName);
   if (m && m.color) return m.color;
@@ -3568,7 +3762,7 @@ function renderHeaderAndNav() {
   members.forEach(p => {
     const el = document.createElement('div');
     el.className = 'side-member-btn' + (p.id === me.id ? ' active' : '');
-    el.innerHTML = `<span style="display:flex;align-items:center;gap:8px"><span class="avatar">${esc(p.name.charAt(0))}</span>${esc(p.name)}${p.role === 'admin' ? ' <span class="badge" style="padding:1px 6px;font-size:10px">관리자</span>' : ''}</span>${p.id === me.id ? '<span class="badge blue">나</span>' : ''}`;
+    el.innerHTML = `<span style="display:flex;align-items:center;gap:8px;min-width:0">${memberAvatarHtml(p, 24, memberColorOf(p.name, p.id))}${esc(p.name)}${p.role === 'admin' ? ' <span class="badge" style="padding:1px 6px;font-size:10px">관리자</span>' : ''}</span>${p.id === me.id ? '<span class="badge blue">나</span>' : ''}`;
     // v194: 관리자 회원 삭제 버튼 제거 (실수 방지 — 삭제가 필요하면 피클에게 요청)
     sideM.appendChild(el);
   });
@@ -5492,9 +5686,10 @@ function buildUserGuideHTML() {
         row('댓글 시간', '댓글에 달린 시각(<b>2026.12.29 09:05</b>처럼 <b>년.월.일 시:분</b> — 오늘 댓글도 날짜가 함께 나와요)이 궁금하다면 <b>⚙️ 개인 설정 → 🕒 댓글 작성 시간 표시</b>를 켜세요. <b>기본은 꺼짐</b>이에요.'),
         row('모아보기', '상단 <b>💬 새 댓글 모아보기</b> 버튼은 기본 <b>꺼짐</b>이에요. ⚙️ 개인 설정에서 켜면 전체 탭의 새 댓글을 최신순으로 한 번에 봐요.'),
         row('아이콘 배지', '아이폰 홈 화면 앱은 새 글·멘션 알림 수만큼 <b>아이콘에 숫자</b>가 뜨고, 앱을 열면 자동으로 지워져요. (갤럭시는 OS 기본 배지)'),
-        row('내 대표 색', '상단 <b>내 이름 버튼</b> → <b>내 정보</b>에서 <b>화이트~블랙 20색</b> 중 하나로 바꿀 수 있어요. 댓글 이름 배지·말풍선·멘션 등 <b>나를 구분하는 고유 색</b>이고, 다른 멤버와 겹치지 않게 고를 수 있어요.'),
+        row('내 대표 색', '상단 <b>내 이름 버튼</b> → <b>내 정보</b>의 <b>💬 댓글 이름표 미리보기</b> 오른쪽 <b>🎨 대표색</b> 버튼을 누르면 <b>화이트~블랙 20색</b> 중 하나로 바꿀 수 있어요. 댓글 이름 배지·말풍선·멘션 등 <b>나를 구분하는 고유 색</b>이고, 다른 멤버와 겹치지 않게 고를 수 있어요.'),
+        row('프로필 사진', '내 정보 맨 위 <b>📷 프로필 사진</b> 버튼을 누르면 <b>📷 사진 업로드</b>·<b>기본 아바타</b>·<b>월간 보스 아바타</b>를 고르는 팝업이 열려요. 새 아바타는 매월 보스가 추가될 때마다 자동으로 열려요.'),
         row('화면 테마', '눈이 편한 <b>다크모드</b>와 <b>일반(라이트)모드</b>를 언제든 바꿀 수 있어요.'),
-        row('내 정보', '이름·생일(MM-DD)·<b>대표색(화이트~블랙 20색)</b>을 수정해요. 생일 당일 첫 접속 때는 <b>축하 팝업</b>이 떠요!')
+        row('내 정보', '이름·생일(MM-DD)을 수정하고, 맨 위 <b>📷 프로필 사진</b>과 미리보기 오른쪽 <b>🎨 대표색</b>을 바꿔요. 생일 당일 첫 접속 때는 <b>축하 팝업</b>이 떠요!')
       ].join(''))}
 
       ${sec('08', '보안 & 익명성', [
@@ -5839,20 +6034,41 @@ document.getElementById('settingsBtn').onclick = () => {
 function openMyInfoSheet() {
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">내 정보</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
-    <div style="display:flex;align-items:center;gap:10px">
-      <span class="avatar" id="meInfoAvatar" style="width:38px;height:38px;font-size:16px;${memberAvatarStyle(me.color || '#9333EA')}">${esc(me.name.charAt(0))}</span>
-      <div>
-        <div style="font-weight:700;font-size:15px">${esc(me.name)} <span class="badge ${isAdmin() ? 'blue' : ''}" style="margin-left:4px">${isAdmin() ? '관리자' : '멤버'}</span></div>
-        <div class="item-meta" style="margin-top:2px"><span>${esc(myEmail)}</span></div>
+    <div class="mi-top">
+      <div class="mi-head">
+        <span class="mi-avatar-slot" id="meAvatarSlot">${memberAvatarHtml(me, 44, me.color || '#9333EA')}</span>
+        <div class="mi-id">
+          <div class="mi-name">${esc(me.name)} <span class="badge ${isAdmin() ? 'blue' : ''}" style="margin-left:4px">${isAdmin() ? '관리자' : '멤버'}</span></div>
+          <div class="item-meta" style="margin-top:2px"><span>${esc(myEmail)}</span></div>
+        </div>
+        <button type="button" class="mi-chipbtn" id="meAvatarOpenBtn" aria-haspopup="dialog" aria-label="프로필 사진 변경">📷 프로필 사진</button>
+      </div>
+    </div>
+    <div class="np-row" id="meNameplateRow">
+      <div class="np-card" id="meNameplatePreview">
+        <div class="np-cap">💬 댓글 이름표 미리보기</div>
+        <div class="np-line">
+          <span class="np-chip" id="meNpChip"></span>
+          <span class="np-bubble" id="meNpBubble">오늘 모임 진짜 좋았어! 다음에 또 가자 🎉</span>
+        </div>
+      </div>
+      <button type="button" class="mi-chipbtn" id="meColorToggle" aria-expanded="false" aria-controls="meColorPanel" aria-label="대표색 설정 열기">
+        <span class="mi-color-swatch" id="meColorSwatch"></span>
+        <span>대표색</span>
+        <svg class="mi-color-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
+    </div>
+    <div class="mi-color-panel" id="meColorPanel">
+      <div class="mi-color-inner">
+        <div class="mi-color-box">
+          <div class="mi-color-cap">🎨 대표색 <span class="mi-color-cap-sub">(화이트~블랙 20색)</span></div>
+          <div class="mi-color-grid" id="meInfoColorPick"></div>
+          <div class="mi-color-hint">댓글 이름 배지·말풍선·멘션 등 나를 구분하는 고유 색이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.</div>
+        </div>
       </div>
     </div>
     <div class="field"><label>이름 (성 포함 · 앱에는 이름만 표시)</label><input id="meNameInp" placeholder="예: 홍길동" value="${esc(me.full_name || me.name || '')}"></div>
     <div class="field"><label>생일 (MM-DD · 캘린더에 🎂로 표시돼요)</label><input id="meBday" maxlength="5" inputmode="numeric" placeholder="예: 12-28" value="${esc(me.birthday_mmdd || '')}"></div>
-    <div class="field">
-      <label>🎨 대표색 <span style="color:var(--quiet);font-weight:500">(화이트~블랙 20색)</span></label>
-      <div style="font-size:11.5px;color:var(--muted);line-height:1.45;margin:-2px 0 6px">댓글 이름 배지·말풍선·멘션 등 나를 구분하는 고유 색이에요. 다른 멤버와 겹치지 않게 고를 수 있어요.</div>
-      <div id="meInfoColorPick" style="display:flex;gap:8px;flex-wrap:wrap;padding:4px 0"></div>
-    </div>
     ${(() => {
       const myBdayToday = isTodayMyBirthday();
       const received = myBdayToday ? bdayMsgsToMe() : [];
@@ -5898,12 +6114,32 @@ function openMyInfoSheet() {
     <div class="sheet-actions"><button class="ghost-btn" id="signOutBtn" style="color:#DC2626">로그아웃</button></div>
   `, () => {
     const meColorBox = document.getElementById('meInfoColorPick');
+    const drawNpPreview = (hex) => {
+      const chip = document.getElementById('meNpChip');
+      const bub = document.getElementById('meNpBubble');
+      const sw = document.getElementById('meColorSwatch');
+      if (chip) { chip.textContent = me.name; chip.style.cssText = `display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;padding:5px 9px;border-radius:10px;${memberChipStyle(hex)};font-weight:700;font-size:12px;line-height:1.2;white-space:nowrap`; }
+      if (bub) bub.style.cssText = `flex:1;min-width:0;padding:6px 10px;border-radius:10px;font-size:13px;line-height:1.35;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${memberBubbleStyle(hex)}`;
+      if (sw) sw.style.background = hex;
+    };
+    drawNpPreview(me.color || '#9333EA');
     if (meColorBox) buildProfileColorPicker(meColorBox, {
       onChange: (hex) => {
-        const av = document.getElementById('meInfoAvatar');
-        if (av) av.style.cssText = `width:38px;height:38px;font-size:16px;${memberAvatarStyle(hex)}`;
+        drawNpPreview(hex);
+        const slot = document.getElementById('meAvatarSlot');
+        if (slot) slot.innerHTML = memberAvatarHtml(me, 44, hex);
       }
     });
+    const colorToggle = document.getElementById('meColorToggle');
+    const colorPanel = document.getElementById('meColorPanel');
+    if (colorToggle && colorPanel) colorToggle.onclick = () => {
+      const open = !colorPanel.classList.contains('open');
+      colorPanel.classList.toggle('open', open);
+      colorToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      colorToggle.setAttribute('aria-label', open ? '대표색 설정 닫기' : '대표색 설정 열기');
+    };
+    const avatarOpenBtn = document.getElementById('meAvatarOpenBtn');
+    if (avatarOpenBtn) avatarOpenBtn.onclick = () => openAvatarPickerModal();
     const meInboxBtn = document.getElementById('meBdayInboxBtn');
     if (meInboxBtn) meInboxBtn.onclick = () => { closeSheet(); openBirthdayInboxSheet(bdayMsgsToMe()); };
     sheet.querySelectorAll('[data-me-bday-send]').forEach(b => {

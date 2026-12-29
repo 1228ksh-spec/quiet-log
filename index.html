@@ -964,6 +964,47 @@ html, body { touch-action: manipulation; }
 html.dark .yt-card { background: var(--fill); }
 html.dark .comment-bubble .yt-card { background: var(--card); }
 html.dark .yt-card:active { background: var(--card); }
+/* v207: 내 정보 — 프로필 사진(아바타 픽커) + 댓글 이름표 미리보기 · 대표색 토글 */
+.mi-top { display:flex; flex-direction:column; min-width:0; }
+.mi-head { display:flex; align-items:center; gap:11px; min-width:0; }
+.mi-avatar-slot { display:inline-flex; flex-shrink:0; }
+.mi-id { flex:1; min-width:0; }
+.mi-name { font-weight:700; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mi-id .item-meta { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin:0; }
+.mi-chipbtn { flex-shrink:0; display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:40px; padding:0 10px; border-radius:12px; border:1px solid var(--border); background:var(--fill); color:var(--text); font-size:12px; font-weight:800; letter-spacing:-.01em; white-space:nowrap; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.mi-chipbtn:active { transform:scale(.97); }
+.mi-chipbtn[aria-expanded="true"] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
+.mi-color-swatch { flex-shrink:0; width:17px; height:17px; border-radius:999px; border:1px solid var(--border); background:#9333EA; box-shadow:inset 0 0 0 1px rgba(15,23,42,.10); }
+.mi-color-chev { width:13px; height:13px; flex-shrink:0; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; transform:rotate(90deg); transition:transform .2s ease; opacity:.75; }
+.mi-chipbtn[aria-expanded="true"] .mi-color-chev { transform:rotate(-90deg); }
+.np-row { display:flex; align-items:center; gap:8px; min-width:0; }
+.np-card { flex:1; min-width:0; border:1px solid var(--border); border-radius:14px; background:var(--fill); padding:9px 11px; display:flex; flex-direction:column; gap:6px; }
+.np-cap { font-size:11px; font-weight:800; color:var(--quiet); letter-spacing:.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.np-line { display:flex; align-items:center; gap:6px; min-width:0; }
+.mi-color-panel { display:grid; grid-template-rows:0fr; opacity:0; visibility:hidden; min-width:0; transition:grid-template-rows .28s cubic-bezier(.2,.8,.3,1), opacity .2s ease, visibility 0s linear .28s; }
+.mi-color-panel.open { grid-template-rows:1fr; opacity:1; visibility:visible; transition:grid-template-rows .28s cubic-bezier(.2,.8,.3,1), opacity .2s ease, visibility 0s; }
+.mi-color-inner { overflow:hidden; min-height:0; }
+.mi-color-box { margin-top:8px; padding:10px 11px 9px; border-radius:14px; border:1px solid var(--border); background:var(--fill); display:flex; flex-direction:column; gap:7px; }
+.mi-color-cap { font-size:11.5px; font-weight:800; color:var(--quiet); letter-spacing:.01em; }
+.mi-color-cap-sub { font-weight:600; }
+.mi-color-grid { display:flex; flex-wrap:wrap; gap:8px; padding:2px 0 1px; }
+.mi-color-hint { font-size:11px; color:var(--quiet); line-height:1.45; word-break:keep-all; }
+/* v207: 프로필 사진(아바타) 선택 팝업 — 0번 타일 사진 업로드 → 기본 아바타 → 월간 보스 아바타 */
+.avpick-backdrop { position:fixed; inset:0; z-index:70; background:rgba(15,23,42,.55); display:flex; align-items:center; justify-content:center; padding:18px; }
+.avpick-card { width:100%; max-width:420px; max-height:80vh; overflow-y:auto; background:var(--card); border:1px solid var(--border); border-radius:18px; padding:18px; box-shadow:0 16px 40px rgba(0,0,0,.24); display:flex; flex-direction:column; gap:10px; }
+.avpick-desc { font-size:12px; color:var(--quiet); line-height:1.45; }
+.avpick-grid { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:9px; }
+.avpick-tile { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; min-height:100px; padding:11px 6px 9px; border-radius:14px; border:1.5px solid var(--border); background:var(--fill); color:var(--text); font-family:inherit; font-size:11.5px; font-weight:700; line-height:1.25; text-align:center; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.avpick-tile.is-on { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft); }
+.avpick-tile[disabled] { opacity:.65; }
+.avpick-orb { width:56px; height:56px; border-radius:999px; display:inline-flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0; }
+.avpick-orb img { width:100%; height:100%; object-fit:cover; display:block; }
+.avpick-upload { border-style:dashed; border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
+.avpick-upload .avpick-orb { background:var(--card); border:1px solid var(--accent); font-size:22px; }
+.avpick-label { display:block; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.avpick-sub { display:block; max-width:100%; font-size:10.5px; font-weight:600; color:var(--quiet); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.avpick-tick { position:absolute; top:6px; right:6px; width:17px; height:17px; border-radius:999px; background:var(--accent); color:var(--on-accent); font-size:10px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; }
+.avpick-note { font-size:11px; color:var(--quiet); line-height:1.45; padding-top:2px; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -1113,6 +1154,6 @@ html.dark .yt-card:active { background: var(--card); }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=206"></script>
+<script src="app.js?v=207"></script>
 </body>
 </html>
