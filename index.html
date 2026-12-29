@@ -483,6 +483,27 @@ button:active { transform: scale(0.97); }
 .meta-piece { display: inline-flex; align-items: center; gap: 4px; }
 .item-body { margin: 10px 0 0; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
 
+/* v206: 공지 본문 가독성 포맷 (DB 원문은 그대로, 렌더링만) */
+.item-body.notice-rich { color: var(--quiet); font-size: 13.5px; line-height: 1.68; white-space: normal; word-break: break-word; }
+.notice-rich .n-line { display: block; margin: 2px 0; }
+.notice-rich .n-label { color: var(--text); font-weight: 700; margin-top: 6px; }
+.notice-rich .n-strong { color: var(--text); font-weight: 700; }
+.notice-rich .n-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 7px; margin: 15px 0 5px; font-size: 14px; font-weight: 800; line-height: 1.45; letter-spacing: -.01em; color: var(--text); }
+.notice-rich .n-head:first-child { margin-top: 0; }
+.notice-rich .n-head .n-mark { color: var(--accent); font-weight: 800; flex-shrink: 0; }
+.notice-rich .n-head.n-emoji { font-size: 14.5px; }
+.notice-rich .n-head.n-num { padding-bottom: 4px; border-bottom: 1px dashed var(--border); }
+.notice-rich .n-head.n-pill { display: flex; gap: 6px; align-items: baseline; margin: 14px 0 6px; padding: 6px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; line-height: 1.45; }
+.notice-rich .n-head.n-pill .n-mark,
+.notice-rich .n-head.n-pill .n-text { color: var(--accent); }
+.notice-rich .n-bullet { position: relative; padding-left: 1.05em; margin: 3px 0; }
+.notice-rich .n-bullet > .n-dot { position: absolute; left: .08em; top: 0; color: var(--accent); font-weight: 800; }
+.notice-rich .n-step { position: relative; padding-left: 1.55em; margin: 3px 0; }
+.notice-rich .n-step > .n-num { position: absolute; left: 0; top: 0; min-width: 1.3em; color: var(--accent); font-weight: 800; }
+.notice-rich .n-note { margin: 5px 0; padding: 6px 9px; border-radius: 9px; background: var(--fill); font-size: 12.5px; line-height: 1.6; color: var(--quiet); }
+.notice-rich .n-note .n-note-mark { color: var(--amber); font-weight: 800; margin-right: 5px; }
+.notice-rich .n-link { color: var(--accent); font-weight: 600; text-decoration: underline; word-break: break-all; }
+
 .badge {
   display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
   font-size: 11.5px; font-weight: 700; background: var(--fill); color: var(--quiet); flex-shrink: 0;
@@ -1092,6 +1113,6 @@ html.dark .yt-card:active { background: var(--card); }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=205"></script>
+<script src="app.js?v=206"></script>
 </body>
 </html>

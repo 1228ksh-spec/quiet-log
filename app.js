@@ -15,7 +15,7 @@ function boardPostMatchesFilter(post, filter) {
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.205 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.206 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -313,6 +313,121 @@ function renderLinkedText(text) {
     }
     return highlightMemberMentions(part);
   }).join('');
+}
+
+/* v206: 공지 본문 가독성 포맷 레이어(formatNoticeBody) — DB의 원문(body)은 그대로 두고 화면에 그릴 때만
+   줄 단위로 제목·불릿·번호·안내문을 구분해 굵기와 색을 준다. 모든 텍스트는 esc()/renderLinkedText를 거쳐
+   안전하게 이스케이프되며, 링크는 계속 클릭 가능하다. 공지에는 유튜브 미리보기 카드를 붙이지 않는다(v205). */
+const NOTICE_EMOJI_HEAD_RE = /^((?:[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\uFE0F\u200D]|\uD83C[\uDDE6-\uDDFF])+)\s*/u;
+const NOTICE_SYMBOL_RE = /^([\u25A0\u25A1\u25B8\u25B9\u25B6\u25B7\u25C6\u25C7\u2605\u2606\u2726\u2727\u25CF\u25CB\u25AA\u25AB\u27A4\u27A3])\s*/;
+const NOTICE_BULLET_RE = /^([\u2022\u00B7\u30FB\-\u2013\u2014*])\s+(.*)$/;
+const NOTICE_CIRCLED_RE = /^([\u2460-\u2473])\s*(.*)$/;
+const NOTICE_STEP_RE = /^(\d{1,2})[.)]\s+(.+)$/;
+const NOTICE_NUMHEAD_RE = /^(0\d{1,2})[.)]\s+(.+)$/;
+const NOTICE_BRACKET_RE = /^(\[[^\]\n]{1,30}\])\s*(.*)$/;
+
+function formatNoticeInline(raw) {
+  const text = String(raw == null ? '' : raw);
+  const out = [];
+  const re = /(\*\*[^*\n]+\*\*)|(https?:\/\/[^\s<]+)/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(renderLinkedText(text.slice(last, m.index)));
+    if (m[1]) {
+      out.push(`<strong class="n-strong">${renderLinkedText(m[1].slice(2, -2))}</strong>`);
+    } else if (m[2]) {
+      const url = m[2];
+      out.push(`<a href="${esc(url).replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer" class="n-link">${esc(url)}</a>`);
+    }
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(renderLinkedText(text.slice(last)));
+  return out.join('');
+}
+
+/* 불릿/번호/안내문 앞머리의 짧은 키 리드(예: '아이폰 (Safari): …')를 굵게 나눈다 */
+function formatNoticeLead(rest) {
+  const s = String(rest);
+  let m = s.match(/^([^:：\n]{2,26})[:：]\s*(.+)$/);
+  let lead = null, tail = null;
+  if (m) {
+    lead = m[1].trim();
+    tail = s.slice(m[1].length).replace(/^[:：]\s*/, ': ');
+  } else {
+    m = s.match(/^([^—–\n]{2,26}?)\s+[—–]\s+(.+)$/);
+    if (m) { lead = m[1].trim(); tail = ' — ' + m[2]; }
+  }
+  if (!lead || !tail || /https?:\/\//i.test(lead)) return formatNoticeInline(s);
+  return `<strong class="n-strong">${formatNoticeInline(lead)}</strong>${formatNoticeInline(tail)}`;
+}
+
+function formatNoticeBody(text) {
+  const src = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
+  const lines = src.split('\n');
+  const out = [];
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/\s+$/, '');
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    // 1) [ ... ] 꼭지 제목 — accent 소프트 박스
+    let m = trimmed.match(NOTICE_BRACKET_RE);
+    if (m && trimmed.length <= 48) {
+      const mark = m[1];
+      const rest = (m[2] || '').trim();
+      out.push(`<div class="n-head n-pill"><span class="n-mark">${esc(mark)}</span>${rest ? `<span class="n-text">${formatNoticeInline(rest)}</span>` : ''}</div>`);
+      continue;
+    }
+    // 2) 01. / 02. 번호 꼭지 제목
+    m = trimmed.match(NOTICE_NUMHEAD_RE);
+    if (m) {
+      out.push(`<div class="n-head n-num"><span class="n-mark">${esc(m[1])}.</span><span class="n-text">${formatNoticeInline(m[2])}</span></div>`);
+      continue;
+    }
+    // 3) ■ ▸ ★ 같은 기호 꼭지 제목
+    m = trimmed.match(NOTICE_SYMBOL_RE);
+    if (m && trimmed.length > m[0].length) {
+      out.push(`<div class="n-head"><span class="n-mark">${esc(m[1])}</span><span class="n-text">${formatNoticeInline(trimmed.slice(m[0].length))}</span></div>`);
+      continue;
+    }
+    // 4) 이모지로 시작하는 짧은 꼭지 제목 (예: '🍎 아이폰 (Safari)', '📱 먼저 …')
+    m = trimmed.match(NOTICE_EMOJI_HEAD_RE);
+    if (m && trimmed.length <= 42 && !/[.。]$/.test(trimmed) && trimmed.length > m[0].length) {
+      out.push(`<div class="n-head n-emoji"><span class="n-mark">${esc(m[1])}</span><span class="n-text">${formatNoticeInline(trimmed.slice(m[0].length))}</span></div>`);
+      continue;
+    }
+    // 5) ※ 안내·주의 문장
+    if (/^\u203B/.test(trimmed)) {
+      out.push(`<div class="n-note"><span class="n-note-mark">※</span>${formatNoticeLead(trimmed.replace(/^\u203B\s*/, ''))}</div>`);
+      continue;
+    }
+    // 6) • · - 불릿
+    m = trimmed.match(NOTICE_BULLET_RE);
+    if (m) {
+      const dot = m[1] === '-' ? '•' : m[1];
+      out.push(`<div class="n-bullet"><span class="n-dot">${esc(dot)}</span>${formatNoticeLead(m[2])}</div>`);
+      continue;
+    }
+    // 7) ① 원문자 불릿
+    m = trimmed.match(NOTICE_CIRCLED_RE);
+    if (m) {
+      out.push(`<div class="n-bullet"><span class="n-dot">${esc(m[1])}</span>${formatNoticeLead(m[2])}</div>`);
+      continue;
+    }
+    // 8) 1. 2. 번호 단계
+    m = trimmed.match(NOTICE_STEP_RE);
+    if (m) {
+      out.push(`<div class="n-step"><span class="n-num">${esc(m[1])}.</span><span class="n-step-text">${formatNoticeLead(m[2])}</span></div>`);
+      continue;
+    }
+    // 9) 일반 문단 — 짧게 ':'로 끝나는 라벨은 굵게
+    if (trimmed.length <= 30 && /[:：]$/.test(trimmed)) {
+      out.push(`<div class="n-line n-label">${formatNoticeInline(trimmed)}</div>`);
+      continue;
+    }
+    out.push(`<div class="n-line">${formatNoticeInline(trimmed)}</div>`);
+  }
+  return out.join('');
 }
 
 /* v204: YouTube 링크 미리보기 카드 — 공식 oEmbed(API 키·비용 0)로 제목·채널명을 받아 썸네일 카드로 보여 준다.
@@ -2591,19 +2706,14 @@ function displayAuthor(authorName, authorId) {
 
 const expandedComments = {};
 
-/* v201: 댓글 작성 시간 라벨 — 오늘 댓글은 HH:MM, 다른 날은 MM.DD HH:MM, 다른 해는 YYYY.MM.DD HH:MM */
+/* v206: 댓글 작성 시간 라벨 — 오늘·같은 해·다른 해 모두 항상 YYYY.MM.DD HH:MM (예: 2026.12.29 09:05) */
 function formatCommentTime(ts) {
   const ms = Number(ts);
   if (!ms || !isFinite(ms)) return '';
   const d = new Date(ms);
   if (isNaN(d.getTime())) return '';
-  const now = new Date();
   const p2 = (n) => String(n).padStart(2, '0');
-  const hm = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
-  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
-  if (sameDay) return hm;
-  const md = `${p2(d.getMonth() + 1)}.${p2(d.getDate())}`;
-  return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}.${md} ${hm}`;
+  return `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
 
 function buildCommentsUI(item, kind) {
@@ -4619,9 +4729,9 @@ function renderNotices(root) {
           .replace(/\n{3,}/g, '\n\n')
           .trim();
         if (textOnly) {
-          const bodyEl = document.createElement('p');
-          bodyEl.className = 'item-body';
-          bodyEl.innerHTML = renderLinkedText(textOnly);
+          const bodyEl = document.createElement('div');
+          bodyEl.className = 'item-body notice-rich';
+          bodyEl.innerHTML = formatNoticeBody(textOnly);
           card.appendChild(bodyEl);
         }
         if (urlMatches.length) {
@@ -5379,7 +5489,7 @@ function buildUserGuideHTML() {
       ${sec('07', '개인 설정(⚙️) & 내 정보', [
         row('개인 설정', '⚙️ 개인 설정에서 <b>푸시 알림(멘션·새 글·댓글)</b>, <b>화면 테마</b>, <b>탭 댓글 숫자</b>, <b>🕒 댓글 작성 시간 표시</b>, <b>알림창에 새 댓글 포함</b>을 바꿀 수 있어요.'),
         row('댓글 숫자', '탭에 뜨는 안 읽은 댓글 개수 배지는 ⚙️ 개인 설정에서 언제든 <b>켜짐 / 꺼짐</b>을 바꿀 수 있어요.'),
-        row('댓글 시간', '댓글에 달린 시각(<b>오늘은 14:45</b>, <b>이전 날은 12.27 09:12</b>)이 궁금하다면 <b>⚙️ 개인 설정 → 🕒 댓글 작성 시간 표시</b>를 켜세요. <b>기본은 꺼짐</b>이에요.'),
+        row('댓글 시간', '댓글에 달린 시각(<b>2026.12.29 09:05</b>처럼 <b>년.월.일 시:분</b> — 오늘 댓글도 날짜가 함께 나와요)이 궁금하다면 <b>⚙️ 개인 설정 → 🕒 댓글 작성 시간 표시</b>를 켜세요. <b>기본은 꺼짐</b>이에요.'),
         row('모아보기', '상단 <b>💬 새 댓글 모아보기</b> 버튼은 기본 <b>꺼짐</b>이에요. ⚙️ 개인 설정에서 켜면 전체 탭의 새 댓글을 최신순으로 한 번에 봐요.'),
         row('아이콘 배지', '아이폰 홈 화면 앱은 새 글·멘션 알림 수만큼 <b>아이콘에 숫자</b>가 뜨고, 앱을 열면 자동으로 지워져요. (갤럭시는 OS 기본 배지)'),
         row('내 대표 색', '상단 <b>내 이름 버튼</b> → <b>내 정보</b>에서 <b>화이트~블랙 20색</b> 중 하나로 바꿀 수 있어요. 댓글 이름 배지·말풍선·멘션 등 <b>나를 구분하는 고유 색</b>이고, 다른 멤버와 겹치지 않게 고를 수 있어요.'),
@@ -5574,7 +5684,7 @@ document.getElementById('settingsBtn').onclick = () => {
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
         <div>
           <div style="font-size:13px;font-weight:700">🕒 댓글 작성 시간 표시</div>
-          <div id="setCmtTimeHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">${showCommentTime ? '댓글에 단 시각을 작게 함께 보여줘요' : '댓글에 시각을 표시하지 않아요'}</div>
+          <div id="setCmtTimeHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">${showCommentTime ? '댓글에 단 시각을 년.월.일 시:분으로 함께 보여줘요' : '댓글에 시각을 표시하지 않아요'}</div>
         </div>
         <button class="mini-btn" id="setCmtTimeBtn" type="button" style="${showCommentTime ? 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent)' : ''}">${showCommentTime ? '켜짐' : '꺼짐'}</button>
       </div>
@@ -5702,7 +5812,7 @@ document.getElementById('settingsBtn').onclick = () => {
         ctBtn.style.background = showCommentTime ? 'var(--accent-soft)' : '';
         ctBtn.style.color = showCommentTime ? 'var(--accent)' : '';
         ctBtn.style.borderColor = showCommentTime ? 'var(--accent)' : '';
-        ctHint.textContent = showCommentTime ? '댓글에 단 시각을 작게 함께 보여줘요' : '댓글에 시각을 표시하지 않아요';
+        ctHint.textContent = showCommentTime ? '댓글에 단 시각을 년.월.일 시:분으로 함께 보여줘요' : '댓글에 시각을 표시하지 않아요';
         // v201: 설정을 바꾸면 댓글이 즉시 다시 그려진다(모달 뒤 페이지 스크롤 위치는 그대로)
         const anchor = captureScrollAnchor('');
         renderAll();
