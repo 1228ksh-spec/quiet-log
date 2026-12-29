@@ -15,7 +15,7 @@ function boardPostMatchesFilter(post, filter) {
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.207 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.208 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -155,13 +155,13 @@ function collectMyAlertKeys() {
   const scanComments = (items, kind, tabOf) => {
     (items || []).forEach(it => {
       if (!it) return;
-      const lastSeen = seenTabs[tabOf(it)] || 0;
+      const lastSeen = commentReadCutoff(tabOf(it), it); // v208: 탭 진입이 아니라 글별 읽음 기준
       (it.comments || []).forEach(c => {
         if (!c) return;
         const authorId = c.author_id || '';
         if (authorId ? authorId === me.id : c.author === me.name) return;
         const ts = Number(c.createdAt) || 0;
-        if (ts <= lastSeen) return; // 이미 본 탭의 댓글
+        if (ts <= lastSeen) return; // 이미 읽음 처리된 댓글
         pushKey(`c:${kind}:${it.id}:${ts}:${authorId || c.author || ''}`);
       });
     });
@@ -315,118 +315,57 @@ function renderLinkedText(text) {
   }).join('');
 }
 
-/* v206: 공지 본문 가독성 포맷 레이어(formatNoticeBody) — DB의 원문(body)은 그대로 두고 화면에 그릴 때만
-   줄 단위로 제목·불릿·번호·안내문을 구분해 굵기와 색을 준다. 모든 텍스트는 esc()/renderLinkedText를 거쳐
-   안전하게 이스케이프되며, 링크는 계속 클릭 가능하다. 공지에는 유튜브 미리보기 카드를 붙이지 않는다(v205). */
-const NOTICE_EMOJI_HEAD_RE = /^((?:[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\uFE0F\u200D]|\uD83C[\uDDE6-\uDDFF])+)\s*/u;
-const NOTICE_SYMBOL_RE = /^([\u25A0\u25A1\u25B8\u25B9\u25B6\u25B7\u25C6\u25C7\u2605\u2606\u2726\u2727\u25CF\u25CB\u25AA\u25AB\u27A4\u27A3])\s*/;
-const NOTICE_BULLET_RE = /^([\u2022\u00B7\u30FB\-\u2013\u2014*])\s+(.*)$/;
-const NOTICE_CIRCLED_RE = /^([\u2460-\u2473])\s*(.*)$/;
-const NOTICE_STEP_RE = /^(\d{1,2})[.)]\s+(.+)$/;
-const NOTICE_NUMHEAD_RE = /^(0\d{1,2})[.)]\s+(.+)$/;
-const NOTICE_BRACKET_RE = /^(\[[^\]\n]{1,30}\])\s*(.*)$/;
-
-function formatNoticeInline(raw) {
-  const text = String(raw == null ? '' : raw);
+/* v208: 공지 본문 가독성 포맷 레이어(formatNoticeBody) — 테섭 v268 포맷 이식.
+   DB의 원문(body)은 그대로 두고 화면에 그릴 때만 줄 단위로 꼭지 제목·불릿·단계·안내문을 구분한다.
+   - 원문은 항상 esc() 로 이스케이프한 뒤 텍스트에만 스타일을 입힌다 (XSS-safe · 원문 HTML·이벤트 속성 사용 0)
+   - 이모지·두 자리 번호(01.)·원문자(①)·[대괄호] 로 시작하는 짧은 줄 → .nt-h (accent)
+   - • / - 불릿 → .nt-li, 1. 단계 → .nt-step, ※ 참고 → .nt-note, ━━━ 구분선 → .nt-hr
+   - 줄 앞 '말머리: 내용' / '말머리 — 내용' → 말머리 굵게(.nt-lead), 인라인 **굵게** → .nt-strong, URL → 클릭 가능한 링크(.nt-link)
+   - v208 색 규칙: 임의의 보라/주황 강조색을 쓰지 않는다. 숫자+단위는 본문 톤 굵게(.nt-num)만.
+   - 공지에는 유튜브 미리보기 카드를 붙이지 않는다(v205). */
+function formatNoticeBody(rawText) {
+  const src = String(rawText == null ? '' : rawText).replace(/\r\n?/g, '\n');
+  if (!src.trim()) return '';
+  const safeHref = (u) => String(u).replace(/"/g, '&quot;');
+  const linkifyOnly = (escaped) => String(escaped).split(/(https?:\/\/[^\s<]+)/g).map((part, i) => (
+    (i % 2 === 1) ? `<a href="${safeHref(part)}" target="_blank" rel="noopener noreferrer" class="nt-link">${part}</a>` : part
+  )).join('');
+  const highlightText = (escaped) => String(escaped).replace(/(\d[\d,.]*\s?(?:만\s?원|원|개|회|번|시간|일|개월|년|월|분))(?![가-힣A-Za-z0-9])/g, '<b class="nt-num">$1</b>');
+  const inline = (escaped, opts) => {
+    const o = opts || {};
+    const parts = String(escaped).split(/(\*\*[^*\n]+\*\*)/g);
+    return parts.map(part => {
+      if (!part) return '';
+      const bm = /^\*\*([^*\n]+)\*\*$/.exec(part);
+      if (bm) return `<b class="nt-strong">${linkifyOnly(bm[1])}</b>`;
+      if (o.heading) return linkifyOnly(part);
+      let lead = '', sep = '', rest = part;
+      const lm = /^([^<>\n]{1,24}?)(\s*[:—])\s+([\s\S]+)$/.exec(part);
+      if (lm && !/https?|www\.|:\/\//.test(lm[1])) { lead = lm[1]; sep = lm[2]; rest = lm[3]; }
+      const restHtml = String(rest).split(/(https?:\/\/[^\s<]+)/g).map((seg, i) => (
+        (i % 2 === 1) ? `<a href="${safeHref(seg)}" target="_blank" rel="noopener noreferrer" class="nt-link">${seg}</a>` : highlightText(seg)
+      )).join('');
+      return lead ? `<b class="nt-lead">${lead}</b>${sep} ${restHtml}` : restHtml;
+    }).join('');
+  };
+  const isEmojiHead = (trimmed) => {
+    const ch = Array.from(trimmed)[0] || '';
+    const cp = ch.codePointAt(0);
+    return (cp >= 0x1F000 && cp <= 0x1FAFF) || (cp >= 0x2600 && cp <= 0x27BF) || (cp >= 0x2B00 && cp <= 0x2BFF) || cp === 0x25C6 || cp === 0x2726 || cp === 0x2727;
+  };
   const out = [];
-  const re = /(\*\*[^*\n]+\*\*)|(https?:\/\/[^\s<]+)/g;
-  let last = 0, m;
-  while ((m = re.exec(text))) {
-    if (m.index > last) out.push(renderLinkedText(text.slice(last, m.index)));
-    if (m[1]) {
-      out.push(`<strong class="n-strong">${renderLinkedText(m[1].slice(2, -2))}</strong>`);
-    } else if (m[2]) {
-      const url = m[2];
-      out.push(`<a href="${esc(url).replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer" class="n-link">${esc(url)}</a>`);
-    }
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) out.push(renderLinkedText(text.slice(last)));
-  return out.join('');
-}
-
-/* 불릿/번호/안내문 앞머리의 짧은 키 리드(예: '아이폰 (Safari): …')를 굵게 나눈다 */
-function formatNoticeLead(rest) {
-  const s = String(rest);
-  let m = s.match(/^([^:：\n]{2,26})[:：]\s*(.+)$/);
-  let lead = null, tail = null;
-  if (m) {
-    lead = m[1].trim();
-    tail = s.slice(m[1].length).replace(/^[:：]\s*/, ': ');
-  } else {
-    m = s.match(/^([^—–\n]{2,26}?)\s+[—–]\s+(.+)$/);
-    if (m) { lead = m[1].trim(); tail = ' — ' + m[2]; }
-  }
-  if (!lead || !tail || /https?:\/\//i.test(lead)) return formatNoticeInline(s);
-  return `<strong class="n-strong">${formatNoticeInline(lead)}</strong>${formatNoticeInline(tail)}`;
-}
-
-function formatNoticeBody(text) {
-  const src = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
-  const lines = src.split('\n');
-  const out = [];
-  for (const rawLine of lines) {
-    const line = rawLine.replace(/\s+$/, '');
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-
-    // 1) [ ... ] 꼭지 제목 — accent 소프트 박스
-    let m = trimmed.match(NOTICE_BRACKET_RE);
-    if (m && trimmed.length <= 48) {
-      const mark = m[1];
-      const rest = (m[2] || '').trim();
-      out.push(`<div class="n-head n-pill"><span class="n-mark">${esc(mark)}</span>${rest ? `<span class="n-text">${formatNoticeInline(rest)}</span>` : ''}</div>`);
-      continue;
-    }
-    // 2) 01. / 02. 번호 꼭지 제목
-    m = trimmed.match(NOTICE_NUMHEAD_RE);
-    if (m) {
-      out.push(`<div class="n-head n-num"><span class="n-mark">${esc(m[1])}.</span><span class="n-text">${formatNoticeInline(m[2])}</span></div>`);
-      continue;
-    }
-    // 3) ■ ▸ ★ 같은 기호 꼭지 제목
-    m = trimmed.match(NOTICE_SYMBOL_RE);
-    if (m && trimmed.length > m[0].length) {
-      out.push(`<div class="n-head"><span class="n-mark">${esc(m[1])}</span><span class="n-text">${formatNoticeInline(trimmed.slice(m[0].length))}</span></div>`);
-      continue;
-    }
-    // 4) 이모지로 시작하는 짧은 꼭지 제목 (예: '🍎 아이폰 (Safari)', '📱 먼저 …')
-    m = trimmed.match(NOTICE_EMOJI_HEAD_RE);
-    if (m && trimmed.length <= 42 && !/[.。]$/.test(trimmed) && trimmed.length > m[0].length) {
-      out.push(`<div class="n-head n-emoji"><span class="n-mark">${esc(m[1])}</span><span class="n-text">${formatNoticeInline(trimmed.slice(m[0].length))}</span></div>`);
-      continue;
-    }
-    // 5) ※ 안내·주의 문장
-    if (/^\u203B/.test(trimmed)) {
-      out.push(`<div class="n-note"><span class="n-note-mark">※</span>${formatNoticeLead(trimmed.replace(/^\u203B\s*/, ''))}</div>`);
-      continue;
-    }
-    // 6) • · - 불릿
-    m = trimmed.match(NOTICE_BULLET_RE);
-    if (m) {
-      const dot = m[1] === '-' ? '•' : m[1];
-      out.push(`<div class="n-bullet"><span class="n-dot">${esc(dot)}</span>${formatNoticeLead(m[2])}</div>`);
-      continue;
-    }
-    // 7) ① 원문자 불릿
-    m = trimmed.match(NOTICE_CIRCLED_RE);
-    if (m) {
-      out.push(`<div class="n-bullet"><span class="n-dot">${esc(m[1])}</span>${formatNoticeLead(m[2])}</div>`);
-      continue;
-    }
-    // 8) 1. 2. 번호 단계
-    m = trimmed.match(NOTICE_STEP_RE);
-    if (m) {
-      out.push(`<div class="n-step"><span class="n-num">${esc(m[1])}.</span><span class="n-step-text">${formatNoticeLead(m[2])}</span></div>`);
-      continue;
-    }
-    // 9) 일반 문단 — 짧게 ':'로 끝나는 라벨은 굵게
-    if (trimmed.length <= 30 && /[:：]$/.test(trimmed)) {
-      out.push(`<div class="n-line n-label">${formatNoticeInline(trimmed)}</div>`);
-      continue;
-    }
-    out.push(`<div class="n-line">${formatNoticeInline(trimmed)}</div>`);
-  }
+  src.split('\n').forEach(rawLine => {
+    const line = String(rawLine || '');
+    const t = line.trim();
+    if (!t) { out.push('<span class="nt-blank"></span>'); return; }
+    if (/^[━─═=\-]{4,}$/.test(t)) { out.push('<span class="nt-hr"></span>'); return; }
+    if (/^※/.test(t)) { out.push(`<span class="nt-note">${inline(esc(line), {})}</span>`); return; }
+    if (/^(?:[•·▪◦‣]\s*|-\s+)/.test(t)) { out.push(`<span class="nt-li">${inline(esc(line), {})}</span>`); return; }
+    if (/^\d{1,2}[.)]\s+/.test(t) && !/^\d{2}[.)]\s+/.test(t)) { out.push(`<span class="nt-step">${inline(esc(line), {})}</span>`); return; }
+    const isHead = /^\d{2}[.)]\s+\S/.test(t) || /^[①-⑳]/.test(t) || /^\[[^\]\n]{1,40}\](?:\s[\s\S]*)?$/.test(t) || (isEmojiHead(t) && t.length <= 44);
+    if (isHead) { out.push(`<span class="nt-h">${inline(esc(t), { heading: true })}</span>`); return; }
+    out.push(`<span class="nt-p">${inline(esc(line), {})}</span>`);
+  });
   return out.join('');
 }
 
@@ -719,7 +658,7 @@ function openSheet(html, onBind) {
   sheet.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', closeSheet));
   if (onBind) onBind();
 }
-function closeSheet() { backdrop.classList.remove('open'); bdayMsgModalShowing = false; const avm = document.getElementById('avatarPickerModal'); if (avm) avm.remove(); }
+function closeSheet() { backdrop.classList.remove('open'); bdayMsgModalShowing = false; const avm = document.getElementById('avatarPickerModal'); if (avm) avm.remove(); resumeCommentReadObserver(); /* v208 */ }
 backdrop.addEventListener('click', e => { if (e.target === backdrop) closeSheet(); });
 
 /* ---------- auth screens ---------- */
@@ -777,6 +716,7 @@ document.querySelectorAll('.auth-tab').forEach(b => {
 document.getElementById('authOutBtn').onclick = async () => {
   await sb.auth.signOut();
   me = null;
+  disconnectCommentReadObserver();
   showAuth('signin');
 };
 
@@ -999,7 +939,7 @@ function saveBootCache() {
   try {
     if (!me) return;
     localStorage.setItem('ql_boot_cache_v1', JSON.stringify({
-      me, myEmail, groupName, notice, members, meetups, trips, board, bucket, bdayMsgs, seenTabs
+      me, myEmail, groupName, notice, members, meetups, trips, board, bucket, bdayMsgs, seenTabs, commentBase
     }));
   } catch {}
 }
@@ -1435,6 +1375,7 @@ async function enterApp(user) {
     seenTabs = Object.fromEntries(ALL_TABS.map(t => [t, 0]));
     applyTabReads(reads);
   }
+  ensureCommentBaselines(); // v208: 예전 seenTabs 값을 탭 댓글 기준선으로 한 번 이전
   saveBootCache();
   renderAll();
 }
@@ -1464,6 +1405,20 @@ function applyTabReads(reads) {
     const last = Number(r.last_seen) || 0;
     if (r.tab === NC_BASELINE_TAB) {
       if (setCollectorBaseline(last)) changed = true;
+    } else if (r.tab.indexOf('c:') === 0) {
+      // v208: 탭 댓글 읽음 기준선 (탭 진입만으로는 움직이지 않는다)
+      const t = r.tab.slice(2);
+      if (ALL_TABS.includes(t) && last > (commentBase[t] || 0)) { commentBase[t] = last; saveCommentBase(); changed = true; }
+    } else if (r.tab.indexOf('i:') === 0) {
+      // v208: 개별 글 댓글 읽음 (i:<tab>:<itemId>) — 다른 기기에서 본 글은 여기서도 읽음으로 합쳐진다
+      const rest = r.tab.slice(2);
+      const sep = rest.indexOf(':');
+      if (sep > 0) {
+        const t = rest.slice(0, sep), id = rest.slice(sep + 1);
+        if (ALL_TABS.includes(t) && id && last > (seenItems[`${t}:${id}`] || 0)) {
+          seenItems[`${t}:${id}`] = last; saveSeenItems(seenItems); changed = true;
+        }
+      }
     } else if (ALL_TABS.includes(r.tab) && last > (seenTabs[r.tab] || 0)) {
       seenTabs[r.tab] = last;
       changed = true;
@@ -2364,14 +2319,8 @@ function tabUnreadInfo(tab) {
     : tab === 'notices' ? board.filter(p => p.tag === '공지')
     : [];
   const hasNewPost = items.some(isNewPost);
-  let newCommentCount = 0;
-  if (tab !== 'calendar') {
-    items.forEach(it => {
-      (it.comments || []).forEach(c => {
-        if ((c.createdAt || 0) > lastSeen && c.author_id !== me.id) newCommentCount++;
-      });
-    });
-  }
+  // v208: 새 댓글 개수는 탭 진입(seenTabs)이 아니라 탭 댓글 기준선·글별 읽음(commentBase·seenItems)으로 센다.
+  const newCommentCount = tab === 'calendar' ? 0 : tabUnreadCommentCount(tab);
   return { hasNewPost, newCommentCount };
 }
 
@@ -3491,10 +3440,187 @@ function saveSeenItems(map) {
   try { localStorage.setItem('ql_seen_items_v1', JSON.stringify(map)); } catch {}
 }
 let seenItems = loadSeenItems();
-function markItemCommentsSeen(tab, itemId) {
+
+/* v208: 새 댓글 개별 읽음 — 탭을 열었다고 그 탭 댓글을 전부 읽음 처리하지 않는다.
+   - commentBase[tab] : 탭별 '댓글 읽음 기준선'. 탭 진입만으로는 움직이지 않고, '댓글 모두 읽음'이나
+     v208 이전 seenTabs 값에서 한 번만 이전(migration)된다. 서버에는 tab_reads 'c:<tab>' 행으로 동기화.
+   - seenItems['<tab>:<itemId>'] : 화면에 실제로 보인 글의 개별 읽음 시각. 서버에는 tab_reads 'i:<tab>:<itemId>' 행으로 동기화.
+   - collectorBaseline(_nc_baseline) : '댓글 모두 읽음' 기준선 — 지금처럼 가장 우선한다. */
+function loadCommentBase() {
+  try {
+    const raw = localStorage.getItem('ql_comment_base_v1');
+    const parsed = raw ? JSON.parse(raw) : null;
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch { return {}; }
+}
+function saveCommentBase() {
+  try { localStorage.setItem('ql_comment_base_v1', JSON.stringify(commentBase)); } catch {}
+}
+let commentBase = loadCommentBase();
+const COMMENT_TABS = ['meetups', 'board', 'bucket', 'trips', 'notices'];
+let commentReadIO = null;
+let commentReadTimers = new Map();
+
+function commentItemsForTab(tab) {
+  if (tab === 'meetups') return Array.isArray(meetups) ? meetups : [];
+  if (tab === 'trips') return Array.isArray(trips) ? trips : [];
+  if (tab === 'bucket') return Array.isArray(bucket) ? bucket : [];
+  if (tab === 'notices') return Array.isArray(board) ? board.filter(p => p && p.tag === '공지') : [];
+  if (tab === 'board') return Array.isArray(board) ? board.filter(p => p && p.tag !== '공지') : [];
+  return [];
+}
+function commentReadCutoff(tab, item) {
+  if (!item) return 0;
+  const itemSeen = seenItems[`${tab}:${item.id}`] || 0;
+  return Math.max(collectorBaseline || 0, commentBase[tab] || 0, itemSeen);
+}
+function itemUnreadCommentCount(tab, item) {
+  if (!me || !item || !COMMENT_TABS.includes(tab)) return 0;
+  const cutoff = commentReadCutoff(tab, item);
+  let n = 0;
+  (item.comments || []).forEach(c => {
+    if (c && (c.createdAt || 0) > cutoff && c.author_id !== me.id) n++;
+  });
+  return n;
+}
+function tabUnreadCommentCount(tab) {
+  if (!me || !COMMENT_TABS.includes(tab)) return 0;
+  let total = 0;
+  commentItemsForTab(tab).forEach(it => { total += itemUnreadCommentCount(tab, it); });
+  return total;
+}
+
+function syncTabReadRow(tabKey, lastSeen) {
+  if (!me) return;
+  try {
+    Promise.resolve(sb.from('tab_reads').upsert({ user_id: me.id, tab: tabKey, last_seen: lastSeen }))
+      .then(res => { if (res && res.error) console.warn('tab_reads upsert', tabKey, res.error); })
+      .catch(err => console.warn('tab_reads upsert', tabKey, err));
+  } catch (err) { console.warn('tab_reads upsert', tabKey, err); }
+}
+
+function markItemCommentsSeen(tab, itemId, ts) {
   if (!tab || !itemId) return;
-  seenItems[`${tab}:${itemId}`] = Date.now();
+  const key = `${tab}:${itemId}`;
+  const at = Number(ts) || Date.now();
+  if (at > (seenItems[key] || 0)) seenItems[key] = at;
   saveSeenItems(seenItems);
+  syncTabReadRow(`i:${tab}:${itemId}`, seenItems[key]);
+}
+
+/* v208: 예전 버전은 탭에 들어가면 seenTabs[tab]을 '지금'으로 올려 그 탭 댓글을 전부 읽음 처리했다.
+   업데이트 직후 한 번, 아직 commentBase(c:<tab>)가 없는 탭은 예전 seenTabs[tab] 값을 기준선으로 물려받아
+   이미 읽었던 옛 댓글이 갑자기 '새 댓글'로 되살아나지 않게 한다. */
+function ensureCommentBaselines() {
+  if (!me) return;
+  const seed = [];
+  ALL_TABS.forEach(t => {
+    if (commentBase[t]) return;
+    const v = Number(seenTabs[t]) || 0;
+    if (v > 0) {
+      commentBase[t] = v;
+      seed.push({ user_id: me.id, tab: `c:${t}`, last_seen: v });
+    }
+  });
+  if (!seed.length) return;
+  saveCommentBase();
+  try {
+    Promise.resolve(sb.from('tab_reads').upsert(seed))
+      .then(res => { if (res && res.error) console.warn('tab_reads c: upsert', res.error); })
+      .catch(err => console.warn('tab_reads c: upsert', err));
+  } catch (err) { console.warn('tab_reads c: upsert', err); }
+}
+
+function disconnectCommentReadObserver() {
+  if (commentReadIO) { try { commentReadIO.disconnect(); } catch {} commentReadIO = null; }
+  commentReadTimers.forEach(id => clearTimeout(id));
+  commentReadTimers.clear();
+}
+
+function ensureCommentUnreadBadge(card, count) {
+  let badge = card.querySelector('[data-cmt-new-badge]');
+  if (!badge) {
+    badge = document.createElement('span');
+    badge.className = 'cmt-new-badge';
+    badge.dataset.cmtNewBadge = '1';
+    const titleEl = card.querySelector('.item-title, .bucket-title');
+    if (titleEl) titleEl.appendChild(badge);
+    else card.insertBefore(badge, card.firstChild);
+  }
+  badge.textContent = `새 댓글 ${count > 99 ? '99+' : count}`;
+  return badge;
+}
+
+function commitVisibleItemRead(tab, itemId) {
+  markItemCommentsSeen(tab, itemId);
+  const card = document.querySelector(`#mainArea [data-item-id="${CSS.escape(String(itemId))}"]`);
+  if (card) {
+    const badge = card.querySelector('[data-cmt-new-badge]');
+    if (badge) badge.remove();
+    if (commentReadIO) { try { commentReadIO.unobserve(card); } catch {} }
+  }
+  renderHeaderAndNav();
+}
+
+/* v208: 화면(뷰포트)에 실제로 보인 글 카드의 새 댓글 알림만 개별 읽음 처리한다.
+   - 카드가 40% 이상 보이고 약 600ms 동안 머물렀을 때만 그 글만 읽음 처리 (안 보이는 글은 그대로 유지)
+   - 탭 이동/재렌더/로그아웃 시 disconnect + 타이머 정리 → 중복 타이머·메모리 누수 0 */
+function setupCommentReadObserver() {
+  disconnectCommentReadObserver();
+  if (!me || typeof IntersectionObserver === 'undefined') return;
+  if (document.visibilityState !== 'visible') return;
+  if (document.getElementById('appShell').hidden) return;
+  const tab = currentTab;
+  if (!COMMENT_TABS.includes(tab)) return;
+  const main = document.getElementById('mainArea');
+  if (!main) return;
+  const byId = new Map();
+  commentItemsForTab(tab).forEach(it => { if (it && it.id != null) byId.set(String(it.id), it); });
+  const targets = [];
+  main.querySelectorAll('[data-item-id]').forEach(card => {
+    const id = String(card.dataset.itemId || '');
+    if (!id) return;
+    const item = byId.get(id);
+    if (!item) return;
+    const n = itemUnreadCommentCount(tab, item);
+    if (n <= 0) return;
+    ensureCommentUnreadBadge(card, n);
+    targets.push(card);
+  });
+  if (!targets.length) return;
+  const VISIBLE_RATIO = 0.4;
+  const DWELL_MS = 600;
+  commentReadIO = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      const card = entry.target;
+      const id = String(card.dataset.itemId || '');
+      if (!id) return;
+      const visible = entry.isIntersecting && entry.intersectionRatio >= VISIBLE_RATIO;
+      if (visible) {
+        if (commentReadTimers.has(id)) return;
+        const t = setTimeout(() => {
+          commentReadTimers.delete(id);
+          if (currentTab !== tab) return;
+          if (document.visibilityState !== 'visible') return;
+          if (document.getElementById('sheetBackdrop').classList.contains('open')) return;
+          commitVisibleItemRead(tab, id);
+        }, DWELL_MS);
+        commentReadTimers.set(id, t);
+      } else {
+        const t = commentReadTimers.get(id);
+        if (t) { clearTimeout(t); commentReadTimers.delete(id); }
+      }
+    });
+  }, { threshold: [0, 0.2, VISIBLE_RATIO, 0.5, 0.75, 1] });
+  targets.forEach(card => commentReadIO.observe(card));
+}
+
+/* v208: 시트를 닫거나 화면으로 돌아왔을 때 보이는 글 기준으로 다시 관찰한다 */
+function resumeCommentReadObserver() {
+  try {
+    if (!me || document.getElementById('appShell').hidden) return;
+    setupCommentReadObserver();
+  } catch {}
 }
 
 function loadCollectorBaseline() {
@@ -3537,9 +3663,8 @@ function collectUnreadComments() {
   ];
   sources.forEach(({ tab, list }) => {
     list.forEach(item => {
-      const itemSeen = seenItems[`${tab}:${item.id}`] || 0;
-      // v193: also honor the server-synced tab_reads (seenTabs) — visiting the tab on any device reads its older comments.
-      const lastSeen = Math.max(collectorBaseline, seenTabs[tab] || 0, itemSeen);
+      // v208: 탭 진입(seenTabs)이 아니라 탭 댓글 기준선(commentBase)·글별 읽음(seenItems)·모두 읽음(collectorBaseline)으로 판정
+      const lastSeen = commentReadCutoff(tab, item);
       (item.comments || []).forEach(c => {
         if ((c.createdAt || 0) > lastSeen && c.author_id !== me.id) {
           results.push({ tab, item, comment: c });
@@ -3707,7 +3832,7 @@ function renderHeaderAndNav() {
       const badge = document.createElement('span');
       badge.className = 'new-dot';
       badge.textContent = String(pendingCnt);
-      badge.style.cssText = 'min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#D97706;color:#fff;font-size:10px;font-weight:800;line-height:16px;text-align:center;display:inline-flex;align-items:center;justify-content:center';
+      badge.style.cssText = 'min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--pending-badge,#D97706);color:#fff;font-size:10px;font-weight:800;line-height:16px;text-align:center;display:inline-flex;align-items:center;justify-content:center';
       btn.appendChild(badge);
     } else if (tab !== currentTab) {
       const info = tabUnreadInfo(tab);
@@ -5351,6 +5476,7 @@ function renderAll() {
   checkBirthdayMessagesPopup();
   checkBirthdayReplyPopup();
   checkV1WelcomePopup();
+  setupCommentReadObserver(); // v208: 화면에 실제로 보인 글의 새 댓글만 개별 읽음 처리
 }
 
 function switchTab(tab) {
@@ -5446,7 +5572,7 @@ document.querySelectorAll('[data-tab]').forEach(btn => {
 })();
 
 window.addEventListener('focus', maybeBackgroundRefresh);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybeBackgroundRefresh(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { maybeBackgroundRefresh(); resumeCommentReadObserver(); /* v208 */ } else { disconnectCommentReadObserver(); /* v208: 화면을 벗어나면 타이머 정지 */ } });
 function maybeBackgroundRefresh() {
   if (!me || document.getElementById('appShell').hidden) return;
   if (pickingFile || commentBusyCount > 0 || Object.keys(pendingCommentPhotos).length || Object.keys(pendingCommentCompressing).length) return;
@@ -5607,38 +5733,43 @@ async function uploadAll(photosArr) {
 
 /* ---------- sheets ---------- */
 function buildUserGuideHTML() {
+  /* v208: 이용 가이드 가독성 — 테섭 v267(.ug-*) 위계 이식 (태그 칩·본문 굵기 위계·섹션 여백).
+     색 규칙: 강조색은 실제 가리키는 대상의 색과 똑같을 때만 쓴다
+       .ug-c-new = NEW 배지(#EF4444) · .ug-c-count = 새 댓글 개수 배지(var(--accent)) · .ug-c-pending = 모임 미선택 숫자 배지(#D97706)
+     그 밖의 핵심 용어는 임의의 보라/주황이 아니라 굵기(<b>)로만 강조한다. */
   const row = (tag, text) => `
-    <div class="guide-row">
-      <span class="guide-tag">${tag}</span>
-      <span class="guide-text">${text}</span>
+    <div class="ug-row">
+      <span class="ug-tag">${tag}</span>
+      <span class="ug-text">${text}</span>
     </div>`;
   const sec = (num, title, body, isOpen = false) => `
-    <details class="guide-sec"${isOpen ? ' open' : ''}>
-      <summary class="guide-sec-head">
-        <span class="guide-sec-left">
-          <span class="guide-num">${num}</span>
-          <span class="guide-sec-title">${title}</span>
+    <details class="ug-sec"${isOpen ? ' open' : ''}>
+      <summary>
+        <span class="ug-sec-left">
+          <span class="ug-sec-num">${num}</span>
+          <span class="ug-sec-title">${title}</span>
         </span>
-        <span class="guide-arrow">▼</span>
+        <span class="ug-arrow guide-arrow">▼</span>
       </summary>
-      <div class="guide-sec-body">${body}</div>
+      <div class="ug-sec-body">${body}</div>
     </details>`;
   return `
-    <p class="guide-intro">궁금한 항목을 누르면 자세한 안내가 펼쳐져요.</p>
-    <div class="guide-list">
-      <div class="guide-hero">
-        <div class="guide-hero-title">📱 먼저 홈 화면에 앱처럼 설치해 보세요</div>
-        <div class="guide-hero-sub">주소창 없이 진짜 앱처럼 열리고, <b>댓글·멘션 푸시 알림</b>도 켜실 수 있어요.</div>
-        <div class="guide-hero-rows">
-          <div class="guide-hero-row"><span class="guide-hero-os">아이폰 (Safari)</span>하단 <b>공유(□↑)</b> → <b>홈 화면에 추가</b></div>
-          <div class="guide-hero-row"><span class="guide-hero-os">갤럭시 (크롬·삼성)</span>메뉴(⋮ / ≡) → <b>홈 화면에 추가</b> 또는 <b>앱 설치</b></div>
+    <p class="ug-intro">궁금한 항목을 누르면 자세한 안내가 펼쳐져요.</p>
+    <div class="ug-list">
+      <div class="ug-hero">
+        <div class="ug-hero-title">📱 먼저 홈 화면에 앱처럼 설치해 보세요</div>
+        <div class="ug-hero-sub">주소창 없이 진짜 앱처럼 열리고, <b>댓글·멘션 푸시 알림</b>도 켜실 수 있어요.</div>
+        <div class="ug-hero-rows">
+          <div class="ug-hero-row"><b>아이폰 (Safari)</b> · 하단 <b>공유(□↑)</b> → <b>홈 화면에 추가</b></div>
+          <div class="ug-hero-row"><b>갤럭시 (크롬·삼성인터넷)</b> · 메뉴(⋮ / ≡) → <b>홈 화면에 추가</b> 또는 <b>앱 설치</b></div>
         </div>
       </div>
 
       ${sec('01', '기본 조작', [
-        row('화면 이동', '위쪽 메뉴 탭을 누르거나 화면을 <b>좌우로 스와이프</b>해 이동해요.'),
+        row('화면 이동', '위쪽 메뉴 탭을 누르거나 화면을 좌우로 <b>스와이프</b>해 이동해요.'),
         row('새로고침', '화면 맨 위에서 아래로 쭉 <b>당기면</b> 최신 내용으로 새로 불러와요.'),
-        row('새 글·댓글', '새 게시글은 <span class="hl">NEW</span>, 새 댓글은 <span class="hl">보라색 개수 숫자</span>, 모임 미선택은 <span class="hl">주황색 숫자</span> 배지로 표시돼요. (캘린더는 새 모임 글만 NEW)'),
+        row('새 글·댓글', '새 게시글은 <b class="ug-c-new">NEW</b>, 새 댓글은 <b class="ug-c-count">보라색 개수 숫자</b>, 모임 미선택은 <b class="ug-c-pending">주황색 숫자</b> 배지로 표시돼요. (캘린더는 새 모임 글만 NEW)'),
+        row('새 댓글 읽음', '새 댓글 알림은 탭을 열었다고 한꺼번에 사라지지 않아요. <b>화면에 보인 글</b>의 알림부터 잠깐 머문 뒤 하나씩 사라져요.'),
         row('등록 직후', '새 글을 등록하면 시트가 닫히고 <b>방금 올린 글이 있는 곳으로 화면이 부드럽게 이동</b>해요.')
       ].join(''), true)}
 
@@ -5650,7 +5781,7 @@ function buildUserGuideHTML() {
       ].join(''))}
 
       ${sec('03', '각 탭 활용하기', [
-        row('모임참석', '참석·불참·미정을 버튼 한 번에 체크하고(<b>참석 → 미정 → 대기 → 불참</b> 순 자동 정렬), 정산 완료와 카톡 요약 복사를 할 수 있어요. 국내 장소는 <b>네이버지도</b>, 해외는 <b>구글맵</b>(쉼표 구분 시 각각)으로 열려요. <b>여행 모임(✈️ 여행)</b>은 일정이 마무리되면 <span class="hl">여행기록</span> 탭으로 자동 이전돼요.'),
+        row('모임참석', '참석·불참·미정을 버튼 한 번에 체크하고(<b>참석 → 미정 → 대기 → 불참</b> 순 자동 정렬), 정산 완료와 카톡 요약 복사를 할 수 있어요. 국내 장소는 <b>네이버지도</b>, 해외는 <b>구글맵</b>(쉼표 구분 시 각각)으로 열려요. <b>여행 모임(✈️ 여행)</b>은 일정이 마무리되면 <b>여행기록</b> 탭으로 자동 이전돼요.'),
         row('게시판', '카테고리는 <b>여행준비 · 모임 후기 · 자유</b>. 사진 첨부와 <b>공개 / 익명 / ☑️ 복수 선택</b> 투표를 만들 수 있어요. 복수 선택 투표는 <b>여러 개를 동시에</b> 고르고 다시 누르면 철회돼요.'),
         row('버킷리스트', '함께 가고·해보고 싶은 일을 모으고 <b>하트(좋아요)</b>로 우선순위를 정해요. <b>달성 체크(✓)는 제안한 작성자와 관리자만</b> 할 수 있고, 미완료 중 <b>하트 1위</b>는 맨 위에 강조돼요. <b>동점이면 3.5초마다 번갈아</b> 보여줘요.'),
         row('여행기록', '모임 탭에서 만든 여행 모임이 끝나면 <b>자동으로 넘어와요</b>. 사진·후기를 수정할 수 있고, <b>참여 멤버만</b> 1~5점 별점을 매길 수 있으며 <b>평균 점수만</b> 공개돼요.'),
@@ -5666,7 +5797,7 @@ function buildUserGuideHTML() {
         row('접기 보기', '댓글이 5개 이상이면 <b>최근 4개</b>만 먼저 보이고, 위 버튼으로 이전 댓글을 펼쳐요.')
       ].join(''))}
 
-      ${sec('05', '내 폰 캘린더에 자동 연동하기 <span class="guide-pill">추천</span>', [
+      ${sec('05', '내 폰 캘린더에 자동 연동하기 <span class="ug-pill">추천</span>', [
         row('아이폰', '캘린더 탭 맨 아래 <b>🍎 아이폰 캘린더 바로 추가</b> → 구독하기'),
         row('구글·갤럭시', '<b>📅 구글 캘린더 바로 추가</b> → 사용할 구글 계정 선택'),
         row('네이버', '<b>주소 복사</b> 후 PC 웹(calendar.naver.com) 구독 캘린더(+) → URL로 구독하기')
@@ -6363,6 +6494,7 @@ function openMyInfoSheet() {
       closeSheet();
       await sb.auth.signOut();
       me = null;
+      disconnectCommentReadObserver();
       showAuth('signin');
     };
   });
@@ -7111,6 +7243,7 @@ function openEditBucketSheet(b) {
         board = c.board || []; bucket = c.bucket || [];
         bdayMsgs = Array.isArray(c.bdayMsgs) ? c.bdayMsgs : [];
         seenTabs = c.seenTabs || {};
+        if (c.commentBase && typeof c.commentBase === 'object') commentBase = c.commentBase;
         document.getElementById('splash').hidden = true;
         document.getElementById('authScreen').hidden = true;
         document.getElementById('appShell').hidden = false;
@@ -7139,6 +7272,7 @@ function openEditBucketSheet(b) {
     } else if (evt === 'SIGNED_OUT') {
       localStorage.removeItem('ql_boot_cache_v1');
       me = null;
+      disconnectCommentReadObserver();
       notifAlertSeenKeys = null;
       notifAlertSeenForId = '';
       if (document.getElementById('authScreen').hidden) showAuth('signin');
