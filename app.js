@@ -15,7 +15,7 @@ function boardPostMatchesFilter(post, filter) {
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.209 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.210 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -354,18 +354,38 @@ function formatNoticeBody(rawText) {
     return (cp >= 0x1F000 && cp <= 0x1FAFF) || (cp >= 0x2600 && cp <= 0x27BF) || (cp >= 0x2B00 && cp <= 0x2BFF) || cp === 0x25C6 || cp === 0x2726 || cp === 0x2727;
   };
   const out = [];
-  src.split('\n').forEach(rawLine => {
-    const line = String(rawLine || '');
+  const lines = src.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = String(lines[i] || '');
     const t = line.trim();
-    if (!t) { out.push('<span class="nt-blank"></span>'); return; }
-    if (/^[━─═=\-]{4,}$/.test(t)) { out.push('<span class="nt-hr"></span>'); return; }
-    if (/^※/.test(t)) { out.push(`<span class="nt-note">${inline(esc(line), {})}</span>`); return; }
-    if (/^(?:[•·▪◦‣]\s*|-\s+)/.test(t)) { out.push(`<span class="nt-li">${inline(esc(line), {})}</span>`); return; }
-    if (/^\d{1,2}[.)]\s+/.test(t) && !/^\d{2}[.)]\s+/.test(t)) { out.push(`<span class="nt-step">${inline(esc(line), {})}</span>`); return; }
+    if (!t) { out.push('<span class="nt-blank"></span>'); continue; }
+    // v210: '>' 로 시작하는 연속 줄은 앰버 강조 박스(.nt-callout)로 묶는다 — 첫 줄은 굵은 제목, 나머지는 본문
+    if (/^>\s?/.test(t)) {
+      const block = [];
+      while (i < lines.length && /^>\s?/.test(String(lines[i] || '').trim())) {
+        block.push(String(lines[i]).trim().replace(/^>\s?/, ''));
+        i++;
+      }
+      i--;
+      const bodyLines = block.slice();
+      let title = '';
+      const bm = /^\[([^\]\n]{1,40})\](?:\s*([\s\S]*))?$/.exec((bodyLines[0] || '').trim());
+      if (bm) { title = bm[1]; if (bm[2]) bodyLines[0] = bm[2]; else bodyLines.shift(); }
+      const bodyHtml = bodyLines.filter(x => String(x).trim()).map(raw => {
+        const isSub = /^[(\[]/.test(String(raw).trim());
+        return `<span class="nt-callout-line${isSub ? ' nt-callout-sub' : ''}">${inline(esc(raw), {})}</span>`;
+      }).join('');
+      out.push(`<div class="nt-callout">${title ? `<div class="nt-callout-title">${esc(title)}</div>` : ''}<div class="nt-callout-body">${bodyHtml}</div></div>`);
+      continue;
+    }
+    if (/^[━─═=\-]{4,}$/.test(t)) { out.push('<span class="nt-hr"></span>'); continue; }
+    if (/^※/.test(t)) { out.push(`<span class="nt-note">${inline(esc(line), {})}</span>`); continue; }
+    if (/^(?:[•·▪◦‣]\s*|-\s+)/.test(t)) { out.push(`<span class="nt-li">${inline(esc(line), {})}</span>`); continue; }
+    if (/^\d{1,2}[.)]\s+/.test(t) && !/^\d{2}[.)]\s+/.test(t)) { out.push(`<span class="nt-step">${inline(esc(line), {})}</span>`); continue; }
     const isHead = /^\d{2}[.)]\s+\S/.test(t) || /^[①-⑳]/.test(t) || /^\[[^\]\n]{1,40}\](?:\s[\s\S]*)?$/.test(t) || (isEmojiHead(t) && t.length <= 44);
-    if (isHead) { out.push(`<span class="nt-h">${inline(esc(t), { heading: true })}</span>`); return; }
+    if (isHead) { out.push(`<span class="nt-h">${inline(esc(t), { heading: true })}</span>`); continue; }
     out.push(`<span class="nt-p">${inline(esc(line), {})}</span>`);
-  });
+  }
   return out.join('');
 }
 
@@ -658,7 +678,7 @@ function openSheet(html, onBind) {
   sheet.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', closeSheet));
   if (onBind) onBind();
 }
-function closeSheet() { backdrop.classList.remove('open'); bdayMsgModalShowing = false; const avm = document.getElementById('avatarPickerModal'); if (avm) avm.remove(); resumeCommentReadObserver(); /* v208 */ }
+function closeSheet() { backdrop.classList.remove('open'); bdayMsgModalShowing = false; betaEndNoticeShowing = false; const avm = document.getElementById('avatarPickerModal'); if (avm) avm.remove(); resumeCommentReadObserver(); /* v208 */ }
 backdrop.addEventListener('click', e => { if (e.target === backdrop) closeSheet(); });
 
 /* ---------- auth screens ---------- */
@@ -2148,6 +2168,7 @@ function checkPendingAlert() {
       alertModalShowing = false;
       closeSheet();
       await sb.rpc('clear_my_alert');
+      checkBetaEndNoticePopup();
       checkBirthdayPopup();
     };
   });
@@ -2214,6 +2235,57 @@ function checkV1WelcomePopup() {
   const seenKey = `ql_v1_welcome_seen_${me.id}`;
   try { if (localStorage.getItem(seenKey) === '1') return; } catch {}
   openV1WelcomeModal(false);
+}
+
+/* v210: 테스트 종료 및 정식 오픈 안내 팝업 — 2027-01-01 00:00 KST 이전에만, 로그인한 유저마다 1회 표시
+   · 자정이 지나면 조건(Date.now() < cutoff)이 맞지 않아 자동으로 뜨지 않는다
+   · 한 번 뜨면 유저별 localStorage 키(ql_beta_end_notice_v1:{userId})를 남겨 다시 뜨지 않는다 */
+const BETA_END_NOTICE_CUTOFF_MS = Date.parse('2027-01-01T00:00:00+09:00');
+var betaEndNoticeShowing = false;
+function betaEndNoticeSeenKey() { return `ql_beta_end_notice_v1:${me.id}`; }
+function openBetaEndNoticePopup() {
+  if (betaEndNoticeShowing) return;
+  betaEndNoticeShowing = true;
+  try { localStorage.setItem(betaEndNoticeSeenKey(), '1'); } catch {}
+  openSheet(`
+    <div class="sheet-head"><h3 class="sheet-title">테스트 종료 및 정식 오픈 안내</h3></div>
+    <p class="beta-end-lead">테스트 기간 동안 이용해 주셔서 감사합니다.<br><b>2027년 1월 1일 00:00</b>에 Quiet Log v1.0.0이 정식 오픈됩니다.</p>
+    <div class="beta-end-list">
+      <div class="beta-end-row">
+        <span class="beta-end-tag reset">초기화 예정</span>
+        <div class="beta-end-row-body">테스트 기간 작성된 게시글, 모임, 여행(사진 포함), 버킷 기록<span class="beta-end-row-sub">남길 사진이 있다면 미리 저장해 주세요.</span></div>
+      </div>
+      <div class="beta-end-row">
+        <span class="beta-end-tag keep">유지 항목</span>
+        <div class="beta-end-row-body">회원 계정, 프로필, 공지사항<span class="beta-end-row-sub">재가입 없이 기존 계정으로 로그인하시면 됩니다.</span></div>
+      </div>
+    </div>
+    <div class="notice-rich">
+      <div class="nt-callout">
+        <div class="nt-callout-title">앱 재설치 권장</div>
+        <div class="nt-callout-body">
+          <span class="nt-callout-line"><b class="nt-strong">기존 홈 화면 아이콘 삭제 → 1월 1일 00:00 이후 다시 '홈 화면에 추가'</b></span>
+          <span class="nt-callout-sub">새 디자인과 아이콘이 적용됩니다. 브라우저로 열어 두신 분은 0시 이후 새로고침해 주세요.</span>
+        </div>
+      </div>
+    </div>
+    <p class="beta-end-foot">오픈 후 공지사항의 이용 가이드를 한 번 확인해 주세요.</p>
+    <div class="sheet-actions"><button class="primary-btn beta-end-ok" id="betaEndNoticeOk" type="button">확인</button></div>
+  `, () => {
+    document.getElementById('betaEndNoticeOk').onclick = () => {
+      betaEndNoticeShowing = false;
+      closeSheet();
+      checkBirthdayPopup();
+    };
+  });
+}
+function checkBetaEndNoticePopup() {
+  if (!me || alertModalShowing || betaEndNoticeShowing || bdayMsgModalShowing) return;
+  if (!(Date.now() < BETA_END_NOTICE_CUTOFF_MS)) return;
+  const backdropEl = document.getElementById('sheetBackdrop');
+  if (backdropEl && backdropEl.classList.contains('open')) return;
+  try { if (localStorage.getItem(betaEndNoticeSeenKey()) === '1') return; } catch {}
+  openBetaEndNoticePopup();
 }
 
 let birthdayModalShowing = false;
@@ -5472,6 +5544,7 @@ function renderAll() {
     }
   }
   checkPendingAlert();
+  checkBetaEndNoticePopup();
   checkBirthdayPopup();
   checkBirthdayMessagesPopup();
   checkBirthdayReplyPopup();
