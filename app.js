@@ -15,7 +15,7 @@ function boardPostMatchesFilter(post, filter) {
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => {
   const y = new Date().getFullYear();
-  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.210 (Beta)';
+  return y >= 2027 ? 'v1.0.0' : 'v0.9.0.211 (Beta)';
 })();
 
 function clearPushAppBadge() {
@@ -371,8 +371,13 @@ function formatNoticeBody(rawText) {
       let title = '';
       const bm = /^\[([^\]\n]{1,40})\](?:\s*([\s\S]*))?$/.exec((bodyLines[0] || '').trim());
       if (bm) { title = bm[1]; if (bm[2]) bodyLines[0] = bm[2]; else bodyLines.shift(); }
+      let sawStrong = false;
       const bodyHtml = bodyLines.filter(x => String(x).trim()).map(raw => {
-        const isSub = /^[(\[]/.test(String(raw).trim());
+        const rt = String(raw).trim();
+        const hasStrong = /\*\*[^*\n]+\*\*/.test(rt);
+        // v211: 굵은 핵심 문구 아래의 일반 문장도 작은 보조 문구로 표시
+        const isSub = !hasStrong && (/^[(\[]/.test(rt) || sawStrong);
+        if (hasStrong) sawStrong = true;
         return `<span class="nt-callout-line${isSub ? ' nt-callout-sub' : ''}">${inline(esc(raw), {})}</span>`;
       }).join('');
       out.push(`<div class="nt-callout">${title ? `<div class="nt-callout-title">${esc(title)}</div>` : ''}<div class="nt-callout-body">${bodyHtml}</div></div>`);
@@ -2265,7 +2270,7 @@ function openBetaEndNoticePopup() {
         <div class="nt-callout-title">앱 재설치 권장</div>
         <div class="nt-callout-body">
           <span class="nt-callout-line"><b class="nt-strong">기존 홈 화면 아이콘 삭제 → 1월 1일 00:00 이후 다시 '홈 화면에 추가'</b></span>
-          <span class="nt-callout-sub">새 디자인과 아이콘이 적용됩니다. 브라우저로 열어 두신 분은 0시 이후 새로고침해 주세요.</span>
+          <span class="nt-callout-sub">오류 및 캐시 충돌 방지를 위해 재설치를 권장합니다.</span>
         </div>
       </div>
     </div>
