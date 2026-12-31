@@ -4547,19 +4547,41 @@ function achMerge(p) {
   const next = {};
   Object.keys(cur).forEach(id => { next[id] = { tier: cur[id].tier, unlocked_at: cur[id].unlocked_at || now }; });
   let changed = false;
+  const unlocked = []; /* v111: 이번 병합에서 새로 획득(또는 등급 승급)된 항목만 — 본인 팝업·토스트 전용 */
   Object.keys(live).forEach(id => {
     if (revoked[id]) return; // 관리자 수동 회수 — 자동 재획득 차단
     const def = ACHIEVEMENT_MAP[id];
     if (!def) return;
     const tier = def.type === 'solo' ? def.tier : live[id];
     const prev = next[id];
-    if (!prev) { next[id] = { tier, unlocked_at: now }; changed = true; return; }
+    if (!prev) {
+      next[id] = { tier, unlocked_at: now };
+      changed = true;
+      unlocked.push({ id, tier, prevTier: '', kind: 'unlock' });
+      return;
+    }
     if ((ACH_TIER_RANK[tier] || 0) > (ACH_TIER_RANK[prev.tier] || 0)) {
       next[id] = { tier, unlocked_at: prev.unlocked_at || now };
       changed = true;
+      unlocked.push({ id, tier, prevTier: prev.tier, kind: 'upgrade' });
     }
   });
-  return { merged: next, changed };
+  /* 여러 업적이 한 번에 열려도 도감 번호 순으로 차분하게 차례대로 보여 준다 */
+  unlocked.sort((a, b) => ((ACHIEVEMENT_MAP[a.id] && ACHIEVEMENT_MAP[a.id].no) || 0) - ((ACHIEVEMENT_MAP[b.id] && ACHIEVEMENT_MAP[b.id].no) || 0));
+  return { merged: next, changed, unlocked };
+}
+
+/* v111: 업적 획득·승급 팝업을 기존 팝업 큐(아르카나·성흔 발견 공용)에 넣는다 — 겹치지 않고 차례대로
+   · 본인 팝업·토스트는 syncAchievementsForProfile()에서 p.id === me.id 이고 실제로 새로 얻었을 때만 부른다.
+   · raidRevealedOk() 게이트 없음 — 업적은 v1.0.0 본서버 기능이므로 레이드 공개와 무관하게 동작. */
+function queueAchUnlockPopup(u) {
+  if (!u || !u.id) return;
+  const def = ACHIEVEMENT_MAP[u.id];
+  if (!def) return;
+  const tier = String(u.tier || '').toLowerCase();
+  if (!ACH_TIER_RANK[tier]) return;
+  const kind = u.kind === 'upgrade' ? 'upgrade' : 'unlock';
+  queueArcanaPopup({ type: 'ach_unlock', achId: u.id, tier, prevTier: String(u.prevTier || '').toLowerCase(), kind });
 }
 
 async function syncAchievementsForProfile(p) {
@@ -4576,6 +4598,14 @@ async function syncAchievementsForProfile(p) {
     if (mm && mm !== p) mm.achievements = res.merged;
   }
   if (typeof me !== 'undefined' && me && me.id === p.id && me !== p) me.achievements = res.merged;
+  /* v111: 저장 성공 뒤 — 내 계정에서 이번 동기화로 새로 획득/승급한 업적만 5초 중앙 팝업 큐 + 상단 토스트.
+     다른 멤버 동기화(관리자 일괄 동기화 포함)·로그인/새로고침 때 이미 가진 업적은 다시 띄우지 않는다. */
+  try {
+    const myId = (typeof me !== 'undefined' && me && me.id) ? String(me.id) : '';
+    if (myId && String(p.id) === myId && Array.isArray(res.unlocked) && res.unlocked.length) {
+      res.unlocked.forEach(u => queueAchUnlockPopup(u));
+    }
+  } catch (e) { console.warn('achievement popup queue failed', e); }
   return true;
 }
 let achSyncing = false;
@@ -13486,6 +13516,7 @@ const arcanaPopupQueue = [];
 let arcanaPopupShowing = false;
 let arcanaPopupAutoTimer = 0;
 const EGG_DISCOVERY_AUTO_CLOSE_MS = 5000; /* v214: 성흔 발견 팝업 5초 유지 후 자동 닫힘 */
+const ACH_POPUP_AUTO_CLOSE_MS = 5000; /* v111: 업적 달성·승급 팝업 5초 유지 후 자동 닫힘 (성흔 발견과 동일) */
 function queueArcanaPopup(item) {
   if (!item) return;
   arcanaPopupQueue.push(item);
@@ -13657,6 +13688,7 @@ function buildArcanaPopupHtml(item) {
     const inner = `${doorHeadline ? `<div class="arc-door-headline">${doorHeadline}</div>` : ''}<div class="arc-door-emoji">✉️</div><div class="arc-door-text">${esc(item.text || '')}</div>${extra ? `<div class="arc-door-extra">${esc(extra)}</div>` : ''}`;
     return _arcModalShell(inner, 'arc-obsidian arc-door');
   }
+  if (t === 'ach_unlock') return buildAchUnlockPopupHtml(item);
   if (t === 'egg_discovery') {
     const def = EGG_MAP[item.eggId];
     if (!def) return '';
@@ -13782,14 +13814,71 @@ function showArcanaPopup(item) {
   const okBtn = document.getElementById('arcModalOk');
   if (okBtn) okBtn.onclick = closeArcanaPopup;
   bd.addEventListener('click', (e) => { if (e.target === bd) closeArcanaPopup(); });
+  if (item && item.type === 'ach_unlock') {
+    /* v111: 5초 중앙 팝업이 뜰 때 상단 토스트도 같은 업적으로 함께 알린다 (팝업 큐와 동기화 → 여러 개가 겹치지 않음) */
+    const aDef = ACHIEVEMENT_MAP[item.achId];
+    if (aDef) { try { showAchToast(aDef, { tier: item.tier }, item.kind); } catch (e) {} }
+  }
   clearTimeout(arcanaPopupAutoTimer);
   arcanaPopupAutoTimer = 0;
-  if (item && item.type === 'egg_discovery') {
+  if (item && (item.type === 'egg_discovery' || item.type === 'ach_unlock')) {
     arcanaPopupAutoTimer = setTimeout(() => {
       if (document.getElementById('arcModalBd')) closeArcanaPopup();
-    }, EGG_DISCOVERY_AUTO_CLOSE_MS);
+    }, item.type === 'ach_unlock' ? ACH_POPUP_AUTO_CLOSE_MS : EGG_DISCOVERY_AUTO_CLOSE_MS);
   }
   try { okBtn && okBtn.focus({ preventScroll: true }); } catch {}
+}
+
+/* v111: 🏆 업적 달성·승급 5초 중앙 팝업 — 업적 도감(내 정보 → 🏆 업적)이 쓰는 트로피 아트(achTrophyForDef)와
+   등급 스타일(achStyleOf · achStyleLabelOf · st-*)을 그대로 재사용한다. */
+function buildAchUnlockPopupHtml(item) {
+  const def = ACHIEVEMENT_MAP[item && item.achId];
+  if (!def) return '';
+  const tier = String((item && item.tier) || '').toLowerCase();
+  const rec = { tier };
+  const st = achStyleOf(def, rec);
+  const label = achStyleLabelOf(def, rec);
+  const isUp = !!(item && item.kind === 'upgrade');
+  const prevLabel = (isUp && item.prevTier) ? achStyleLabelOf(def, { tier: String(item.prevTier).toLowerCase() }) : '';
+  const badge = isUp ? '업적 승급' : '업적 달성';
+  const tierHtml = `${prevLabel ? `<span class="ach-pop-prev">${esc(prevLabel)}</span><span class="ach-pop-arrow" aria-hidden="true">→</span>` : ''}<span class="ach-pop-now">${esc(label)}</span>`;
+  const inner = `
+      <div class="ach-pop-emblem" aria-hidden="true">${achTrophyForDef(def, rec)}</div>
+      <div class="arc-center-badge"><span class="arc-badge ach-pop-badge">${badge}</span></div>
+      <div class="arc-title ach-pop-name">${esc(def.name)}</div>
+      <div class="ach-pop-tier">${tierHtml}</div>
+      <div class="ach-pop-cond">${esc(def.cond)}</div>
+      <div class="ach-pop-hint">내 정보 → 🏆 업적에서 다시 볼 수 있어요</div>
+      <div class="ach-pop-no">NO.${String(def.no).padStart(2, '0')} · QUIET LOG ACHIEVEMENT</div>`;
+  return _arcModalShell(inner, `ach-pop st-${st}${isUp ? ' is-up' : ' is-new'}`);
+}
+
+/* v111: 🏆 업적 상단 토스트 — #achToast (성흔 #eggToast · 레이드 #raidToast 와 별개 요소) */
+const ACH_TOAST_MS = 4200; /* 5초 팝업보다 살짝 먼저 부드럽게 사라짐 */
+let achToastTimer = 0;
+function showAchToast(def, recOrTier, kind) {
+  if (!def) return;
+  const tier = String((recOrTier && typeof recOrTier === 'object') ? (recOrTier.tier || '') : (recOrTier || '')).toLowerCase();
+  const rec = { tier };
+  const style = achStyleOf(def, rec);
+  const label = achStyleLabelOf(def, rec);
+  const isUp = kind === 'upgrade';
+  let el = document.getElementById('achToast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'achToast';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    document.body.appendChild(el);
+  }
+  const egg = document.getElementById('eggToast');
+  const lower = !!(egg && egg.classList && egg.classList.contains('show'));
+  el.className = 'ach-toast st-' + style + (lower ? ' is-lower' : '');
+  el.innerHTML = `<span class="ach-toast-ico" aria-hidden="true">${achTrophyForDef(def, rec)}</span><span class="ach-toast-txt"><span class="ach-toast-kind">${isUp ? '업적 승급' : '업적 달성'}</span> · <span class="ach-toast-name">${esc(def.name)}</span> <span class="ach-toast-tier">(${esc(label)})</span></span>`;
+  try { void el.offsetWidth; } catch (e) {}
+  el.classList.add('show');
+  clearTimeout(achToastTimer);
+  achToastTimer = setTimeout(() => { try { el.classList.remove('show'); } catch (e) {} }, ACH_TOAST_MS);
 }
 function showEggToast(def, count) {
   let el = document.getElementById('eggToast');
@@ -13801,6 +13890,8 @@ function showEggToast(def, count) {
   }
   el.innerHTML = `<span class="egg-emblem">${eggEmblemSvg(34)}</span><span>성흔 발견 · <b>${esc(eggNameOf(def.id, me))}</b></span>`;
   el.classList.add('show');
+  /* v111: 업적 토스트(#achToast)가 떠 있으면 그 아래로 내려 겹치지 않게 */
+  try { const at = document.getElementById('achToast'); el.classList.toggle('is-lower', !!(at && at.classList.contains('show'))); } catch (e) {}
   clearTimeout(showEggToast._t);
   showEggToast._t = setTimeout(() => el.classList.remove('show'), 5000); /* v214: 5초 유지 */
 }

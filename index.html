@@ -2126,6 +2126,62 @@ html.dark .award-tier-diamond .award-title { color:#BAE6FD; }
 .egg-disc .arc-modal-ok { margin-top:20px; min-height:54px; border-radius:17px; font-size:16.5px; }
 @media (max-width:360px) { .egg-disc-emblem, .egg-disc-emblem svg { width:148px; height:148px; } .egg-disc .arc-title { font-size:26px; } }
 
+/* v111: 🏆 업적 달성·승급 5초 중앙 팝업 — Warm Linen(라이트) / Dark Espresso(다크) · 업적 도감 트로피 아트·등급 스타일 재사용 */
+.arc-modal.ach-pop { --ach-edge:#D5A62B; --ach-glow:rgba(240,193,74,.38); --ach-accent:#8C5E0A;
+  width:min(420px, 100%); padding:24px 22px 20px; border-radius:30px; text-align:center;
+  background:linear-gradient(166deg, #FFFDF8 0%, #F8F1E4 52%, #EFE3D1 100%);
+  border:1px solid var(--ach-edge); color:#2A2118;
+  box-shadow:0 34px 80px rgba(0,0,0,.72), inset 0 1px 0 rgba(255,255,255,.8), 0 0 46px var(--ach-glow); }
+.arc-modal.ach-pop::before { display:none; }
+html.dark .arc-modal.ach-pop { background:linear-gradient(166deg, #2C2319 0%, #1E1711 48%, #130F0A 100%); color:#F6EEDD;
+  box-shadow:0 34px 80px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,236,200,.14), 0 0 46px var(--ach-glow); }
+/* 등급별 테두리·글로우·등급 글자색 (도감 타일 st-* 와 같은 계열) */
+.arc-modal.ach-pop.st-bronze { --ach-edge:#B9835A; --ach-glow:rgba(197,133,84,.36); --ach-accent:#8A5431; }
+.arc-modal.ach-pop.st-silver { --ach-edge:#9FAAB8; --ach-glow:rgba(166,186,208,.36); --ach-accent:#56657A; }
+.arc-modal.ach-pop.st-gold { --ach-edge:#D5A62B; --ach-glow:rgba(240,193,74,.42); --ach-accent:#8C5E0A; }
+.arc-modal.ach-pop.st-diamond { --ach-edge:#38BDF8; --ach-glow:rgba(56,189,248,.40); --ach-accent:#0B6A96; }
+.arc-modal.ach-pop.st-master { --ach-edge:#A855F7; --ach-glow:rgba(168,85,247,.42); --ach-accent:#6D28D9; }
+.arc-modal.ach-pop.st-grandmaster { --ach-edge:#F97316; --ach-glow:rgba(249,115,22,.44); --ach-accent:#B0380A; }
+.arc-modal.ach-pop.st-champion { --ach-edge:#E0B84E; --ach-glow:rgba(245,208,107,.42); --ach-accent:#8A6412; }
+.arc-modal.ach-pop.st-prism { --ach-edge:#D9A5FF; --ach-glow:rgba(236,155,255,.46); --ach-accent:#6D28D9; }
+.arc-modal.ach-pop.st-finale { --ach-edge:#2DD4BF; --ach-glow:rgba(45,212,191,.42); --ach-accent:#0E7C70; }
+html.dark .arc-modal.ach-pop.st-bronze { --ach-accent:#FFD3A6; }
+html.dark .arc-modal.ach-pop.st-silver { --ach-accent:#E3ECF7; }
+html.dark .arc-modal.ach-pop.st-gold { --ach-accent:#FFD978; }
+html.dark .arc-modal.ach-pop.st-diamond { --ach-accent:#A5F3FC; }
+html.dark .arc-modal.ach-pop.st-master { --ach-accent:#E9D5FF; }
+html.dark .arc-modal.ach-pop.st-grandmaster { --ach-accent:#FFC08A; }
+html.dark .arc-modal.ach-pop.st-champion { --ach-accent:#FDE68A; }
+html.dark .arc-modal.ach-pop.st-prism { --ach-accent:#F5D0FE; }
+html.dark .arc-modal.ach-pop.st-finale { --ach-accent:#99F6E4; }
+.ach-pop-emblem { position:relative; width:112px; height:112px; margin:2px auto 12px; display:flex; align-items:center; justify-content:center; }
+.ach-pop-emblem::before { content:''; position:absolute; left:50%; top:50%; width:200px; height:200px; transform:translate(-50%,-50%); border-radius:50%; pointer-events:none;
+  background:radial-gradient(circle, var(--ach-glow) 0%, rgba(255,255,255,0) 66%); }
+.ach-pop-emblem svg { position:relative; width:100%; height:100%; display:block; overflow:visible; filter:drop-shadow(0 5px 9px rgba(70,45,15,.26)); }
+.ach-pop-badge { display:inline-flex; align-items:center; justify-content:center; padding:5px 16px; border-radius:999px;
+  font-family:'Barlow Condensed','Pretendard',sans-serif; font-size:15px; font-weight:800; letter-spacing:.12em; line-height:1.45;
+  background:linear-gradient(135deg, rgba(46,34,20,.97), rgba(88,62,24,.97)); color:#FFE7B0; border:1px solid rgba(255,224,160,.5);
+  box-shadow:0 6px 16px rgba(60,40,10,.24), inset 0 1px 0 rgba(255,255,255,.22); }
+.arc-modal.ach-pop.is-up .ach-pop-badge { background:linear-gradient(135deg, #3A1F12, #7A3A12 55%, #B4671C); color:#FFE9C9; border-color:rgba(255,196,120,.62); }
+.arc-modal.ach-pop .ach-pop-name { margin-top:12px; font-size:29px; font-weight:800; letter-spacing:-.02em; line-height:1.24; color:#2A2118; word-break:keep-all; }
+html.dark .arc-modal.ach-pop .ach-pop-name { color:#FBF3E2; }
+.ach-pop-tier { margin-top:7px; display:flex; align-items:center; justify-content:center; gap:7px; font-family:'Barlow Condensed','Pretendard',sans-serif; font-size:15.5px; font-weight:800; letter-spacing:.08em; line-height:1.3; color:var(--ach-accent); }
+.ach-pop-prev { opacity:.6; }
+.ach-pop-arrow { opacity:.5; font-weight:700; }
+.ach-pop-now { font-weight:900; }
+.ach-pop-cond { margin:14px auto 0; max-width:336px; padding:11px 14px; border-radius:14px; background:rgba(120,90,45,.075); border:1px solid rgba(160,120,60,.22);
+  font-size:13.5px; font-weight:600; line-height:1.55; color:#5C4A34; word-break:keep-all; overflow-wrap:anywhere; }
+html.dark .ach-pop-cond { background:rgba(255,224,160,.06); border-color:rgba(255,224,160,.16); color:#D9CDBB; }
+.ach-pop-hint { margin-top:12px; font-size:12px; font-weight:700; letter-spacing:-.01em; color:var(--ach-accent); opacity:.92; word-break:keep-all; }
+.ach-pop-no { margin-top:7px; font-family:'Barlow Condensed','Pretendard',sans-serif; font-size:10.5px; font-weight:700; letter-spacing:.2em; color:#9A8B76; }
+html.dark .ach-pop-no { color:#8E8070; }
+.arc-modal.ach-pop .arc-modal-ok { margin-top:16px; min-height:52px; border-radius:16px; font-size:16px; font-weight:800;
+  background:linear-gradient(135deg, #3A2C1C 0%, #6B4D1C 55%, #9A742C 100%); border-color:rgba(255,224,160,.5); color:#FFF6E2;
+  box-shadow:0 8px 22px rgba(120,84,24,.30), inset 0 1px 0 rgba(255,255,255,.25); }
+html.dark .arc-modal.ach-pop .arc-modal-ok { background:linear-gradient(135deg, #6B4E22 0%, #A67C34 55%, #D6A958 100%); color:#231708; border-color:rgba(255,236,190,.55); }
+@media (max-width:360px) { .ach-pop-emblem, .ach-pop-emblem svg { width:96px; height:96px; } .arc-modal.ach-pop .ach-pop-name { font-size:25px; } }
+@media (prefers-reduced-motion: reduce) { .arc-modal.ach-pop { animation:none; } }
+
 /* v215: 아르카나 팝업 4종(FIRST DISCOVERY · GLOBAL ANNOUNCEMENT · ACHIEVEMENT UNLOCKED · STAGE UP)
    iPhone 390×844 한 화면에 스크롤 없이 확인 버튼까지 들어오도록 컴팩트 조정 */
 @media (max-width: 520px) {
@@ -2481,6 +2537,19 @@ button.egg-label-pill.mi-quick-btn { min-height:46px; padding:6px 7px 6px 9px; g
 .egg-toast.show { opacity:1; transform:translate(-50%, 0); }
 .egg-toast .egg-emblem svg { width:34px; height:34px; }
 .egg-toast b { color:#FFE4A8; }
+
+/* v111: 🏆 업적 상단 토스트 (#achToast — #eggToast·#raidToast 와 별개) — 다크 에스프레소 + 샴페인골드 */
+.ach-toast { position:fixed; left:50%; top:calc(14px + env(safe-area-inset-top, 0px)); transform:translate(-50%, -18px); z-index:1310; display:flex; align-items:center; gap:10px;
+  padding:9px 18px 9px 11px; border-radius:20px; background:linear-gradient(135deg, rgba(42,30,19,.97), rgba(24,17,11,.97)); border:1px solid rgba(246,214,140,.55);
+  box-shadow:0 12px 30px rgba(0,0,0,.5), 0 0 24px rgba(246,200,110,.22); color:#FFF3DE; font-size:13.5px; font-weight:800; letter-spacing:-.01em; line-height:1.35; white-space:normal; text-align:left;
+  opacity:0; pointer-events:none; transition:opacity .26s ease, transform .26s ease; max-width:calc(100vw - 20px); width:max-content; box-sizing:border-box; }
+.ach-toast.show { opacity:1; transform:translate(-50%, 0); }
+.ach-toast.is-lower, .egg-toast.is-lower { top:calc(66px + env(safe-area-inset-top, 0px)); }
+.ach-toast .ach-toast-ico { flex:0 0 auto; width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center; }
+.ach-toast .ach-toast-ico svg { width:32px; height:32px; display:block; overflow:visible; filter:drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+.ach-toast .ach-toast-kind { color:#FFE4A8; }
+.ach-toast .ach-toast-name { color:#FFFDF7; }
+.ach-toast .ach-toast-tier { color:#D9C9AE; font-weight:700; }
 
 /* v214: 생일 축하 DM 특별 보너스 토스트(보낸 사람 본인에게만 · 첫 지급 시 1회) */
 .bday-bonus-toast { position:fixed; left:50%; top:calc(14px + env(safe-area-inset-top, 0px)); transform:translate(-50%, -18px); z-index:1400; display:flex; align-items:center; gap:9px;
@@ -5207,6 +5276,6 @@ html.dark #appShell .badge.bt-meet { background:#382E1E; color:#DFBE82; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=110"></script>
+<script src="app.js?v=111"></script>
 </body>
 </html>
