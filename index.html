@@ -63,6 +63,15 @@
   tick();
 })();
 </script>
+<script id="qlRaidGate">
+/* 2027-01-04 00:00 KST 협동 레이드 공개 게이트 — JS 실행 전 첫 페인트부터 레이드 스포일러(성역 입장 배너)를 0px로 막는다 */
+(function () {
+  if (Date.now() < new Date('2027-01-04T00:00:00+09:00').getTime()) document.documentElement.classList.add('ql-raid-locked');
+})();
+</script>
+<style id="qlRaidGateStyle">
+html.ql-raid-locked #raidBanner, #raidBanner[hidden] { display: none !important; }
+</style>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Quiet Log</title>
 <link rel="manifest" href="/manifest.json">
@@ -4878,7 +4887,7 @@ html.dark #appShell .badge.bt-meet { background:#382E1E; color:#DFBE82; }
       <section class="notice-banner" id="noticeBanner"></section>
 
       <!-- v277: 레이드 입장 배너 — 기존 상단 레이드 버튼(#raidBtn)의 기능·공격 포인트 배지(#raidPointBadge)를 그대로 연결 -->
-      <section class="raid-banner" id="raidBanner" aria-label="협동 레이드 입장">
+      <section class="raid-banner" id="raidBanner" aria-label="협동 레이드 입장" hidden>
         <button type="button" class="raid-banner-btn" id="raidBtn" aria-label="협동 레이드 — 1월 레오릭" title="1월 레이드 · 레오릭">
           <svg class="ri raid-banner-ico" aria-hidden="true"><use href="#ri-swords"></use></svg>
           <span class="raid-banner-lb">성역 입장</span>
@@ -5197,6 +5206,6 @@ html.dark #appShell .badge.bt-meet { background:#382E1E; color:#DFBE82; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=100"></script>
+<script src="app.js?v=101"></script>
 </body>
 </html>

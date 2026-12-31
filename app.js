@@ -9788,7 +9788,7 @@ const RAID_REVEAL_NOTICE_ID = 'notice_raid_reveal';
 const RAID_REVEAL_TITLE = '협동 레이드 오픈';
 const RAID_REVEAL_DATE = '2027-01-04';
 
-function raidRevealedOk() { try { return todayKSTYMD() >= RAID_REVEAL_DATE; } catch (e) { return true; } }
+function raidRevealedOk() { try { return todayKSTYMD() >= RAID_REVEAL_DATE; } catch (e) { return false; } }
 function buildRaidRevealNoticeBody() {
   return [
     '매달 새로운 보스와 함께 협동 레이드가 열린다.',
@@ -16551,7 +16551,9 @@ function raidToast(msg, tone) {
 }
 function updateRaidHeaderBadge() {
   const rb = document.getElementById('raidBanner');
-  if (rb) rb.hidden = !raidRevealedOk();   /* v289: 2027-01-04 KST 전(실서비스) 레이드 배너 숨김 */
+  const _raidOk = raidRevealedOk();
+  if (rb) rb.hidden = !_raidOk;   /* v289: 2027-01-04 KST 전(실서비스) 레이드 배너 숨김 */
+  try { document.documentElement.classList.toggle('ql-raid-locked', !_raidOk); } catch (e) {}   /* v290: <head> 정적 게이트 해제(공개일 이후에만) */
   const badge = document.getElementById('raidPointBadge');
   if (!badge) return;
   let pts = 0;
