@@ -31,6 +31,7 @@
 - Storage 버킷/정책: [`supabase/02_storage.sql`](supabase/02_storage.sql) (public 버킷 `quiet-log-photos`)
 - 정산 체크 마이그레이션: [`supabase/03_settle_done.sql`](supabase/03_settle_done.sql)
 - 관리자 멤버 삭제 RPC: [`supabase/04_admin_remove_member.sql`](supabase/04_admin_remove_member.sql)
+- 협동 레이드 공유 저장소(v1.1.0 초안): [`supabase/23_v110_raid_state.sql`](supabase/23_v110_raid_state.sql) — `raid_state`(월별 보스) · `raid_player_state`(유저별) + 원자적 RPC(`raid_apply_hit` · `raid_summon_next` · `raid_sync_player` · `raid_patch_state` · `raid_state_ensure`)
 
 ### 테이블
 

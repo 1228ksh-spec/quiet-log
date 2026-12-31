@@ -803,6 +803,8 @@ async function enterApp(user) {
   }
   try { ncCommentBase(); } catch (e) {}
   try { await ensureRaidRevealNotice(); } catch (e) { console.warn('ensureRaidRevealNotice', e); }
+  /* v1.1.0: 2027-01-04 KST 이후에만 공유 레이드 상태(raid_state · raid_player_state) 로드 — 게이트 이전 0콜 */
+  try { if (raidRevealedOk()) await raidDbLoad(); } catch (e) { console.warn('raidDbLoad', e); }
   renderAll();
   try { await eggOnBoot(); flushAllEggPopups(); } catch (e) { console.warn('eggOnBoot', e); }
 }
@@ -16162,7 +16164,334 @@ function raidPeekState() {
     return (st && typeof st === 'object') ? raidNormalizeState(st) : null;
   } catch (e) { return null; }
 }
-function raidSave() { if (typeof raidRevealedOk === 'function' && !raidRevealedOk()) return; try { saveLS(RAID_KEY, _raidState || {}); } catch (e) {} }
+function raidSave() {
+  if (typeof raidRevealedOk === 'function' && !raidRevealedOk()) return;
+  try { saveLS(RAID_KEY, _raidState || {}); } catch (e) {}
+  try { raidDbScheduleFlush(); } catch (e) {}   /* v1.1.0: 공유 DB 반영(디바운스) — 게이트 이전·미로드 상태면 아무것도 하지 않는다 */
+}
+
+/* =====================================================================
+   v1.1.0: 협동 레이드 Supabase 공유 저장소 연동 (raid_state · raid_player_state · SQL 23_v110_raid_state.sql)
+   · 날짜 게이트: 2027-01-04 00:00 KST 이전에는 조회/표시/적립/알림/RPC 모두 0 (raidDbActive() → raidRevealedOk())
+   · 부팅·아레나 입장 시 raidDbLoad(): raid_state_ensure RPC → 월별 보스 행 + 내 플레이어 행 로드 → 로컬 상태에 반영
+   · 공격: raidAttack 안에서 낙관적 로컬 반영 후 raid_apply_hit RPC(행 잠금 FOR UPDATE)로 원자 확정 · 실패 시 스냅샷 롤백 + 안내
+   · 그 외 저장(포인트·무기·스탯·주문서·퀘스트·알림 읽음): raid_player_state 본인 행 upsert (RLS: self)
+   · 알림·전투 로그·참전 시각: raid_patch_state RPC (서버가 id 기준 합집합 · clears 는 서버 권위)
+   ===================================================================== */
+const RAID_DB = { ready: false, loading: false, flushing: false, flushAgain: false, chain: Promise.resolve(), flushTimer: 0, sharedDirty: false, lastError: '', base: { points: null, scrolls: null, blessed: null } };
+
+function raidDbMonthId(ms) {
+  const d = new Date((Number.isFinite(Number(ms)) ? Number(ms) : Date.now()) + 9 * 3600 * 1000);
+  return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0');
+}
+function raidDbId() { return raidDbMonthId(Date.now()); }
+function raidDbActive() { try { return !!(me && me.id && raidRevealedOk()); } catch (e) { return false; } }
+
+function raidDbSeedPayload() {
+  const st = _raidState || {};
+  const b = st.boss || {};
+  let table = {};
+  try {
+    const t = raidBossHpTable(st);
+    table = { '1': t.lv1, '2': t.lv2, '3': t.lv3, mode: t.mode, priorKey: t.priorKey, K: t.K, T: Math.round(t.T), avgE: Math.round(t.avgE * 100) / 100 };
+  } catch (e) { table = {}; }
+  const lv = Math.max(1, Math.min(RAID_BOSS_MAX_LV, Number(b.level) || 1));
+  return {
+    boss_id: raidActiveBossId(), level: lv,
+    hp: Math.max(0, Number(b.hp) || 0), max_hp: Math.max(1, Number(b.maxHp) || 1),
+    month_hp_table: table,
+    log: { clears: [], combat: { startedAt: Number(b.startedAt) || Date.now(), level: lv, entries: [] } },
+    seed_points: RAID_SEED_POINTS
+  };
+}
+function raidDbMergeEntries(a, b) {
+  const out = []; const seen = {};
+  (Array.isArray(a) ? a : []).concat(Array.isArray(b) ? b : []).forEach(e => {
+    if (!e || typeof e !== 'object') return;
+    const k = e.id || (String(e.at || '') + '|' + String(e.uid || '') + '|' + String(e.text || ''));
+    if (seen[k]) return; seen[k] = 1; out.push(e);
+  });
+  out.sort((x, y) => (Number(x.at) || 0) - (Number(y.at) || 0));
+  return out.slice(-80);
+}
+function raidDbApplyPlayers(st, players, opts) {
+  const metaFromServer = !(opts && opts.metaFromServer === false);
+  (players || []).forEach(ps => {
+    if (!ps || !ps.user_id) return;
+    const u = String(ps.user_id);
+    const meta = (ps.meta && typeof ps.meta === 'object') ? ps.meta : {};
+    st.points[u] = Math.max(0, Math.floor(Number(ps.points) || 0));
+    const enh = (st.enhance[u] && typeof st.enhance[u] === 'object') ? st.enhance[u] : (st.enhance[u] = { lv: 0, fails: 0, failCounts: {} });
+    enh.lv = Math.max(0, Math.min(RAID_STAT_MAX.W, Math.floor(Number(ps.weapon_lv) || 0)));
+    st.statUp[u] = { S: Math.max(0, Math.floor(Number(ps.stat_atk) || 0)), R: Math.max(0, Math.floor(Number(ps.stat_crit) || 0)), D: Math.max(0, Math.floor(Number(ps.stat_cdmg) || 0)) };
+    st.scrolls[u] = Math.max(0, Math.floor(Number(ps.scrolls) || 0));
+    st.blessedScrolls[u] = Math.max(0, Math.floor(Number(ps.blessed_scrolls) || 0));
+    if (me && u === me.id) raidDbSetBase(ps);   /* 서버 확정값 = 이후 delta 계산의 기준선 */
+    /* 알림 읽음: 로컬에 이미 표시해 둔 항목은 유지하고 서버 값을 합친다 */
+    const seenLocal = (st.alertSeen && st.alertSeen[u] && typeof st.alertSeen[u] === 'object') ? st.alertSeen[u] : {};
+    const seenSrv = (ps.alert_seen && typeof ps.alert_seen === 'object') ? ps.alert_seen : {};
+    st.alertSeen[u] = Object.assign({}, seenLocal, seenSrv);
+    if (!metaFromServer) return;
+    enh.fails = Math.max(0, Math.floor(Number(meta.fails) || 0));
+    enh.failCounts = (meta.failCounts && typeof meta.failCounts === 'object') ? Object.assign({}, meta.failCounts) : {};
+    st.quests[u] = (ps.quests && typeof ps.quests === 'object') ? ps.quests : {};
+    if (meta.stats && typeof meta.stats === 'object') st.stats[u] = Object.assign({ totalDamage: 0, dealing: 0, lastHit: 0, maxLevel: 0, hits: 0 }, meta.stats);
+    if (meta.daily && typeof meta.daily === 'object') st.daily[u] = Object.assign({}, meta.daily);
+    if (meta.bonus && typeof meta.bonus === 'object') st.bonus[u] = Object.assign({}, meta.bonus);
+    if (meta.earnMonthly && typeof meta.earnMonthly === 'object') {
+      Object.keys(meta.earnMonthly).forEach(ym => {
+        if (!st.earnMonthly[ym] || typeof st.earnMonthly[ym] !== 'object') st.earnMonthly[ym] = {};
+        st.earnMonthly[ym][u] = Math.max(0, Math.floor(Number(meta.earnMonthly[ym]) || 0));
+      });
+    }
+    if (meta.earnLog && typeof meta.earnLog === 'object') st.earnLog[u] = Object.assign({}, meta.earnLog);
+    if (meta.eventClaims && typeof meta.eventClaims === 'object') st.eventClaims[u] = Object.assign({}, meta.eventClaims);
+    if (meta.encounters && typeof meta.encounters === 'object') st.encounters[u] = Object.assign({}, meta.encounters);
+    if (meta.milestones && typeof meta.milestones === 'object') st.milestones[u] = Object.assign({}, meta.milestones);
+  });
+}
+/* DB 행(raid_state) → 로컬 상태. opts.mergeLocal 이면 아직 push 되지 않은 로컬 알림·전투 로그를 합친다 */
+function raidDbApplyState(row, players, opts) {
+  if (!row || typeof row !== 'object') return false;
+  const st = _raidState || raidGetState();
+  const logs = (row.log && typeof row.log === 'object') ? row.log : {};
+  const b = st.boss || (st.boss = raidFreshBoss(1, st));
+  const prevLv = Number(b.level) || 1;
+  const prevStarted = Number(b.startedAt) || 0;
+  const lv = Math.max(1, Math.min(RAID_BOSS_MAX_LV, Number(row.level) || 1));
+  b.level = lv;
+  b.maxHp = Math.max(1, Number(row.max_hp) || Number(b.maxHp) || 1);
+  b.hp = Math.max(0, Math.min(b.maxHp, Number(row.hp) || 0));
+  b.alive = row.ended !== true && b.hp > 0;
+  b.damage = (row.damage_by && typeof row.damage_by === 'object') ? Object.assign({}, row.damage_by) : {};
+  b.dealingBy = ''; b.lastHitBy = '';
+  const clears = Array.isArray(logs.clears) ? logs.clears.slice() : [];
+  st.clears = clears;
+  const lastClear = clears.length ? clears[clears.length - 1] : null;
+  if (lastClear && Number(lastClear.level) === lv && !b.alive) {
+    b.dealingBy = String(lastClear.dealingBy || '');
+    b.lastHitBy = String(lastClear.lastHitBy || '');
+    b.clearedAt = Number(lastClear.at) || Date.now();
+    b.maxHp = Number(lastClear.maxHp) || b.maxHp;
+    b.participationRewarded = true;
+    b.allSevenRewarded = !!lastClear.allSeven;
+  } else if (b.alive) {
+    b.clearedAt = 0;
+    b.participationRewarded = false;
+    b.allSevenRewarded = false;
+  }
+  b.startedAt = (logs.combat && Number(logs.combat.startedAt)) || ((prevLv === lv && prevStarted) ? prevStarted : Date.now());
+  if (logs.combat && typeof logs.combat === 'object' && Number(logs.combat.level) === lv && Array.isArray(logs.combat.entries)) {
+    const keepLocal = !!(opts && opts.mergeLocal && st.combatLog && Number(st.combatLog.level) === lv);
+    st.combatLog = { startedAt: Number(logs.combat.startedAt) || b.startedAt, level: lv, entries: keepLocal ? raidDbMergeEntries(logs.combat.entries, st.combatLog.entries) : logs.combat.entries.slice(-80) };
+  } else {
+    st.combatLog = { startedAt: b.startedAt, level: lv, entries: [] };
+  }
+  if (logs.lastAward && typeof logs.lastAward === 'object') st.lastAward = logs.lastAward;
+  const merged = []; const seenA = {};
+  const pushA = (a) => { if (!a || typeof a !== 'object' || !a.id || seenA[a.id]) return; seenA[a.id] = 1; merged.push(a); };
+  (Array.isArray(row.alerts) ? row.alerts : []).forEach(pushA);
+  if (opts && opts.mergeLocal) (Array.isArray(st.alerts) ? st.alerts : []).forEach(pushA);
+  merged.sort((x, y) => (Number(x.at) || 0) - (Number(y.at) || 0));
+  st.alerts = merged.slice(-30);
+  st.participants = (row.participants && typeof row.participants === 'object') ? Object.assign({}, row.participants) : (st.participants || {});
+  if (row.month_hp_table && typeof row.month_hp_table === 'object' && Object.keys(row.month_hp_table).length) st.monthHpTable = Object.assign({}, row.month_hp_table);
+  if (Array.isArray(players)) raidDbApplyPlayers(st, players, opts);
+  return true;
+}
+function raidDbSetBase(ps) {
+  if (!ps || typeof ps !== 'object') return;
+  RAID_DB.base.points = Math.max(0, Math.floor(Number(ps.points) || 0));
+  RAID_DB.base.scrolls = Math.max(0, Math.floor(Number(ps.scrolls) || 0));
+  RAID_DB.base.blessed = Math.max(0, Math.floor(Number(ps.blessed_scrolls) || 0));
+}
+/* 내 플레이어 행 + 증감분(delta) — 포인트·주문서는 delta 로만 보내 다른 멤버 격파 보상(+30P·주문서)을 되돌리지 않는다 */
+function raidDbPlayerRow() {
+  if (!me || !me.id || !_raidState) return null;
+  const st = _raidState;
+  const myId = me.id;
+  const enh = (st.enhance && st.enhance[myId]) || { lv: 0, fails: 0, failCounts: {} };
+  const g = (st.statUp && st.statUp[myId]) || { S: 0, R: 0, D: 0 };
+  const em = {};
+  if (st.earnMonthly && typeof st.earnMonthly === 'object') {
+    Object.keys(st.earnMonthly).forEach(ym => { const v = st.earnMonthly[ym] && st.earnMonthly[ym][myId]; if (Number(v) > 0) em[ym] = Number(v); });
+  }
+  const q = (st.quests && st.quests[myId] && typeof st.quests[myId] === 'object') ? st.quests[myId] : {};
+  const localPts = Math.max(0, Math.floor(Number(st.points[myId]) || 0));
+  const localScr = Math.max(0, Math.floor(Number((st.scrolls || {})[myId]) || 0));
+  const localBless = Math.max(0, Math.floor(Number((st.blessedScrolls || {})[myId]) || 0));
+  const base = RAID_DB.base || {};
+  const dPts = (base.points == null) ? 0 : (localPts - base.points);
+  const dScr = (base.scrolls == null) ? 0 : (localScr - base.scrolls);
+  const dBless = (base.blessed == null) ? 0 : (localBless - base.blessed);
+  return {
+    row: {
+      user_id: myId,
+      weapon_lv: Math.max(0, Math.min(RAID_STAT_MAX.W, Math.floor(Number(enh.lv) || 0))),
+      stat_atk: Math.max(0, Math.min(RAID_STAT_MAX.S, Math.floor(Number(g.S) || 0))),
+      stat_crit: Math.max(0, Math.min(RAID_STAT_MAX.R, Math.floor(Number(g.R) || 0))),
+      stat_cdmg: Math.max(0, Math.min(RAID_STAT_MAX.D, Math.floor(Number(g.D) || 0))),
+      quests: q,
+      daily_visit_date: q.day ? String(q.day) : null,
+      return_bonus_month: (me && me.lastReturnBonusMonth) ? String(me.lastReturnBonusMonth) : null,
+      alert_seen: (st.alertSeen && st.alertSeen[myId] && typeof st.alertSeen[myId] === 'object') ? st.alertSeen[myId] : {},
+      meta: {
+        fails: Number(enh.fails) || 0,
+        failCounts: (enh.failCounts && typeof enh.failCounts === 'object') ? enh.failCounts : {},
+        stats: (st.stats && st.stats[myId]) || {},
+        daily: (st.daily && st.daily[myId]) || {},
+        bonus: (st.bonus && st.bonus[myId]) || {},
+        earnMonthly: em,
+        earnLog: (st.earnLog && st.earnLog[myId]) || {},
+        eventClaims: (st.eventClaims && st.eventClaims[myId]) || {},
+        encounters: (st.encounters && st.encounters[myId]) || {},
+        milestones: (st.milestones && st.milestones[myId]) || {}
+      }
+    },
+    deltas: { points: dPts, scrolls: dScr, blessed: dBless }
+  };
+}
+function raidMarkSharedDirty() {
+  try {
+    if (!raidDbActive()) return;
+    RAID_DB.sharedDirty = true;
+    if (RAID_DB.ready && !raidBusy) raidDbScheduleFlush();
+  } catch (e) {}
+}
+function raidDbScheduleFlush() {
+  if (!raidDbActive() || !RAID_DB.ready) return;
+  if (RAID_DB.flushTimer) clearTimeout(RAID_DB.flushTimer);
+  RAID_DB.flushTimer = setTimeout(function () { RAID_DB.flushTimer = 0; try { raidDbFlush().catch(function () {}); } catch (e) {} }, 350);
+}
+async function raidDbFlushShared() {
+  if (!raidDbActive() || !RAID_DB.ready) return;
+  const st = _raidState; if (!st) return;
+  RAID_DB.sharedDirty = false;
+  try {
+    const { error } = await sb.rpc('raid_patch_state', {
+      p_id: raidDbId(),
+      p_alerts: Array.isArray(st.alerts) ? st.alerts : [],
+      p_log: { combat: st.combatLog || null, lastAward: st.lastAward || null },
+      p_participants: (st.participants && typeof st.participants === 'object') ? st.participants : {}
+    });
+    if (error) { RAID_DB.sharedDirty = true; RAID_DB.lastError = error.message || String(error); console.warn('raid_patch_state', error); }
+  } catch (e) { RAID_DB.sharedDirty = true; console.warn('raidDbFlushShared', e); }
+}
+async function raidDbFlush() {
+  if (!raidDbActive() || !RAID_DB.ready || !_raidState) return;
+  if (raidBusy || RAID_DB.loading) { raidDbScheduleFlush(); return; }
+  if (RAID_DB.flushing) { RAID_DB.flushAgain = true; return; }
+  RAID_DB.flushing = true;
+  try {
+    const payload = raidDbPlayerRow();
+    if (payload) {
+      RAID_DB.chain = RAID_DB.chain.then(() => sb.rpc('raid_sync_player', {
+        p_id: raidDbId(), p_row: payload.row,
+        p_points_delta: payload.deltas.points, p_scrolls_delta: payload.deltas.scrolls, p_blessed_delta: payload.deltas.blessed
+      })).then(res => {
+        if (!res || res.error) { RAID_DB.lastError = (res && res.error && res.error.message) || 'sync_player_failed'; console.warn('raid_sync_player', res && res.error); return; }
+        const d = res.data;
+        if (d && d.ok) {
+          /* 응답의 최신 상태로 확정 — 다른 멤버가 그사이 격파했으면 내 화면에도 바로 반영된다 */
+          raidDbAdoptServerState(d.state, d.player);
+          if (raidOpen && !raidBusy) { try { raidRenderAll(); } catch (e) {} }
+          try { updateRaidHeaderBadge(); } catch (e) {}
+        }
+      }).catch(e => { RAID_DB.lastError = String((e && e.message) || e); console.warn('raidDbFlush', e); });
+      await RAID_DB.chain;
+    }
+    if (RAID_DB.sharedDirty) await raidDbFlushShared();
+  } finally {
+    RAID_DB.flushing = false;
+    if (RAID_DB.flushAgain) { RAID_DB.flushAgain = false; raidDbScheduleFlush(); }
+  }
+}
+/* 서버가 돌려준 최신 raid_state + 내 플레이어 행을 로컬에 반영(내 로컬 메타는 유지) */
+function raidDbAdoptServerState(stateRow, playerRow) {
+  if (!stateRow || !_raidState) return false;
+  const st = _raidState;
+  raidDbApplyState(stateRow, null, { mergeLocal: true });
+  if (playerRow) {
+    raidDbApplyPlayers(st, [playerRow], { metaFromServer: false });
+    const u = String(playerRow.user_id || (me && me.id) || '');
+    const clears = st.clears || [];
+    const last = clears.length ? clears[clears.length - 1] : null;
+    if (last && last.damage && (Number(last.damage[u]) || 0) > 0) {
+      const s = raidStatsOf(st, u);
+      const clLv = Number(last.level) || 1;
+      if (clLv > s.maxLevel) s.maxLevel = clLv;
+    }
+  }
+  try { saveLS(RAID_KEY, st); } catch (e) {}
+  return true;
+}
+/* 부팅·아레나 입장 시 호출 — 게이트 이전이면 즉시 false (네트워크 호출 0) */
+async function raidDbLoad(opts) {
+  if (!raidDbActive()) return false;
+  if (RAID_DB.loading) return false;
+  RAID_DB.loading = true;
+  try {
+    if (!_raidState) { try { raidGetState(); } catch (e) {} }
+    if (!_raidState) return false;
+    const { data, error } = await sb.rpc('raid_state_ensure', { p_id: raidDbId(), p_seed: raidDbSeedPayload() });
+    if (error || !data || !data.ok || !data.state) {
+      RAID_DB.lastError = error ? (error.message || String(error)) : 'ensure_failed';
+      console.warn('raidDbLoad: raid_state_ensure', error || data);
+      return false;
+    }
+    const pendingLocal = RAID_DB.sharedDirty;
+    raidDbApplyState(data.state, data.players || [], { mergeLocal: pendingLocal });
+    RAID_DB.ready = true;
+    try { saveLS(RAID_KEY, _raidState || {}); } catch (e) {}
+    try { updateRaidHeaderBadge(); } catch (e) {}
+    if (raidOpen) { try { raidRenderAll(); } catch (e) {} }
+    if (RAID_DB.sharedDirty) raidDbFlushShared().catch(function () {});
+    return true;
+  } catch (e) {
+    RAID_DB.lastError = String((e && e.message) || e);
+    console.warn('raidDbLoad', e);
+    return false;
+  } finally { RAID_DB.loading = false; }
+}
+function raidDbSnapshot(st) { try { return JSON.parse(JSON.stringify(st || {})); } catch (e) { return null; } }
+function raidDbRestore(snap) {
+  try {
+    const st = _raidState || (_raidState = {});
+    Object.keys(st).forEach(k => { try { delete st[k]; } catch (e) {} });
+    Object.assign(st, snap || {});
+  } catch (e) {}
+}
+async function raidDbApplyHit(info) {
+  try {
+    const { data, error } = await sb.rpc('raid_apply_hit', {
+      p_id: raidDbId(),
+      p_dmg: Math.max(0, Math.round(Number(info && info.dmg) || 0)),
+      p_hits: Math.max(1, Math.min(100, Math.floor(Number(info && info.hits) || 1))),
+      p_meta: { encounters: (info && info.encounters) || {} }
+    });
+    if (error) { RAID_DB.lastError = error.message || String(error); console.warn('raid_apply_hit', error); return { ok: false, reason: 'rpc_error', message: error.message || '' }; }
+    if (!data || !data.ok) return Object.assign({ ok: false, reason: (data && data.error) || 'failed' }, data || {});
+    return data;
+  } catch (e) {
+    RAID_DB.lastError = String((e && e.message) || e);
+    console.warn('raidDbApplyHit', e);
+    return { ok: false, reason: 'network' };
+  }
+}
+/* RPC 성공 응답 → 로컬 상태 확정(서버 권위). 내 메타(누적 딜·조우 도감·마일스톤)는 로컬 값을 유지하고 보정만 한다 */
+function raidDbReconcileAfterHit(res, batchDmg) {
+  if (!res || !res.ok || !_raidState) return false;
+  raidDbAdoptServerState(res.state, res.player);
+  const st = _raidState;
+  const s = raidStatsOf(st, me.id);
+  const applied = Number(res.applied);
+  if (Number.isFinite(applied) && Number.isFinite(Number(batchDmg))) {
+    const corr = applied - Number(batchDmg);
+    if (corr) s.totalDamage = Math.max(0, (Number(s.totalDamage) || 0) + corr);
+  }
+  try { saveLS(RAID_KEY, st); } catch (e) {}
+  return true;
+}
 function raidPointsOf(uidStr) { const st = raidGetState(); return Math.max(0, Number(st.points[uidStr]) || 0); }
 function raidEnhOf(uidStr) {
   const st = raidGetState();
@@ -16967,6 +17296,7 @@ function raidCombatLogPush(st, entry) {
   const e = Object.assign({ at: Date.now(), id: 'rcl' + (++_raidLogSeq) + '_' + Math.floor(Math.random() * 1e6).toString(36) }, entry);
   log.entries.push(e);
   if (log.entries.length > 80) log.entries.splice(0, log.entries.length - 80);
+  try { raidMarkSharedDirty(); } catch (err) {}   /* v1.1.0: 전투 로그 → raid_state.log.combat (RPC 합집합) */
   return e;
 }
 function raidMarkLogSeen(st) {
@@ -18411,6 +18741,8 @@ async function raidAttack(count) {
   if (isBurst5) { try { raidSfxPlay('burst5', { gain: 0.85 }); } catch (e) {} }
   else if (isBurst10) { try { raidSfxPlay('burst10', { gain: 0.85 }); } catch (e) {} }
   const dstat = raidDerivedFor(me.id);   /* v247: S·R·D·W·아르카나 반영 기대 스탯 (배치 동안 고정) */
+  const dbMode = !!(raidDbActive() && RAID_DB.ready);   /* v1.1.0: 공유 DB 모드 — 배치 끝에 raid_apply_hit RPC 로 원자 확정 */
+  const dbSnap = dbMode ? raidDbSnapshot(st) : null;
   raidBusy = true;
   /* v279: 5·10연타(2타 이상) — 스테이지 상단 보라빛 누적 데미지 카운터 시작 (1회 공격은 정리만) */
   const comboOn = (count !== 'all' && planned >= 2);
@@ -18478,11 +18810,63 @@ async function raidAttack(count) {
     }
   }
   if (comboOn) { try { raidComboEnd(); } catch (e) {} }   /* v279: 연타 종료 — 최종 합계 강조 후 페이드아웃 */
+  /* v1.1.0: 공유 DB 모드 — 로컬 낙관 반영 뒤 raid_apply_hit RPC(행 잠금 FOR UPDATE)로 원자 확정 · 실패 시 롤백 */
+  let dbClear = null;
+  if (dbMode && hitsDone > 0) {
+    const encMeta = { gold_goblin: 0, lucky_goblin: 0, hephasto: 0 };
+    encHits.forEach(id => { if (encMeta[id] != null) encMeta[id] += 1; });
+    const dbRes = await raidDbApplyHit({ dmg: totalDmg, hits: hitsDone, encounters: encMeta });
+    if (!dbRes || !dbRes.ok) {
+      /* 낙관적 롤백 — 서버 반영 실패: 공격 전 스냅샷으로 되돌리고 최신 DB 상태를 다시 불러온다 */
+      raidDbRestore(dbSnap);
+      const why = dbRes && dbRes.reason === 'boss_down' ? ' (이미 격파된 보스)' : (dbRes && dbRes.reason === 'not_enough_points' ? ' (공격 포인트 부족)' : '');
+      try { raidToast('⚠️ 동기화 실패 — 공격을 되돌렸어요' + why, 'fail'); } catch (e) {}
+      try { await raidDbLoad({ force: true }); } catch (e) {}
+      raidBusy = false;
+      raidAtkCritMix = 1;
+      updateRaidHeaderBadge();
+      raidRenderAll();
+      return;
+    }
+    raidDbReconcileAfterHit(dbRes, totalDmg);
+    if (dbRes.clear) {
+      dbClear = dbRes.clear;
+      dead = true;
+      /* 격파 후처리 — 보상(+30P·주문서)·기록·알림은 서버가 확정. 프로필 보스 장식만 기존 장부로 반영 */
+      try {
+        const _bid = (dbClear.bossId && BOSS_DECOR_HEAD_IMG[dbClear.bossId]) ? dbClear.bossId : RAID_BOSS_ID;
+        if (dbClear.dealingBy) raidGrantDealingSword(dbClear.dealingBy, _bid);
+        if (dbClear.lastHitBy) raidGrantFinishingArms(dbClear.lastHitBy, _bid);
+      } catch (e) {}
+      try { raidEncClearAll(); } catch (e) {}
+      try {
+        const dm = dbClear.damage || {};
+        const clLv = Number(dbClear.level) || 1;
+        Object.keys(dm).forEach(u => {
+          if ((Number(dm[u]) || 0) <= 0) return;
+          const s = raidStatsOf(st, u);
+          if (clLv > s.maxLevel) s.maxLevel = clLv;
+          if (!st.participants[u]) st.participants[u] = Date.now();
+        });
+        if (dbClear.lastHitBy) raidStatsOf(st, dbClear.lastHitBy).lastHit += 1;
+        if (dbClear.dealingBy) raidStatsOf(st, dbClear.dealingBy).dealing += 1;
+      } catch (e) {}
+      try {
+        if (dbRes.alert) {
+          raidCombatLogPush(st, { uid: me.id, name: me.name, pub: true, kind: 'event', text: dbRes.alert.text });
+          raidToast(dbRes.alert.text, 'ok');
+        }
+      } catch (e) {}
+    } else if (st.boss && st.boss.hp <= 0) {
+      dead = true;
+    }
+  }
   /* v247: 누적 딜 마일스톤 자동 지급 + 7인 전원 참전 협동 보너스 판정 */
   let newMiles = [];
   try { newMiles = raidSyncMilestones(st, me.id); } catch (e) {}
   let allSevenN = 0;
-  try { allSevenN = raidCheckAllSeven(st); } catch (e) {}
+  if (dbMode) { if (dbClear && dbClear.allSeven) allSevenN = Math.max(1, (members || []).length); }
+  else { try { allSevenN = raidCheckAllSeven(st); } catch (e) {} }
   /* v248: 전투 로그 — 공격 결과(1회/배치 요약 · CRITICAL! 태그) + 특별 조우(정확한 보상) */
   try {
     if (hitsDone > 0) {
@@ -18504,8 +18888,16 @@ async function raidAttack(count) {
       raidCombatLogPush(st, { uid: me.id, name: me.name, pub: false, kind: 'encounter', text: '👹 ' + d.name + ' 조우! ' + d.rewardLine + ' 획득' });
     });
   } catch (e) {}
-  if (dead) raidOnBossDown(st, me.id);
-  else raidSave();
+  if (dead) {
+    if (dbMode) {
+      raidSave();
+      if (dbClear) {
+        try {
+          raidShowVictoryUi({ level: dbClear.level, dealingUid: dbClear.dealingBy, lastUid: dbClear.lastHitBy || me.id, partN: dbClear.participants, allSeven: !!dbClear.allSeven, bossId: dbClear.bossId });
+        } catch (e) { console.warn('raidShowVictoryUi', e); }
+      }
+    } else raidOnBossDown(st, me.id);
+  } else raidSave();
   raidBusy = false;
   raidAtkCritMix = 1;
   updateRaidHeaderBadge();
@@ -18558,6 +18950,7 @@ function raidAlertPushKind(st, o) {
   list.push(rec);
   if (list.length > 30) list.splice(0, list.length - 30);
   try { if (rec.actor) { const seen = raidAlertSeenOf(st, rec.actor); seen[rec.id] = rec.at; } } catch (e) {}
+  try { raidMarkSharedDirty(); } catch (e) {}   /* v1.1.0: 알림 → raid_state.alerts (RPC 합집합) */
   try { raidSave(); } catch (e) {}
   return rec;
 }
@@ -18600,6 +18993,7 @@ function raidAlertPushMythic(st, o) {
   if (list.length > 30) list.splice(0, list.length - 30);
   /* 제련한 본인은 결과창으로 이미 봤으니 읽음 처리 — 나머지 전원은 미읽음으로 받는다 */
   try { if (rec.actor) { const seen = raidAlertSeenOf(st, rec.actor); seen[rec.id] = rec.at; } } catch (e) {}
+  try { raidMarkSharedDirty(); } catch (e) {}   /* v1.1.0: 알림 → raid_state.alerts (RPC 합집합) */
   return rec;
 }
 function raidNotifyMythicForge(st, prevLv, newLv) {
@@ -18683,6 +19077,20 @@ function raidOnBossDown(st, lastUid) {
   /* v239·v245·v247: 보스 격파 보상 — 딜링도르 · 최후의 일격 📜 주문서 +1장 + 전원 참여 토벌 보상(+30P) */
   try { raidAwardClear(st, level, lastUid, _downBoss.id); } catch (e) { console.warn('raidAwardClear', e); }
 
+  raidShowVictoryUi({ level: level, dealingUid: dealingUid, lastUid: lastUid, partN: partN, allSeven: allSeven, bossId: _downBoss.id });
+  return { level: level, dealingUid: dealingUid, lastUid: lastUid, dealingName: dealingName, lastHitName: lastHitName };
+}
+/* v1.1.0: 승리 연출 분리 — 로컬 경로(raidOnBossDown)와 공유 DB 경로(raid_apply_hit clear 응답)가 함께 사용 */
+function raidShowVictoryUi(o) {
+  const info = o || {};
+  const level = Math.max(1, Math.min(RAID_BOSS_MAX_LV, Number(info.level) || 1));
+  const dealingUid = String(info.dealingUid || '');
+  const lastUid = String(info.lastUid || '');
+  const partN = Math.max(0, Number(info.partN) || 0);
+  const allSeven = !!info.allSeven;
+  const _downBoss = raidBossDef(info.bossId || RAID_BOSS_ID);
+  const dealingName = raidMemberName(dealingUid);
+  const lastHitName = raidMemberName(lastUid);
   raidSetVideo('defeat');
   try { raidSfxPlay(raidBossSfxName('defeat')); } catch (e) {}   /* v252: 기존 레오릭 격파 비명 원본 복구 — AudioBufferSourceNode 원샷(start(0)) · v258: 도살자 butcher_defeat */
   const namesEl = document.getElementById('raidVictoryNames');
@@ -18732,18 +19140,47 @@ function raidSummonNext() {
     return; /* v1.0.0: 최종 격파 후 재도전 없음 */
   }
   const nextLv = st.boss.level + 1;
+  const finishUi = () => {
+    const v = document.getElementById('raidVictory'); if (v) v.hidden = true;
+    const sm = document.getElementById('raidSummon'); if (sm) sm.hidden = true;
+    raidStopFxKeepVideo();
+    raidSetHeroPose('idle');
+    raidSetVideo('attack');
+    raidRenderAll();
+    updateRaidHeaderBadge();
+    { const _ab = raidActiveBoss(); raidToast('⚔️ ' + raidLevelLabel(nextLv) + ' — ' + _ab.name + _ab.josa.i + ' 다시 일어섰습니다!', 'ok'); }
+    raidStartHitSync();
+  };
+  /* v1.1.0: 공유 DB 모드 — raid_summon_next RPC 로 원자적 레벨 전환(다른 멤버가 먼저 소환했으면 현재 상태만 반영) */
+  if (raidDbActive() && RAID_DB.ready) {
+    const table = (st.monthHpTable && typeof st.monthHpTable === 'object') ? st.monthHpTable : null;
+    let freshMax = 0;
+    try { freshMax = raidFreshBoss(nextLv, st).maxHp; } catch (e) { freshMax = 0; }
+    (async () => {
+      let res = null;
+      try {
+        const r = await sb.rpc('raid_summon_next', { p_id: raidDbId(), p_level: nextLv, p_max_hp: freshMax, p_table: table });
+        if (r && r.error) console.warn('raid_summon_next', r.error);
+        else res = r && r.data;
+      } catch (e) { console.warn('raid_summon_next', e); }
+      if (res && res.state) {
+        raidDbApplyState(res.state, null, { mergeLocal: false });
+        try { raidCombatLogReset(st); } catch (e) {}
+        try { saveLS(RAID_KEY, st); } catch (e) {}
+        if (st.boss && st.boss.alive) { finishUi(); return; }
+      }
+      /* 실패·이미 소환됨 → 서버 최신 상태로 재동기화 */
+      try { await raidDbLoad({ force: true }); } catch (e) {}
+      if (st.boss && st.boss.alive) { finishUi(); return; }
+      try { raidToast('소환에 실패했어요. 잠시 후 다시 시도해 주세요', 'fail'); } catch (e) {}
+      raidRenderAll();
+    })().catch(e => { console.warn('raidSummonNext', e); });
+    return;
+  }
   st.boss = raidFreshBoss(nextLv, st);
   try { raidCombatLogReset(st); } catch (e) {}
   raidSave();
-  const v = document.getElementById('raidVictory'); if (v) v.hidden = true;
-  const sm = document.getElementById('raidSummon'); if (sm) sm.hidden = true;
-  raidStopFxKeepVideo();
-  raidSetHeroPose('idle');
-  raidSetVideo('attack');
-  raidRenderAll();
-  updateRaidHeaderBadge();
-  { const _ab = raidActiveBoss(); raidToast('⚔️ ' + raidLevelLabel(nextLv) + ' — ' + _ab.name + _ab.josa.i + ' 다시 일어섰습니다!', 'ok'); }
-  raidStartHitSync();
+  finishUi();
 }
 function raidStopFxKeepVideo() {
   const d = document.getElementById('raidDmgLayer'); if (d) d.innerHTML = '';
@@ -19407,6 +19844,10 @@ function raidOpenArena() {
   try { raidSfxSyncBgm(); } catch (e) {}   /* v251: 🔊 ON 이면 BGM 무한 루프 시작(0.4s 페이드인) — 보스 모션 전환에는 재시작 0 */
   try { raidSfxPlayIntro(); } catch (e) {}   /* v253: 🔊 ON 이면 입장 대사(boss_intro) 입장당 1회 — 루프 반복 없음 */
   updateRaidHeaderBadge();
+  /* v1.1.0: 아레나에 열 때마다 공유 상태 재로드(다른 멤버의 최신 공격 반영) — 게이트 이전에는 호출 0 */
+  try {
+    if (raidRevealedOk()) raidDbLoad().then(ok => { if (ok && raidOpen) { try { raidRenderAll(); } catch (e) {} } }).catch(() => {});
+  } catch (e) {}
   try { raidRenderSfxBtn(); } catch (e) {}
   /* v247·v248: 첫 실행 이관으로 새로 지급된 월간 퀘스트 보상이 있으면 살짝 알려 준다 */
   if (_raidMileJust && _raidMileJust.length) {
