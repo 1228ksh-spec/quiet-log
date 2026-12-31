@@ -1,0 +1,120 @@
+// Quiet Log v1.0.0 — EA SPORTS FC 온라인 공식경기(1vs1, matchtype 50) 요약 프록시
+// - Vercel 서버리스 함수: GET /api/fc-online?nickname=소비에트피의숙청
+// - 환경변수 NEXON_FCONLINE_API_KEY (NEXON Open API > 마이페이지에서 발급; 코드/저장소에 키를 두지 않는다)
+// - 응답은 엣지(CDN)에 10분 캐시: Cache-Control: s-maxage=600, stale-while-revalidate=60
+// - 넥슨 오픈 API는 2시간 지연 반영이며, 개발 한도는 초당 5건·하루 1,000건
+const NEXON_BASE = 'https://open.api.nexon.com';
+const DEFAULT_NICK = '소비에트피의숙청';
+const MATCH_TYPE_OFFICIAL = 50; // 공식경기 1vs1
+const RECENT_N = 5;             // 최근 5경기 상세 (일일 호출 한도 보호: 1회 갱신당 최대 9콜)
+const DIVISION_META_URL = NEXON_BASE + '/static/fconline/meta/division.json';
+
+// 웜 람다 메모리에 마지막 성공 응답을 둬서, 업스트림 429/한도 초과 시에도 마지막 요약을 돌려준다.
+const g = globalThis;
+g.__qlFcCache = g.__qlFcCache || { at: 0, body: null, divisionMeta: null };
+const cache = g.__qlFcCache;
+
+async function getJson(url, key) {
+  const r = await fetch(url, { headers: { 'x-nxopen-api-key': key, Accept: 'application/json' } });
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    const err = new Error('nexon ' + r.status + ' ' + t.slice(0, 160));
+    err.status = r.status;
+    throw err;
+  }
+  return r.json();
+}
+
+async function divisionMeta() {
+  if (cache.divisionMeta && Date.now() - cache.divisionMeta.at < 24 * 3600 * 1000) return cache.divisionMeta.map;
+  try {
+    const r = await fetch(DIVISION_META_URL);
+    if (!r.ok) return {};
+    const arr = await r.json();
+    const map = {};
+    (arr || []).forEach(d => { if (d && d.divisionId != null) map[String(d.divisionId)] = d.divisionName || d.desc || ''; });
+    cache.divisionMeta = { at: Date.now(), map };
+    return map;
+  } catch { return {}; }
+}
+
+module.exports = async (req, res) => {
+  res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=60');
+  const key = process.env.NEXON_FCONLINE_API_KEY;
+  if (!key) {
+    res.statusCode = 503;
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ ok: false, error: 'NEXON_FCONLINE_API_KEY is not configured' }));
+    return;
+  }
+  const rawNick = (req.query && req.query.nickname) ? String(req.query.nickname) : DEFAULT_NICK;
+  const nickname = rawNick.trim().slice(0, 30) || DEFAULT_NICK;
+  const json = (code, body) => {
+    res.statusCode = code;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify(body));
+  };
+  try {
+    const idInfo = await getJson(`${NEXON_BASE}/fconline/v1/id?nickname=${encodeURIComponent(nickname)}`, key);
+    const ouid = idInfo && idInfo.ouid;
+    if (!ouid) return json(404, { ok: false, error: 'player_not_found' });
+
+    const [basic, maxDivs, matchIds, divMap] = await Promise.all([
+      getJson(`${NEXON_BASE}/fconline/v1/user/basic?ouid=${encodeURIComponent(ouid)}`, key).catch(() => ({})),
+      getJson(`${NEXON_BASE}/fconline/v1/user/maxdivision?ouid=${encodeURIComponent(ouid)}`, key).catch(() => []),
+      getJson(`${NEXON_BASE}/fconline/v1/user/match?ouid=${encodeURIComponent(ouid)}&matchtype=${MATCH_TYPE_OFFICIAL}&limit=${RECENT_N}`, key).catch(() => []),
+      divisionMeta(),
+    ]);
+
+    const md = Array.isArray(maxDivs)
+      ? (maxDivs.find(d => Number(d.matchType) === MATCH_TYPE_OFFICIAL) || maxDivs[0] || null)
+      : null;
+    const maxDivision = md ? {
+      name: divMap[String(md.division)] || md.divisionName || String(md.division || ''),
+      date: String(md.achievementDate || '').slice(0, 10),
+    } : null;
+
+    const ids = Array.isArray(matchIds) ? matchIds.slice(0, RECENT_N) : [];
+    const details = await Promise.all(ids.map(id =>
+      getJson(`${NEXON_BASE}/fconline/v1/match-detail?matchid=${encodeURIComponent(id)}`, key).catch(() => null)));
+
+    const recent = [];
+    details.forEach(d => {
+      if (!d || !Array.isArray(d.matchInfo)) return;
+      const mine = d.matchInfo.find(x => x && x.ouid === ouid);
+      const opp = d.matchInfo.find(x => x && x.ouid !== ouid);
+      if (!mine) return;
+      const myGoal = mine.shoot ? Number(mine.shoot.goalTotalDisplay) : null;
+      const oppGoal = opp && opp.shoot ? Number(opp.shoot.goalTotalDisplay) : null;
+      recent.push({
+        date: String(d.matchDate || '').slice(0, 16).replace('T', ' '),
+        result: (mine.matchDetail && mine.matchDetail.matchResult) || '',
+        score: (myGoal != null && oppGoal != null) ? `${myGoal}:${oppGoal}` : '',
+        myGoal, oppGoal,
+        opponent: opp ? (opp.nickname || '') : '',
+        division: mine.division != null ? (divMap[String(mine.division)] || '') : '',
+      });
+    });
+    const w = recent.filter(m => m.result === '승').length;
+    const d = recent.filter(m => m.result === '무').length;
+    const l = recent.filter(m => m.result === '패').length;
+    const last = recent[0];
+    const divName = maxDivision && maxDivision.name ? maxDivision.name : '등급 정보 없음';
+    const recordTxt = recent.length ? `최근 ${recent.length}경기 ${w}승 ${d}무 ${l}패` : '최근 경기 기록 없음';
+    const lastTxt = last ? ` (최근 ${last.score || '-'} ${last.result || ''})` : '';
+    const summary = `FC온라인 ${basic.nickname || nickname} · ${divName} · ${recordTxt}${lastTxt}`;
+
+    const body = {
+      ok: true, nickname: basic.nickname || nickname, level: basic.level || null,
+      maxDivision, record: { w, d, l, total: recent.length }, recent, summary,
+      updatedAt: new Date().toISOString(), source: 'NEXON Open API (2시간 지연)',
+    };
+    cache.at = Date.now(); cache.body = body;
+    return json(200, body);
+  } catch (e) {
+    if (cache.body) return json(200, Object.assign({}, cache.body, { stale: true }));
+    res.setHeader('Cache-Control', 'no-store');
+    return json(502, { ok: false, error: String((e && e.message) || e).slice(0, 200) });
+  }
+};
