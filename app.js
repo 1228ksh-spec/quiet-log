@@ -3155,6 +3155,7 @@ function bossDecorDealShownLevel(p, bossId) {
 }
 function bossDecorCanEquip(p, bossId) { return bossDecorEarnedLevel(p && p.id, bossId) >= 1; }
 function bossDecorOfProfile(p) {
+  if (typeof raidRevealedOk === 'function' && !raidRevealedOk()) return null;   /* v106: 공개 전 보스 장식 토퍼(레오릭 등) 표시 차단 */
   if (!p) return null;
   const boss = (typeof p.boss_decor === 'string' ? p.boss_decor.trim() : '');
   if (!boss || !BOSS_DECOR_HEAD_IMG[boss]) return null;
@@ -4606,6 +4607,7 @@ function raidDaysBetweenYmd(a, b) {
   return Math.floor((db - da) / 86400000);
 }
 function showReturnCheerBanner() {
+  if (typeof raidRevealedOk === 'function' && !raidRevealedOk()) return;   /* v106: 공개 전 복귀 응원 배너(무기 강화 주문서 문구) 숨김 — 포인트 적립은 조용히 유지 */
   try {
     const old = document.getElementById('returnCheerBanner'); if (old) old.remove();
     const el = document.createElement('div');
@@ -16604,6 +16606,7 @@ function raidPctText(v) { return String(Math.round((Number(v) || 0) * 1000) / 10
 
 /* ---------- 공격 포인트 (성흔·아르카나와 완전 분리) ---------- */
 function raidToast(msg, tone) {
+  if (typeof raidRevealedOk === 'function' && !raidRevealedOk()) return;   /* v106: 2027-01-04 KST 이전에는 모든 레이드 토스트(스포일러) 차단 */
   const el = document.getElementById('raidToast');
   if (!el) { try { showToast(msg); } catch (e) {} return; }
   el.textContent = msg;
@@ -16619,6 +16622,10 @@ function updateRaidHeaderBadge() {
   const _raidOk = raidRevealedOk();
   if (rb) rb.hidden = !_raidOk;   /* v289: 2027-01-04 KST 전(실서비스) 레이드 배너 숨김 */
   try { document.documentElement.classList.toggle('ql-raid-locked', !_raidOk); } catch (e) {}   /* v290: <head> 정적 게이트 해제(공개일 이후에만) */
+  if (!_raidOk) {   /* v106: 공개 전에는 포인트 배지·버튼 라벨 등 레이드 UI 일체 갱신하지 않는다 */
+    const b0 = document.getElementById('raidPointBadge'); if (b0) { b0.hidden = true; b0.textContent = ''; }
+    return;
+  }
   const badge = document.getElementById('raidPointBadge');
   if (!badge) return;
   let pts = 0;
@@ -19049,6 +19056,7 @@ function pushArcanaRevealAlert() {
   return raidAlertPushKind(raidGetState(), { id: 'arcana_reveal:' + (Number(g.revealed_at) || 0), kind: 'arcana_reveal', at: Number(g.revealed_at) || Date.now(), actor: String(g.first_user_id || ''), text: '아르카나 최초 발현 · ' + (nm || '첫 번째 발견자') + ' 님이 첫 성흔 5개를 모았습니다.' });
 }
 function pushRaidOpenAlert() {
+  if (typeof raidRevealedOk === 'function' && !raidRevealedOk()) return null;   /* v106: 공개 전 레이드 오픈 알림 생성 차단 */
   return raidAlertPushKind(raidGetState(), { id: 'raid_open:' + RAID_REVEAL_DATE, kind: 'raid_open', at: Date.now(), text: '성역의 균열이 열리고, 악마가 모습을 드러냈습니다.' });
 }
 function ensureMonthlyMvpAlert() {
