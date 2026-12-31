@@ -1433,7 +1433,7 @@ function canManage(author, authorId) {
 
 const VAPID_PUBLIC_KEY = 'BJ-9U8-CnDsEW7suhmDv3dz6nP8JHLMkPGdyzRmHQoF7wohjdGIKX6oA2fMqegAuSfduRh0Ub9SWmLtIfvP5yzU';
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js?v=5').then((reg) => {
+  navigator.serviceWorker.register('/sw.js?v=6').then((reg) => {
     try { reg.update(); } catch {}
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', (ev) => {

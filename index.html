@@ -2,6 +2,60 @@
 <html lang="ko" data-wide>
 <head>
 <meta charset="UTF-8">
+<script id="qlMaintGate">
+/* 2027-01-01 00:00 KST 오픈 전 점검 화면 — 본 앱 UI가 그려지기 전에 <head>에서 즉시 실행된다 */
+(function () {
+  var unlockAt = new Date('2027-01-01T00:00:00+09:00').getTime();
+  if (Date.now() >= unlockAt) return;
+  var root = document.documentElement;
+  root.style.overflow = 'hidden';
+  root.style.background = '#F7F3EC';
+  var style = document.createElement('style');
+  style.id = 'qlMaintStyle';
+  style.textContent = [
+    '#qlMaint{position:fixed;inset:0;z-index:999999;background:#F7F3EC;color:#2C2621;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:calc(32px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;text-align:center;color-scheme:light;-webkit-font-smoothing:antialiased}',
+    '#qlMaint *{box-sizing:border-box}',
+    '#qlMaint .qlm-inner{width:100%;max-width:320px;display:flex;flex-direction:column;align-items:center;margin:auto}',
+    '#qlMaint .qlm-wordmark{font-family:Fraunces,"Bodoni Moda",Georgia,"Times New Roman",serif;font-size:15px;font-weight:600;letter-spacing:.02em;line-height:1;color:#6B6156}',
+    '#qlMaint .qlm-rule{width:22px;height:1px;margin:22px 0 24px;background:#D9CFBF}',
+    '#qlMaint .qlm-title{margin:0;font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR",system-ui,-apple-system,sans-serif;font-size:30px;font-weight:700;letter-spacing:-.02em;line-height:1.25;color:#2C2621}',
+    '#qlMaint .qlm-sub{margin:12px 0 0;font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR",system-ui,-apple-system,sans-serif;font-size:15px;font-weight:500;letter-spacing:-.01em;line-height:1.6;color:#6B6156}',
+    '#qlMaint .qlm-count{margin-top:48px;display:flex;flex-direction:column;align-items:center;gap:10px}',
+    '#qlMaint .qlm-label{font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR",system-ui,-apple-system,sans-serif;font-size:12px;font-weight:600;letter-spacing:.08em;line-height:1;color:#857A6E}',
+    '#qlMaint .qlm-time{font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR",system-ui,-apple-system,sans-serif;font-size:40px;font-weight:600;letter-spacing:.04em;line-height:1;color:#2C2621;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}'
+  ].join('\n');
+  document.head.appendChild(style);
+  var el = document.createElement('div');
+  el.id = 'qlMaint';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', 'Quiet Log 오픈 준비 중');
+  el.innerHTML = '<div class="qlm-inner"><div class="qlm-wordmark">Quiet Log</div><div class="qlm-rule"></div><h1 class="qlm-title">오픈 준비 중</h1><p class="qlm-sub">2027년 1월 1일 00:00에 열립니다.</p><div class="qlm-count"><span class="qlm-label">남은 시간</span><span class="qlm-time" id="qlMaintTime">--:--:--</span></div></div>';
+  root.appendChild(el);
+  var timeEl = el.querySelector('#qlMaintTime');
+  var last = '';
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function tick() {
+    var now = Date.now();
+    if (now >= unlockAt) {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+      if (el.parentNode) el.parentNode.removeChild(el);
+      if (style.parentNode) style.parentNode.removeChild(style);
+      root.style.overflow = '';
+      root.style.background = '';
+      location.reload();
+      return;
+    }
+    var total = Math.ceil((unlockAt - now) / 1000);
+    var text = pad(Math.floor(total / 3600)) + ':' + pad(Math.floor((total % 3600) / 60)) + ':' + pad(total % 60);
+    if (text !== last) { last = text; timeEl.textContent = text; }
+  }
+  var timer = setInterval(tick, 200);
+  document.addEventListener('visibilitychange', tick);
+  tick();
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Quiet Log</title>
 <link rel="manifest" href="/manifest.json">
