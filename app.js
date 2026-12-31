@@ -40,9 +40,10 @@ function loadLS(key, fallback) {
 }
 function saveLS(key, val) { try { localStorage.setItem(LS_PREFIX + key, JSON.stringify(val)); return true; } catch { return false; } }
 let showCommentBadge = loadLS('show_comment_badge', true);
-let showNewCommentsBtn = loadLS('show_new_comments_btn', false);
-// v265: 🕒 댓글 작성 시간 표시(개인 설정 토글 · 기본 꺼짐) — 기존 댓글 모양을 바꾸지 않는다 · 켜면 기존 createdAt으로 시각 라벨만 붙인다(DB 변경 0)
-let showCommentTime = loadLS('show_comment_time', false);
+let showNewCommentsBtn = loadLS('show_new_comments_btn', true); /* v105: 기본 켜짐(저장값이 있으면 그대로 존중) */
+// v265: 🕒 댓글 작성 시간 표시(개인 설정 토글) — 기존 댓글 모양을 바꾸지 않는다 · 켜면 기존 createdAt으로 시각 라벨만 붙인다(DB 변경 0)
+// v105: 기본값 켜짐으로 변경(저장값이 없을 때만 · 사용자가 직접 끈 'false'는 그대로 존중)
+let showCommentTime = loadLS('show_comment_time', true);
 // Prevent accidental pinch-zoom on iOS Safari / PWA
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -9642,7 +9643,7 @@ function buildUserGuideHTML() {
       ].join(''))}
 
       ${sec('06', '알림 소리 · 진동 설정', [
-        row('알림 켜기', '알림은 기본값이 <b>꺼짐</b>이다. 개인 설정에서 <b>알림 켜기</b>를 누르면 켜진다.'),
+        row('알림 켜기', '알림 종류별 설정(멘션·새 글·댓글)은 기본 <b>켜짐</b>이다. 이 기기로 푸시 알림을 받으려면 개인 설정에서 <b>알림 켜기</b>를 한 번 누른다(폰의 알림 권한 허용 필요).'),
         row('아이폰', '<b>설정 → 알림 → Quiet Log</b>에서 <b>배너 · 사운드</b>를 켠다.<br>• 벨소리 모드: <i>사운드 및 햅틱 → 벨소리 시 햅틱 재생</i>을 켜면 <b>소리+진동</b><br>• 무음 모드: <i>무음 모드 시 햅틱 재생</i>을 켜면 <b>진동만</b><br>• 조용히 받기: <i>사운드</i>만 끄면 <b>배너만</b>'),
         row('갤럭시', '홈 화면 Quiet Log 아이콘을 길게 눌러 <b>ⓘ → 알림</b>(또는 브라우저 사이트 알림 설정)으로 들어간다.<br>• 소리 모드: 진동 옵션을 켜면 <b>소리+진동</b><br>• 진동 모드: <b>진동만</b> · 무음 모드: <b>배너만</b>'),
         row('배너 클릭', '앱을 쓰는 중이든 닫혀 있든 알림 배너를 누르면 <b>해당 글로 이동</b>한다.')
@@ -9650,8 +9651,8 @@ function buildUserGuideHTML() {
 
       ${sec('07', '개인 설정 & 내 정보', [
         row('댓글 숫자', '탭에 뜨는 안 읽은 댓글 배지는 개인 설정에서 <b>켜짐 / 꺼짐</b>을 바꿀 수 있다.'),
-        row('댓글 시간', '댓글 작성 시각(<b class="hl-num">2026.12.29 09:05</b> 형식)을 보려면 개인 설정의 <b>🕒 댓글 작성 시간 표시</b>를 켠다. 기본은 <b>꺼짐</b>이다.'),
-        row('모아보기', '상단 <b>💬 새 댓글 모아보기</b>는 기본 <b>꺼짐</b>이다. 개인 설정에서 켜면 모든 탭의 새 댓글을 최신순으로 모아 본다.'),
+        row('댓글 시간', '댓글 작성 시각(<b class="hl-num">2026.12.29 09:05</b> 형식)이 기본으로 표시된다. 개인 설정의 <b>🕒 댓글 작성 시간 표시</b>로 끌 수 있다. 기본은 <b>켜짐</b>이다.'),
+        row('모아보기', '상단 <b>💬 알림창에 새 댓글 포함</b>이 기본 <b>켜짐</b>이다. 모든 탭의 새 댓글을 최신순으로 모아 보여주며, 개인 설정에서 끄면 참석 미선택 일정만 표시한다.'),
         row('아이콘 배지', '아이폰 홈 화면 앱은 새 글·멘션 알림 수만큼 아이콘에 숫자가 뜨고, 앱을 열면 지워진다. (갤럭시는 OS 기본 배지)'),
         row('화면 테마', '개인 설정에서 <b>다크모드</b>와 일반(라이트)모드를 바꿀 수 있다.'),
         row('내 정보', '이름 · 생일(MM-DD) · 전화번호 · 이메일을 수정한다. 생일 당일 첫 접속 시 <b>축하 팝업</b>이 뜬다.'),
@@ -10096,7 +10097,7 @@ document.getElementById('settingsBtn').onclick = () => {
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
         <div>
           <div style="font-size:13px;font-weight:700">💬 알림창에 새 댓글 포함</div>
-          <div id="setNcBtnHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">${showNewCommentsBtn ? '상단 💬에 참석 미선택 + 새 댓글을 같이 표시해요' : '기본은 꺼짐 · 참석 미선택만 표시 (켜면 새 댓글도 함께)'}</div>
+          <div id="setNcBtnHint" style="font-size:11.5px;color:var(--muted);margin-top:2px">${showNewCommentsBtn ? '상단 💬에 참석 미선택 + 새 댓글을 같이 표시해요' : '참석 미선택만 표시해요 (켜면 새 댓글도 함께 보여줘요)'}</div>
         </div>
         <button class="mini-btn" id="setNcBtnToggle" type="button" style="${showNewCommentsBtn ? 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent)' : ''}">${showNewCommentsBtn ? '켜짐' : '꺼짐'}</button>
       </div>
@@ -10198,7 +10199,7 @@ document.getElementById('settingsBtn').onclick = () => {
         pBtn.style.background = pushOn ? 'var(--accent-soft)' : '';
         pBtn.style.color = pushOn ? 'var(--accent)' : '';
         pBtn.style.borderColor = pushOn ? 'var(--accent)' : '';
-        pHint.textContent = pushOn ? '알림 설정 켜짐 · 이 기기로 푸시 알림이 와요' : '알림 설정 꺼짐 (기본값)';
+        pHint.textContent = pushOn ? '알림 설정 켜짐 · 이 기기로 푸시 알림이 와요' : '이 기기 푸시 꺼짐 · 알림 켜기를 누르면 푸시가 와요';
         syncNotifSubUI();
       };
       syncPushUI();
@@ -10260,7 +10261,7 @@ document.getElementById('settingsBtn').onclick = () => {
         ncToggle.style.background = showNewCommentsBtn ? 'var(--accent-soft)' : '';
         ncToggle.style.color = showNewCommentsBtn ? 'var(--accent)' : '';
         ncToggle.style.borderColor = showNewCommentsBtn ? 'var(--accent)' : '';
-        ncHint.textContent = showNewCommentsBtn ? '상단 💬에 참석 미선택 + 새 댓글을 같이 표시해요' : '기본은 꺼짐 · 참석 미선택만 표시 (켜면 새 댓글도 함께)';
+        ncHint.textContent = showNewCommentsBtn ? '상단 💬에 참석 미선택 + 새 댓글을 같이 표시해요' : '참석 미선택만 표시해요 (켜면 새 댓글도 함께 보여줘요)';
         renderHeaderAndNav();
       };
     }
