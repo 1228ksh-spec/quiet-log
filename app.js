@@ -8582,7 +8582,15 @@ function renderNotices(root) {
   const nTitle = document.createElement('div');
   nTitle.className = 'tab-action-title';
   nTitle.textContent = '공지사항';
-  root.appendChild(buildTabActionBtn('공지 올리기', openAddNoticePostSheet, nTitle));
+  /* v103: '공지 올리기' 버튼은 관리자에게만 노출 — 일반 멤버에게는 제목만 보인다 */
+  if (isAdmin()) {
+    root.appendChild(buildTabActionBtn('공지 올리기', openAddNoticePostSheet, nTitle));
+  } else {
+    const nBar = document.createElement('div');
+    nBar.className = 'tab-action-bar';
+    nBar.appendChild(nTitle);
+    root.appendChild(nBar);
+  }
 
   /* v276: 공지 문체 정리 — 화면을 그릴 때만 다듬은 문안(원문 저장값 불변) */
   const items = board.filter(p => p.tag === '공지').map(p => noticeRewrittenV276(p)).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -8783,7 +8791,8 @@ function renderNotices(root) {
         };
         tools.appendChild(pinBtn);
       }
-      if (canManage(p.author, p.author_id) || isAdmin()) {
+      /* v103: 공지 수정·삭제는 관리자만 — 일반 멤버는 본인 작성 공지라도 UI에서 손댈 수 없다(DB 트리거가 최종 차단) */
+      if (isAdmin() || (p.tag !== '공지' && canManage(p.author, p.author_id))) {
         const editBtn = document.createElement('button');
         editBtn.className = 'mini-btn';
         editBtn.textContent = '수정';
@@ -8806,6 +8815,8 @@ function renderNotices(root) {
 }
 
 function openAddNoticePostSheet() {
+  /* v103: 공지 작성은 관리자 전용 */
+  if (!isAdmin()) { showToast('공지는 관리자만 올릴 수 있어요'); return; }
   const photos = [];
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">📌 공지사항 올리기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
@@ -10614,6 +10625,9 @@ function myBadgeShowcasePanelHtml() {
 }
 function openMyInfoSheet() {
   achDexUi.moreOpen = false; /* v230: 내 정보를 새로 열면 업적 도감은 기본 3줄(12개) 접힘 상태 */
+  /* v103: 생일 최초 1회 입력 후 관리자 전용 잠금 — 이미 저장된 생일은 비관리자에게 읽기 전용 */
+  const myBdaySet = !!String(me.birthday_mmdd || '').trim();
+  const myBdayLocked = !isAdmin() && myBdaySet;
   openSheet(`
     <div class="mi-sticky" id="miSticky">
     <div class="sheet-head"><h3 class="sheet-title">내 정보</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
@@ -10680,7 +10694,7 @@ function openMyInfoSheet() {
     ${achDexHtml(me)}
     </div>
     <div class="field"><label>이름 (성 포함 · 앱에는 이름만 표시)</label><input id="meNameInp" placeholder="예: 홍길동" value="${esc(me.full_name || me.name || '')}"></div>
-    <div class="field"><label>생일 (MM-DD · 캘린더에 🎂로 표시돼요)</label><input id="meBday" maxlength="5" inputmode="numeric" placeholder="예: 12-28" value="${esc(me.birthday_mmdd || '')}"></div>
+    <div class="field"><label>생일 (MM-DD · 캘린더에 🎂로 표시돼요)</label><input id="meBday" maxlength="5" inputmode="numeric" placeholder="예: 12-28" value="${esc(me.birthday_mmdd || '')}"${myBdayLocked ? ' disabled aria-disabled="true" aria-describedby="meBdayHint" style="opacity:.6;background:var(--fill);cursor:not-allowed"' : ''}>${myBdayLocked ? '<div id="meBdayHint" style="font-size:11.5px;color:var(--quiet);line-height:1.45;margin-top:5px">생일 변경은 관리자에게 요청해 주세요.</div>' : (!myBdaySet ? '<div id="meBdayHint" style="font-size:11.5px;color:var(--quiet);line-height:1.45;margin-top:5px">최초 1회 입력 후에는 관리자만 변경할 수 있습니다.</div>' : '')}</div>
     <div class="field">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border-radius:12px;background:var(--fill);border:1px solid var(--border)">
         <div style="min-width:0">
@@ -11313,6 +11327,29 @@ function openMyInfoSheet() {
               });
             };
             btnGrp.appendChild(renBtn);
+            /* v103: 관리자 전용 — 멤버 생일 변경 (DB 트리거도 관리자만 허용) */
+            const bdayBtn = document.createElement('button');
+            bdayBtn.className = 'mini-btn';
+            bdayBtn.style.cssText = btnMiniCss;
+            bdayBtn.textContent = '생일';
+            bdayBtn.onclick = () => {
+              openSheet(`
+                <div class="sheet-head"><h3 class="sheet-title">🎂 ${esc(p.name)} 님 생일 변경</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+                <div class="field"><label>생일 (MM-DD)</label><input id="admBdayInp" maxlength="5" inputmode="numeric" placeholder="예: 12-28" value="${esc(p.birthday_mmdd || '')}"></div>
+                <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="admBdaySave">저장</button></div>
+              `, () => {
+                document.getElementById('admBdaySave').onclick = async () => {
+                  const bv = normBday(document.getElementById('admBdayInp').value);
+                  if (!validBday(bv)) { showToast('생일은 MM-DD 형식으로 입력해 주세요. 예: 12-28'); return; }
+                  const { error } = await sb.from('profiles').update({ birthday_mmdd: bv }).eq('id', p.id);
+                  if (error) { showToast('수정 실패: ' + error.message); return; }
+                  showToast(`${p.name} 님의 생일을 변경했어요`);
+                  closeSheet();
+                  await refreshAll(true);
+                };
+              });
+            };
+            btnGrp.appendChild(bdayBtn);
             const nickBtn = document.createElement('button');
             nickBtn.className = 'mini-btn';
             nickBtn.style.cssText = btnMiniCss;
@@ -11422,9 +11459,14 @@ function openMyInfoSheet() {
     document.getElementById('meSaveBday').onclick = async () => {
       const nm = document.getElementById('meNameInp').value.trim();
       if (!nm) { showToast('이름을 입력해 주세요'); return; }
-      const v = normBday(document.getElementById('meBday').value);
-      if (v && !validBday(v)) { showToast('생일은 MM-DD 형식으로 입력해 주세요. 예: 12-28'); return; }
-      if (!v) { showToast('생일을 입력해 주세요'); return; }
+      /* v103: 이미 생일이 저장된 비관리자는 생일 입력란이 잠겨 있어 값을 검사·전송하지 않는다 */
+      const bdayEl = document.getElementById('meBday');
+      const bdayLocked = !isAdmin() && !!String(me.birthday_mmdd || '').trim();
+      const v = normBday(bdayEl ? bdayEl.value : '');
+      if (!bdayLocked) {
+        if (v && !validBday(v)) { showToast('생일은 MM-DD 형식으로 입력해 주세요. 예: 12-28'); return; }
+        if (!v) { showToast('생일을 입력해 주세요'); return; }
+      }
       const phoneInp = document.getElementById('mePhone');
       const phoneRaw = phoneInp ? String(phoneInp.value || '').replace(/\D/g, '') : '';
       const phoneVal = phoneRaw ? phoneRaw : null;
@@ -11435,7 +11477,8 @@ function openMyInfoSheet() {
         return;
       }
       const emailVal = emailRaw ? emailRaw : null;
-      const patch = { name: nm, birthday_mmdd: v, phone: phoneVal, show_birthday: showBdayVal, email: emailVal };
+      const patch = { name: nm, phone: phoneVal, show_birthday: showBdayVal, email: emailVal };
+      if (!bdayLocked) patch.birthday_mmdd = v;
       const pickedColor = me.color || '#9333EA'; /* v267: 대표색 선택 UI 없음 — 기존 color는 patch에 넣지 않아 그대로 유지 */
       if (meFbRow) patch.featured_badge_id = fbDraftId || null;
       if (meScRow) patch.showcase_badge_ids = showcaseDraftIds.slice(0, SHOWCASE_BADGE_MAX);
@@ -12036,6 +12079,8 @@ function openEditTripSheet(t) {
 
 function openEditBoardSheet(p) {
   const isNoticePost = p.tag === '공지';
+  /* v103: 공지 수정은 관리자 전용 */
+  if (isNoticePost && !isAdmin()) { showToast('공지는 관리자만 수정할 수 있어요'); return; }
   const keptUrls = [...(p.photos || [])];
   const newPhotos = [];
   const existingOpts = Array.isArray(p.pollOptions) ? p.pollOptions : [];
