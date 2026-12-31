@@ -6515,6 +6515,7 @@ function buildCommentsUI(item, kind) {
               const next = (item.comments || []).filter((_, i) => i !== idx);
               const ok = await patchItem(kind, item.id, { comments: next });
               if (ok) { try { raidOnCommentDeleted(kind, item, c); } catch (e) {} } /* v247: 댓글 삭제 시 획득 포인트 회수(0P 바닥) */
+              if (ok) { try { await mvpRevokeCommentPoint(kind, item.id, c); } catch (e) {} } /* v107: 댓글 삭제 시 MVP 댓글 +2P 원장 행도 회수 */
               if (ok && delPhotos.length) removeStoragePhotos(delPhotos);
             });
           };
@@ -17154,6 +17155,31 @@ function raidOnCommentDeleted(kind, item, comment) {
   const lost = raidClawback(st, uid, key, '댓글', 'comment');
   if (lost) raidSave();
   return lost;
+}
+/* v107: 댓글 삭제 시 그 댓글로 적립된 MVP 댓글 포인트(+2P) 원장 행을 회수(삭제)한다.
+   행 id = mvp:{작성자}:comment:{kind}:{itemId}:{createdAt} — doSend 의 mvpGrantOnce 와 같은 규칙.
+   DB: supabase/26_mvp_comment_revoke_policy.sql (authenticated 는 kind='comment' 이면서 본인·관리자 행만 DELETE 가능) */
+async function mvpRevokeCommentPoint(kind, itemId, comment) {
+  try {
+    if (!me || !comment || !itemId) return 0;
+    const cAt = Number(comment.createdAt) || 0;
+    const uid = String(comment.author_id || comment.authorId || me.id || '').trim();
+    if (!cAt || !uid) return 0;
+    const ref = `${kind}:${itemId}:${cAt}`;
+    const id = mvpPointsId(uid, 'comment', ref);
+    const isTarget = r => !!(r && r.id === id);
+    const cached = mvpPointsLogAll().find(isTarget);
+    const pts = cached ? (Number(cached.points) || 0) : 0;
+    const res = await sb.from('mvp_points_log').delete()
+      .eq('id', id).eq('kind', 'comment').eq('user_id', uid).eq('ref', ref)
+      .select('id');
+    if (res && res.error) { console.warn('mvpRevokeCommentPoint', res.error.message); return 0; }
+    const removed = Array.isArray(res && res.data) ? res.data.length : 0;
+    if (!removed) return 0;
+    /* 로컬 캐시에서도 내려 프로필의 MVP 점수 표시가 바로 반영되게 한다 */
+    if (Array.isArray(__tbl.mvp_points_log)) __tbl.mvp_points_log = __tbl.mvp_points_log.filter(r => !isTarget(r));
+    return pts;
+  } catch (e) { console.warn('mvpRevokeCommentPoint', e); return 0; }
 }
 /* v247·v285: 게시글 — 기본 +3P(하루 3개까지) + 퀘스트(첫 게시글 +3P · 주간 게시글 2개 +10P) · 모임/여행은 기존 +5P 유지 */
 function raidOnPost(kind, row) {
