@@ -4117,7 +4117,7 @@ const ACHIEVEMENTS = [
   /* v229: 21~24번 — 4 × 6 완벽 대칭(24종) */
   { id: 'thumbs_up', no: 21, name: '따봉맨', type: 'tier', thresholds: { bronze: 10, silver: 50, gold: 200 }, cond: '👍 좋아요를 누른 댓글(지금 눌러둔 반응만 · 취소하면 -1) · 브론즈 10개 · 실버 50개 · 골드 200개' },
   { id: 'thumbs_down', no: 22, name: '반골맨', type: 'tier', thresholds: { bronze: 10, silver: 50, gold: 200 }, cond: '👎 나빠요를 누른 댓글(지금 눌러둔 반응만 · 취소하면 -1) · 브론즈 10개 · 실버 50개 · 골드 200개' },
-  { id: 'fate_roulette', no: 23, name: '운명론자', type: 'tier', thresholds: { bronze: 1, silver: 5, gold: 10 }, cond: '🎡 돌림판을 넣어 게시판·모임에 글 작성 · 브론즈 1개 · 실버 5개 · 골드 10개' },
+  { id: 'fate_roulette', no: 23, name: '운명론자', type: 'tier', thresholds: { bronze: 1, silver: 5, gold: 10 }, cond: '🎡 돌림판을 넣어 게시판에 글 작성 · 브론즈 1개 · 실버 5개 · 골드 10개' },
   { id: 'sharp_gaze', no: 24, name: '예리한 시선', type: 'tier', thresholds: { bronze: 10, silver: 25, gold: 50, diamond: 70, prism: 90 }, tierStyles: { diamond: 'master', prism: 'prism' }, tierLabels: { bronze: '브론즈', silver: '실버', gold: '골드', diamond: '로열 퍼플', prism: '프리즘 레전드' }, cond: '성흔 발견 누적 · 브론즈 10개 · 실버 25개 · 골드 50개 · 로열 퍼플 70개 · 프리즘 레전드 90개' }
 ];
 const ACHIEVEMENT_MAP = {};
@@ -4337,8 +4337,8 @@ function achStatsFor(p) {
       if (kind === 'meetups') { st.meetupPost += 1; st.posts += 1; }
       if (kind === 'board' && !isNotice) { st.boardPost += 1; st.posts += 1; }
       if (kind === 'bucket') { st.bucketPost += 1; st.posts += 1; }
-      /* v229: 운명론자 — 돌림판이 들어간 게시판·모임 글(내가 작성) */
-      if ((kind === 'board' || kind === 'meetups') && item.roulette && rouletteModel(item.roulette)) st.roulettePosts += 1;
+      /* v229: 운명론자 — 돌림판이 들어간 게시판 글(내가 작성) */
+      if (kind === 'board' && item.roulette && rouletteModel(item.roulette)) st.roulettePosts += 1;
     }
     if (kind === 'meetups') {
       const rsvp = item.rsvp || {};
@@ -7719,9 +7719,6 @@ function renderMeetups(root) {
       delBtn.onclick = () => { confirmDelete(async () => { await deleteRow('meetups', m.id); }); };
       tools.appendChild(delBtn);
     }
-    /* v227: 돌림판 — 참석 설정(참석 버튼·참석자 칩) 밑 · 카톡 복사 위 */
-    const rlBoxMeet = buildRouletteUI(m, 'meetups');
-    if (rlBoxMeet) card.appendChild(rlBoxMeet);
     bindAccOpenHeader(card, 'meetups', m.id);
     card.appendChild(tools);
     card.appendChild(buildCommentsUI(m, 'meetups'));
@@ -9621,7 +9618,7 @@ function buildUserGuideHTML() {
       ].join(''))}
 
       ${sec('03', '각 탭 활용하기', [
-        row('모임참석', '참석·불참·미정을 버튼으로 체크한다. <b>참석 → 미정 → 대기 → 불참</b> 순으로 자동 정렬된다. 정산 완료와 카톡 요약 복사를 쓸 수 있다. 국내 장소는 <b>네이버지도</b>, 해외는 <b>구글맵</b>(쉼표로 구분하면 각각)으로 열린다.<br>• <b>공정 돌림판</b>: 선택지 <b>2~12개</b>로 장소나 메뉴를 정한다. (<b>참석 설정</b> 아래, <b>카톡 복사</b> 위)'),
+        row('모임참석', '참석·불참·미정을 버튼으로 체크한다. <b>참석 → 미정 → 대기 → 불참</b> 순으로 자동 정렬된다. 정산 완료와 카톡 요약 복사를 쓸 수 있다. 국내 장소는 <b>네이버지도</b>, 해외는 <b>구글맵</b>(쉼표로 구분하면 각각)으로 열린다.'),
         row('여행기록', '다녀온 여행 사진과 후기를 남긴다. 참여 멤버만 <b>1~5점 별점</b>을 매길 수 있고 <b>평균 점수만</b> 공개된다.<br>• <b>여행 모임</b>은 일정이 끝나면 이 <b>여행기록</b> 탭으로 자동으로 옮겨진다.'),
         row('게시판', '글과 사진을 올리고 <b>공개 / 익명 / 복수 선택 투표</b>를 만들 수 있다.<br>• 카테고리는 <b>여행준비 · 모임 후기 · 자유</b> 3가지다.<br>• 투표에서 <b>복수 선택</b>을 켜면 선택지를 <b>2개 이상</b> 고를 수 있다.<br>• <b>공정 돌림판</b>: 선택지 <b>2~12개</b>, 각자 돌려도 <b>똑같은 결과</b>가 나온다.<br>• 접힌 카드에는 투표·돌림판 아이콘이 댓글 수 옆에 표시된다.'),
         row('버킷리스트', '함께 하고 싶은 일을 모으고 <b>하트(좋아요)</b>로 우선순위를 정한다. 내가 누른 하트는 채워진 모양으로 보인다.<br>• 미완료 항목 중 <b>하트 1위</b>는 맨 위에 강조된다. 공동 1위가 여럿이면 상단 <b>전광판</b>이 <b>3.5초마다</b> 번갈아 보여주고, 누르면 그 글로 이동한다.<br>• <b>달성 체크(✓)</b>는 <b>글 작성자와 관리자만</b> 할 수 있다.'),
@@ -11564,7 +11561,6 @@ function openAddMeetupSheet(prefillDate) {
       </div>
     </div>
     <div class="field"><label>메모</label><textarea id="mN" placeholder="하고 싶은 말"></textarea></div>
-    ${rouletteComposerHtml('m')}
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="mS">등록</button></div>
   `, () => {
     const cMeet = document.getElementById('mCatMeetup');
@@ -11608,7 +11604,6 @@ function openAddMeetupSheet(prefillDate) {
     mDInp.onchange = syncMDur;
     mEndInp.onchange = syncMDur;
     syncMDur();
-    const rlComposer = bindRouletteComposer('m');
     let mSubmitting = false;
     document.getElementById('mS').onclick = async () => {
       if (mSubmitting) return;
@@ -11623,8 +11618,6 @@ function openAddMeetupSheet(prefillDate) {
       if (selectedCat === 'trip' && endRaw && endRaw < date) {
         showToast('돌아오는 날짜는 출발일 이후로 선택해 주세요'); return;
       }
-      const rlRes = rlComposer.build();
-      if (!rlRes.ok) { showToast(rlRes.message); if (rlRes.focus) { try { rlRes.focus.focus(); } catch (e) {} } return; }
       const btn = document.getElementById('mS');
       mSubmitting = true;
       btn.disabled = true;
@@ -11639,7 +11632,7 @@ function openAddMeetupSheet(prefillDate) {
           note: document.getElementById('mN').value.trim(),
           author_id: me.id, author_name: me.name,
           rsvp: { [me.name]: 'yes' }, settle: settleObj,
-          ...(rlRes.roulette ? { roulette: rlRes.roulette } : {}),
+          roulette: null,
           comments: [], created_at: Date.now()
         });
         if (newId) { closeSheet(); showToast(selectedCat === 'trip' ? '여행 일정을 등록했어요' : '모임을 등록했어요'); scrollToNewPost(newId); }
