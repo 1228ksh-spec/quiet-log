@@ -100,6 +100,8 @@ module.exports = async (req, res) => {
     const d = recent.filter(m => m.result === '무').length;
     const l = recent.filter(m => m.result === '패').length;
     const last = recent[0];
+    const formArr = recent.slice().reverse().map(m => m.result).filter(Boolean);
+    const formTxt = formArr.length ? formArr.join('') : '';
     let streakCount = 0;
     const firstRes = last && last.result;
     if (firstRes === '승' || firstRes === '패') {
@@ -111,13 +113,15 @@ module.exports = async (req, res) => {
     const streak = streakCount >= 2 ? { type: firstRes, count: streakCount } : null;
     const streakTxt = streak ? ` · ${streak.count}연${streak.type} 중` : '';
     const divName = maxDivision && maxDivision.name ? maxDivision.name : '등급 정보 없음';
-    const recordTxt = recent.length ? `최근 ${recent.length}경기 ${w}승 ${d}무 ${l}패` : '최근 경기 기록 없음';
+    const recordTxt = recent.length
+      ? `최근 ${recent.length}경기 ${w}승 ${d}무 ${l}패${formTxt ? ' ' + formTxt : ''}`
+      : '최근 경기 기록 없음';
     const lastTxt = last ? ` (최근 ${last.score || '-'} ${last.result || ''})` : '';
     const summary = `FC온라인 ${basic.nickname || nickname} · ${divName} · ${recordTxt}${lastTxt}${streakTxt}`;
 
     const body = {
       ok: true, nickname: basic.nickname || nickname, level: basic.level || null,
-      maxDivision, record: { w, d, l, total: recent.length }, streak, recent, summary,
+      maxDivision, record: { w, d, l, total: recent.length }, form: formTxt, streak, recent, summary,
       updatedAt: new Date().toISOString(), source: 'NEXON Open API (2시간 지연)',
     };
     cache.at = Date.now(); cache.body = body;
