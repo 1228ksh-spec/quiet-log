@@ -2773,7 +2773,7 @@ function buildProfileColorPicker(box, opts = {}) {
   const drawColors = () => {
     box.innerHTML = '';
     MEMBER_COLORS.forEach(c => {
-      const owner = members.find(p => p.id !== me.id && p.color === c.hex);
+      const owner = members.find(p => p.id !== me.id && warmColor(p.color) === c.hex);
       const b = document.createElement('button');
       b.type = 'button';
       b.dataset.hex = c.hex;
@@ -2781,7 +2781,7 @@ function buildProfileColorPicker(box, opts = {}) {
       b.setAttribute('aria-label', `대표색 ${c.label}${owner ? ` (${owner.name} 사용 중)` : ''}`);
       const active = pickedColor === c.hex;
       b.style.cssText = `${memberSwatchStyle(c.hex, active)};opacity:${owner ? '0.32' : '1'};cursor:${owner ? 'not-allowed' : 'pointer'}`; /* v199 스와치 */
-      if (owner) b.textContent = owner.name.charAt(0);
+      if (owner) b.textContent = shortName(owner.name).charAt(0);
       else if (active) b.textContent = '✓';
       b.onclick = () => {
         if (owner) { showToast(`${owner.name} 님이 사용 중인 색이에요`); return; }
