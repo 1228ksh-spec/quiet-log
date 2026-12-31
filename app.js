@@ -11741,7 +11741,6 @@ function openAddMeetupSheet(prefillDate) {
           note: document.getElementById('mN').value.trim(),
           author_id: me.id, author_name: me.name,
           rsvp: { [me.name]: 'yes' }, settle: settleObj,
-          roulette: null,
           comments: [], created_at: Date.now()
         });
         if (newId) { closeSheet(); showToast(selectedCat === 'trip' ? '여행 일정을 등록했어요' : '모임을 등록했어요'); scrollToNewPost(newId); }
