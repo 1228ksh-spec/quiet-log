@@ -117,7 +117,7 @@ module.exports = async (req, res) => {
       ? `최근 ${recent.length}경기 ${w}승 ${d}무 ${l}패${formTxt ? ' ' + formTxt : ''}`
       : '최근 경기 기록 없음';
     const lastTxt = last ? ` (최근 ${last.score || '-'} ${last.result || ''})` : '';
-    const summary = `FC온라인 ${basic.nickname || nickname} · ${divName} · ${recordTxt}${lastTxt}${streakTxt}`;
+    const summary = `FC온라인 ${basic.nickname || nickname} · ${divName} · ${recordTxt}${lastTxt}`;
 
     const body = {
       ok: true, nickname: basic.nickname || nickname, level: basic.level || null,
