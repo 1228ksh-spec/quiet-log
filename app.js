@@ -12,6 +12,34 @@ const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
 const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.0.0' : 'v0.9.0.212 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
+/* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
+   · 셸(navigator.clearAppBadge)과 서비스워커(ql-badge-db count=0 + clearAppBadge)를 함께 0으로 맞춘다.
+   · 앱 열기(초기 로드) · focus · pageshow · visibilitychange(visible) · 인앱 푸시 수신 · 알림 탭 진입에서 호출 */
+function clearPushAppBadge() {
+  try {
+    if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  } catch {}
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_BADGE' });
+    }
+  } catch {}
+  /* controller 가 아직 없는 첫 로드·iOS PWA 전환에서도 활성 워커에 직접 전달 */
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+      navigator.serviceWorker.ready.then((reg) => {
+        if (reg && reg.active) reg.active.postMessage({ type: 'CLEAR_BADGE' });
+      }).catch(() => {});
+    }
+  } catch {}
+}
+window.addEventListener('focus', clearPushAppBadge);
+window.addEventListener('pageshow', clearPushAppBadge);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') clearPushAppBadge();
+});
+clearPushAppBadge();
+
 /* v248: 주문서 아이콘 — 192×192 WebP data URI 인라인 (normal 5.1KB · blessed 6.1KB) */
 const RAID_ICON_SCROLL_URI = 'assets/raid/scroll.webp';
 const RAID_ICON_SCROLL_BLESSED_URI = 'assets/raid/scroll-blessed.webp';
@@ -1459,16 +1487,18 @@ function canManage(author, authorId) {
 
 const VAPID_PUBLIC_KEY = 'BJ-9U8-CnDsEW7suhmDv3dz6nP8JHLMkPGdyzRmHQoF7wohjdGIKX6oA2fMqegAuSfduRh0Ub9SWmLtIfvP5yzU';
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js?v=6').then((reg) => {
+  navigator.serviceWorker.register('/sw.js?v=7').then((reg) => {
     try { reg.update(); } catch {}
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', (ev) => {
     if (ev.data && ev.data.type === 'QL_PUSH_RECEIVED') {
       // v200: 앱이 화면에 떠 있을 때 푸시가 오면 짧은 인앱 알림음(백그라운드에서는 OS 알림 소리 그대로)
       if (document.visibilityState === 'visible') playNotifChime();
+      clearPushAppBadge();   /* v115: 보고 있는 화면으로 푸시가 오면 아이콘 배지를 남기지 않는다 */
       return;
     }
     if (ev.data && ev.data.type === 'OPEN_TARGET' && ev.data.url) {
+      clearPushAppBadge();   /* v115: 알림을 눌러 앱으로 들어오면 아이콘 배지 초기화 */
       try {
         const u = new URL(ev.data.url, location.origin);
         const ut = u.searchParams.get('tab');
@@ -20174,6 +20204,8 @@ function raidOpenArena() {
   const _opst = raidGetState();
   if (_opst.boss && !_opst.boss.alive) { try { raidStartVictoryCelebration(); } catch (e) {} }
   else raidStartHitSync();
+  /* v115: 레이드 입장 직후 뒤로가기 가드를 바로 심는다(이미 심겨 있으면 arm()이 그대로 둔다) */
+  try { if (typeof QL_BACK_GUARD !== 'undefined') QL_BACK_GUARD.arm(); } catch (e) {}
   /* v254: 레이드 이벤트 팝업 — 생일 주문서 룰렛(생일 당일 1회) → 티리엘 축복(5/1 수령 창 1회) */
   try { raidEventOnEntry(); } catch (e) { console.warn('raidEventOnEntry', e); }
 }
@@ -20891,9 +20923,9 @@ function raidAwardClear(st, level, lastUid, bossId) {
    · 안드로이드에서만 동작 — iPhone(Safari·standalone PWA 스와이프백)·데스크톱은
      history 를 전혀 건드리지 않는다(v109 #ptrPill · v282 가로 스와이프와 무관).
    · 로그인 화면(#authScreen)·점검 게이트(#qlMaint)·로그아웃 상태에서는 작동하지 않는다.
-   · Chrome 안드로이드의 history manipulation intervention 은 '사용자 제스처 없이'
-     심은 pushState 항목을 뒤로가기에서 건너뛰므로, 가드 항목은 제스처
-     (pointerdown·touchstart·keydown·wheel)나 로그인 직후(활성화 있음)에만 심는다.
+   · Chrome 안드로이드의 history manipulation intervention 을 피하도록 가드 항목은
+     제스처 이벤트(pointerdown·touchstart·keydown·wheel) · 로그인 직후 · 레이드 입장 직후에 심는다.
+   · v115: arm() 의 userActivation 건너뛰기 제거 · 레이드에서 뒤로가기 → 아레나를 닫고 캘린더 탭으로 이동
    ===================================================================== */
 var QL_BACK_GUARD = (function setupAndroidBackGuard() {
   const IS_ANDROID = /Android/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '');
@@ -20917,15 +20949,10 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
   function pushGuard() {
     try { history.pushState(BACK_GUARD_STATE, ''); return true; } catch (e) { return false; }
   }
-  /* 사용자 제스처(=활성화)가 있을 때만 가드 항목을 심는다 */
+  /* v115: userActivation.hasBeenActive 로 건너뛰지 않는다 — PWA·첫 진입·popstate 이후에도 가드가 반드시 심기도록 */
   function arm() {
     if (!guardAllowed()) return false;
     if (isArmed()) return false;
-    let active = true;
-    try {
-      if (navigator.userActivation && typeof navigator.userActivation.hasBeenActive === 'boolean') active = navigator.userActivation.hasBeenActive;
-    } catch (e) {}
-    if (!active) return false;   /* 제스처 없이 심으면 Chrome 이 뒤로가기에서 건너뛴다 → 첫 터치를 기다린다 */
     return pushGuard();
   }
 
@@ -20972,10 +20999,11 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
       } catch (e) { try { closeSheet(); } catch (e2) {} }
       return true;
     }
-    /* 4) 레이드 아레나 (전체 화면) */
+    /* 4) 레이드 아레나 (전체 화면) — 닫고 캘린더 탭으로 돌아간다(v115) */
     const arena = document.getElementById('raidArena');
     if ((document.body && document.body.classList.contains('raid-open')) || isVisible(arena)) {
       try { raidCloseArena(); } catch (e) {}
+      try { if (typeof switchTab === 'function') switchTab('calendar'); } catch (e) {}
       return true;
     }
     /* 5) 그 밖의 열려 있는 [role=dialog|alertdialog][aria-modal=true] — 닫기/취소 버튼을 클릭 */
@@ -21006,7 +21034,10 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
     }
     lastBackAt = now;
     try { showToast(BACK_TOAST); } catch (e) {}
-    pushGuard();
+    /* v115: 안내를 띄운 뒤 즉시 가드를 다시 심는다 — 심지 못했으면 다음 틱에 한 번 더 시도 */
+    if (!pushGuard()) {
+      setTimeout(function () { try { if (guardAllowed() && !isArmed()) pushGuard(); } catch (e) {} }, 0);
+    }
   }
 
   if (IS_ANDROID) {

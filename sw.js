@@ -70,17 +70,20 @@ self.addEventListener('push', (event) => {
     const url = data.url || '/';
     // v200: 앱이 화면에 떠 있으면 인앱 알림음(QL_PUSH_RECEIVED)을 울리도록 알려준다.
     // (백그라운드에서는 이 메시지를 받을 화면이 없으므로 기기 기본 알림·소리만 그대로 울린다)
+    // v115: 화면에 떠 있는 창이 있으면 아이콘 배지를 올리지 않는다(인앱 알림음만) — 배지 카운트도 0으로 맞춘다
+    let hasVisibleClient = false;
     try {
       const clientList = await clients.matchAll({ type: 'window', includeUncontrolled: true });
       clientList.forEach((c) => {
         if (c && (c.visibilityState === 'visible' || c.focused === true) && typeof c.postMessage === 'function') {
+          hasVisibleClient = true;
           try {
             c.postMessage({ type: 'QL_PUSH_RECEIVED', title, body, url, sentAt: data.sentAt || Date.now() });
           } catch {}
         }
       });
     } catch {}
-    const nextCount = (await getBadgeCount()) + 1;
+    const nextCount = hasVisibleClient ? 0 : (await getBadgeCount()) + 1;
     await self.registration.showNotification(title, {
       body,
       icon: '/icon-512.png?v=100',
