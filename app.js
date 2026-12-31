@@ -243,13 +243,27 @@ function formatNoticeBody(rawText, extraRules) {
   return out.join('');
 }
 
-function renderLinkedText(text) {
-  const escaped = esc(text || '');
-  return escaped.split(/(https?:\/\/[^\s<]+)/g).map((part, idx) => {
+function renderLinkedEscaped(escaped) {
+  return String(escaped || '').split(/(https?:\/\/[^\s<]+)/g).map((part, idx) => {
     if (idx % 2 === 1) {
       return `<a href="${part}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:underline;word-break:break-all">${part}</a>`;
     }
     return highlightMemberMentions(part);
+  }).join('');
+}
+function renderLinkedText(text) {
+  return renderLinkedEscaped(esc(text || ''));
+}
+/* v1.0.1: 일반 게시판 글도 상단 고정(packing 에 'pinned') 가능 */
+function isPinnedBoardPost(p) {
+  return Array.isArray(p && p.packing) && p.packing.includes('pinned');
+}
+/* v1.0.1: 게시판 본문 **굵게** 지원 — esc() 로 먼저 이스케이프한 뒤 **...** 만 <strong> 으로 바꾼다(XSS 안전) */
+function renderBoardBody(text) {
+  const escaped = esc(text || '');
+  return escaped.split(/(\*\*[^*\n]+\*\*)/g).map(seg => {
+    const bm = /^\*\*([^*\n]+)\*\*$/.exec(seg);
+    return bm ? `<strong>${renderLinkedEscaped(bm[1])}</strong>` : renderLinkedEscaped(seg);
   }).join('');
 }
 
@@ -8387,7 +8401,9 @@ function renderBoard(root) {
     root.appendChild(emptyCard(`'${boardFilter}' 카테고리에 아직 글이 없어요.`));
     return;
   }
-  const pgBoard = paginateItems('board', items);
+  /* v1.0.1: 상단 고정(pinned) 글은 현재 페이지와 무관하게 페이지네이션 전 전체 글 기준으로 맨 위에 고정 */
+  const orderedItems = items.slice().sort((a, b) => (isPinnedBoardPost(b) ? 1 : 0) - (isPinnedBoardPost(a) ? 1 : 0));
+  const pgBoard = paginateItems('board', orderedItems);
   pgBoard.items.forEach(p => {
     if (!accIsOpen('board', p.id)) { list.appendChild(buildAccClosedCard('board', p)); return; }
     const card = document.createElement('article');
@@ -8402,9 +8418,9 @@ function renderBoard(root) {
             <span>${esc(p.date || '')}</span>
           </div>
         </div>
-        <div class="item-head-right"><span class="${boardTagBadgeClass(p.tag)}">${esc(boardTagLabel(p.tag))}</span></div>
+        <div class="item-head-right">${isPinnedBoardPost(p) ? '<span class="badge ochre" style="font-weight:800">고정</span>' : ''}<span class="${boardTagBadgeClass(p.tag)}">${esc(boardTagLabel(p.tag))}</span></div>
       </div>
-      ${p.body ? `<p class="item-body">${renderLinkedText(p.body)}</p>${buildYtPreviewStack(p.body)}` : ''}
+      ${p.body ? `<p class="item-body">${renderBoardBody(p.body)}</p>${buildYtPreviewStack(p.body)}` : ''}
     `;
     const bStrip = buildPhotoStrip(p.photos);
     if (bStrip) card.appendChild(bStrip);
@@ -14938,7 +14954,7 @@ function buildAccClosedCard(tab, item) {
     if (Array.isArray(item.pollOptions) && item.pollOptions.length) meta.push('<span class="acc-ico" title="투표 있음" aria-label="투표 있음">📊</span>');
     if (rouletteModel(item.roulette)) meta.push('<span class="acc-ico" title="돌림판 있음" aria-label="돌림판 있음">🎡</span>');
     meta.push(accPhotoMark(item));
-    side = `<span class="${boardTagBadgeClass(item.tag)}">${esc(boardTagLabel(item.tag))}</span>`;
+    side = `${isPinnedBoardPost(item) ? '<span class="badge ochre" style="font-weight:800;margin-right:4px">고정</span>' : ''}<span class="${boardTagBadgeClass(item.tag)}">${esc(boardTagLabel(item.tag))}</span>`;
   } else if (tab === 'bucket') {
     meta.push(`<span>제안 · ${esc(displayAuthor(item.author, item.author_id))}</span>`);
     if (cc) meta.push(`<span class="acc-meta-piece"><svg class="glyph-ico" aria-hidden="true"><use href="#glyph-chat"></use></svg>${cc}</span>`);
