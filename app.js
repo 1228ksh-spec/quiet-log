@@ -12577,7 +12577,9 @@ function eggSaveSecretDoor(sd) {
   return eggGlobalPut(row);
 }
 function eggStateFromRow(row) {
-  const eggs = Array.isArray(row && row.easter_eggs) ? row.easter_eggs.map(Number).filter(n => Number.isFinite(n) && EGG_MAP[n]) : [];
+  /* v114: 2027년(테스트 기간)에는 '아듀 2026!'(98)가 유효하지 않다 — 오픈 전 준비·공지 글로 잘못 찍힌 98은 읽을 때부터 제외해 기존 탭 메모리에서도 자동 정리(2028년부터는 정상 유지) */
+  const adieu2026Void = achNow().getFullYear() - 1 < 2027;
+  const eggs = Array.isArray(row && row.easter_eggs) ? row.easter_eggs.map(Number).filter(n => Number.isFinite(n) && EGG_MAP[n] && !(n === 98 && adieu2026Void)) : [];
   const prog = (row && row.easter_egg_progress && typeof row.easter_egg_progress === 'object' && !Array.isArray(row.easter_egg_progress)) ? row.easter_egg_progress : {};
   return { eggs: Array.from(new Set(eggs)).sort((a, b) => a - b), prog };
 }
