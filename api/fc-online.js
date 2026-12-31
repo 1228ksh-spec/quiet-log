@@ -3,6 +3,8 @@
 // - 환경변수 NEXON_FCONLINE_API_KEY (NEXON Open API > 마이페이지에서 발급; 코드/저장소에 키를 두지 않는다)
 // - 응답은 엣지(CDN)에 10분 캐시: Cache-Control: s-maxage=600, stale-while-revalidate=60
 // - 넥슨 오픈 API는 2시간 지연 반영이며, 개발 한도는 초당 5건·하루 1,000건
+// - 초당 5건 제한 대응: 모든 호출을 300ms 간격으로 줄 세우고(pacing), 429·5xx는 450ms*(n+1) 백오프로 재시도한다.
+// - 일부 경기 상세가 실패한 부분 응답은 s-maxage=30으로만 짧게 캐시한다(10분 캐시 금지)
 const NEXON_BASE = 'https://open.api.nexon.com';
 const DEFAULT_NICK = '소비에트피의숙청';
 const MATCH_TYPE_OFFICIAL = 50; // 공식경기 1vs1
@@ -11,8 +13,21 @@ const DIVISION_META_URL = NEXON_BASE + '/static/fconline/meta/division.json';
 
 // 웜 람다 메모리에 마지막 성공 응답을 둬서, 업스트림 429/한도 초과 시에도 마지막 요약을 돌려준다.
 const g = globalThis;
-g.__qlFcCache = g.__qlFcCache || { at: 0, body: null, divisionMeta: null };
+g.__qlFcCache = g.__qlFcCache || { at: 0, body: null, divisionMeta: null, lastReqAt: 0 };
 const cache = g.__qlFcCache;
+
+// 넥슨 개발 키는 초당 5건 제한 → 요청 시작 간격을 300ms(최대 ~3.3건/초)로 벌려 429를 원천 차단한다.
+// (웜 람다 메모리에 마지막 요청 시각을 둬서 동시 호출끼리도 간격이 겹치지 않게 한다.)
+const REQ_GAP_MS = 300;
+
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
+async function pace() {
+  const now = Date.now();
+  const slot = Math.max(now, (cache.lastReqAt || 0) + REQ_GAP_MS);
+  cache.lastReqAt = slot;
+  if (slot > now) await sleep(slot - now);
+}
 
 async function getJson(url, key) {
   const r = await fetch(url, { headers: { 'x-nxopen-api-key': key, Accept: 'application/json' } });
@@ -23,6 +38,24 @@ async function getJson(url, key) {
     throw err;
   }
   return r.json();
+}
+
+// 429(초당 제한)와 일시적 5xx·네트워크 오류는 450ms*(시도+1) 후 재시도한다. 그 밖의 오류는 바로 던진다.
+async function getJsonWithRetry(url, key, retries = 2) {
+  let lastErr;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    await pace();
+    try {
+      return await getJson(url, key);
+    } catch (e) {
+      lastErr = e;
+      const st = e && e.status;
+      const retryable = st === 429 || (st >= 500 && st < 600) || st == null;
+      if (!retryable || attempt === retries) throw e;
+      await sleep(450 * (attempt + 1));
+    }
+  }
+  throw lastErr;
 }
 
 async function divisionMeta() {
@@ -56,14 +89,15 @@ module.exports = async (req, res) => {
     res.end(JSON.stringify(body));
   };
   try {
-    const idInfo = await getJson(`${NEXON_BASE}/fconline/v1/id?nickname=${encodeURIComponent(nickname)}`, key);
+    const idInfo = await getJsonWithRetry(`${NEXON_BASE}/fconline/v1/id?nickname=${encodeURIComponent(nickname)}`, key);
     const ouid = idInfo && idInfo.ouid;
     if (!ouid) return json(404, { ok: false, error: 'player_not_found' });
 
+    let matchIdsFailed = false;
     const [basic, maxDivs, matchIds, divMap] = await Promise.all([
-      getJson(`${NEXON_BASE}/fconline/v1/user/basic?ouid=${encodeURIComponent(ouid)}`, key).catch(() => ({})),
-      getJson(`${NEXON_BASE}/fconline/v1/user/maxdivision?ouid=${encodeURIComponent(ouid)}`, key).catch(() => []),
-      getJson(`${NEXON_BASE}/fconline/v1/user/match?ouid=${encodeURIComponent(ouid)}&matchtype=${MATCH_TYPE_OFFICIAL}&limit=${RECENT_N}`, key).catch(() => []),
+      getJsonWithRetry(`${NEXON_BASE}/fconline/v1/user/basic?ouid=${encodeURIComponent(ouid)}`, key).catch(() => ({})),
+      getJsonWithRetry(`${NEXON_BASE}/fconline/v1/user/maxdivision?ouid=${encodeURIComponent(ouid)}`, key).catch(() => []),
+      getJsonWithRetry(`${NEXON_BASE}/fconline/v1/user/match?ouid=${encodeURIComponent(ouid)}&matchtype=${MATCH_TYPE_OFFICIAL}&limit=${RECENT_N}`, key).catch(() => { matchIdsFailed = true; return []; }),
       divisionMeta(),
     ]);
 
@@ -76,8 +110,9 @@ module.exports = async (req, res) => {
     } : null;
 
     const ids = Array.isArray(matchIds) ? matchIds.slice(0, RECENT_N) : [];
+    // pace()가 모든 요청 시작을 300ms 간격으로 줄 세우므로, 5건을 한꺼번에 걸어도 초당 5건을 넘지 않는다.
     const details = await Promise.all(ids.map(id =>
-      getJson(`${NEXON_BASE}/fconline/v1/match-detail?matchid=${encodeURIComponent(id)}`, key).catch(() => null)));
+      getJsonWithRetry(`${NEXON_BASE}/fconline/v1/match-detail?matchid=${encodeURIComponent(id)}`, key).catch(() => null)));
 
     const recent = [];
     details.forEach(d => {
@@ -124,7 +159,14 @@ module.exports = async (req, res) => {
       maxDivision, record: { w, d, l, total: recent.length }, form: formTxt, streak, recent, summary,
       updatedAt: new Date().toISOString(), source: 'NEXON Open API (2시간 지연)',
     };
-    cache.at = Date.now(); cache.body = body;
+    // 일부 경기 상세를 재시도 후에도 못 받았으면(또는 경기 목록 조회 실패) 깨진 부분 응답을 10분간 캐시하지 않는다.
+    const partial = matchIdsFailed || (ids.length > 0 && recent.length < ids.length);
+    if (partial) {
+      res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60');
+      if (!cache.body) { cache.at = Date.now(); cache.body = body; }
+    } else {
+      cache.at = Date.now(); cache.body = body;
+    }
     return json(200, body);
   } catch (e) {
     if (cache.body) return json(200, Object.assign({}, cache.body, { stale: true }));
