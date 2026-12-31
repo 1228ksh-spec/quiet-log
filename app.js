@@ -826,6 +826,7 @@ async function enterApp(user) {
   myEmail = user.email || '';
   document.getElementById('authScreen').hidden = true;
   document.getElementById('appShell').hidden = false;
+  try { QL_BACK_GUARD.arm(); } catch (e) {}   /* v112: 안드로이드 뒤로가기 가드 — 로그인(제스처) 직후 바로 심는다 */
   __tbl.profiles = [prof];
   seenTabs = {};
   await refreshAll(false);
@@ -20878,4 +20879,138 @@ function raidAwardClear(st, level, lastUid, bossId) {
   });
   /* v236: 14장 포즈 WebP(data URI) 부팅 직후 백그라운드 프리로드 → 포즈 스왑 깜빡임 0 */
   try { setTimeout(function () { raidPreloadPoses(); }, 260); } catch (e) {}
+})();
+
+/* =====================================================================
+   v112: 📱 갤럭시(안드로이드) 뒤로가기 가드
+   · 시트·팝업·레이드 아레나가 열려 있으면 뒤로가기로 '그 창부터' 닫는다.
+   · 메인 화면에서는 '한 번 더 누르면 종료됩니다' 토스트(2초 안에 다시 누르면 종료).
+   · 안드로이드에서만 동작 — iPhone(Safari·standalone PWA 스와이프백)·데스크톱은
+     history 를 전혀 건드리지 않는다(v109 #ptrPill · v282 가로 스와이프와 무관).
+   · 로그인 화면(#authScreen)·점검 게이트(#qlMaint)·로그아웃 상태에서는 작동하지 않는다.
+   · Chrome 안드로이드의 history manipulation intervention 은 '사용자 제스처 없이'
+     심은 pushState 항목을 뒤로가기에서 건너뛰므로, 가드 항목은 제스처
+     (pointerdown·touchstart·keydown·wheel)나 로그인 직후(활성화 있음)에만 심는다.
+   ===================================================================== */
+var QL_BACK_GUARD = (function setupAndroidBackGuard() {
+  const IS_ANDROID = /Android/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '');
+  const BACK_GUARD_STATE = { qlGuard: true };
+  const BACK_EXIT_WINDOW_MS = 2000;
+  const BACK_TOAST = '한 번 더 누르면 종료됩니다';
+  let lastBackAt = 0;   /* 메인 화면에서 '종료 안내'를 띄운 마지막 시각 */
+
+  function guardAllowed() {
+    if (!IS_ANDROID) return false;
+    const shell = document.getElementById('appShell');
+    if (!shell || shell.hidden) return false;
+    if (document.getElementById('qlMaint')) return false;
+    const auth = document.getElementById('authScreen');
+    if (auth && !auth.hidden) return false;
+    return !!me;
+  }
+  function isArmed() {
+    try { return !!(history.state && history.state.qlGuard === true); } catch (e) { return false; }
+  }
+  function pushGuard() {
+    try { history.pushState(BACK_GUARD_STATE, ''); return true; } catch (e) { return false; }
+  }
+  /* 사용자 제스처(=활성화)가 있을 때만 가드 항목을 심는다 */
+  function arm() {
+    if (!guardAllowed()) return false;
+    if (isArmed()) return false;
+    let active = true;
+    try {
+      if (navigator.userActivation && typeof navigator.userActivation.hasBeenActive === 'boolean') active = navigator.userActivation.hasBeenActive;
+    } catch (e) {}
+    if (!active) return false;   /* 제스처 없이 심으면 Chrome 이 뒤로가기에서 건너뛴다 → 첫 터치를 기다린다 */
+    return pushGuard();
+  }
+
+  function isVisible(el) {
+    if (!el || el.hidden) return false;
+    try { if (el.getClientRects && el.getClientRects().length === 0) return false; } catch (e) {}
+    return true;
+  }
+  /* 열려 있는 가장 위 레이어를 하나만 닫는다. 닫았으면 true */
+  function closeTopOverlay() {
+    /* 1) 레이드 안쪽 모달 — 겹칠 수 있는 순서(제련 결과 → 생일 룰렛 → 티리엘 → 주문서 확인) */
+    const enhRes = document.getElementById('raidEnhResultModal');
+    if (isVisible(enhRes)) { try { raidCloseEnhResult(); } catch (e) {} return true; }
+    const bday = document.getElementById('raidBdayBd');
+    if (isVisible(bday)) { try { raidCloseBdayPopup(); } catch (e) {} return true; }
+    const tyrael = document.getElementById('raidTyraelBd');
+    if (isVisible(tyrael)) { try { raidCloseTyraelPopup(); } catch (e) {} return true; }
+    const rconf = document.getElementById('raidConfirm');
+    if (isVisible(rconf)) { try { raidCloseConfirm(); } catch (e) {} return true; }
+    /* 2) body에 붙는 커스텀 팝업·다이얼로그 */
+    const avpick = document.getElementById('avatarPickerModal');
+    if (avpick) { try { closeAvatarPickerModal(); } catch (e) { try { avpick.remove(); } catch (e2) {} } return true; }
+    const featMax = document.getElementById('achFeatMaxBd');
+    if (featMax) {
+      const okBtn = featMax.querySelector ? featMax.querySelector('#achFeatMaxOk') : null;
+      if (okBtn) { try { okBtn.click(); return true; } catch (e) {} }
+      try { featMax.remove(); } catch (e) {}
+      try { _achFeatMaxOpen = false; } catch (e) {}
+      return true;
+    }
+    const dontPress = document.getElementById('dontPressBd');
+    if (dontPress) {   /* 정식 버튼(예/아니오)은 이스터에그 보상을 주므로, 뒤로가기는 보상 없이 닫는다 */
+      try { dontPress.remove(); _dontPressOpen = false; } catch (e) {}
+      return true;
+    }
+    const arcModal = document.getElementById('arcModalBd');
+    if (arcModal) { try { closeArcanaPopup(); } catch (e) { try { arcModal.remove(); } catch (e2) {} } return true; }
+    /* 3) 시트 — 시상식 팝업은 '본 것' 처리(dismiss)를 거쳐야 다음에 다시 안 뜬다 */
+    const sb = document.getElementById('sheetBackdrop');
+    if (sb && sb.classList.contains('open')) {
+      try {
+        if (awardPopupShowing) dismissBadgeAwardPopup(awardPopupId);
+        else closeSheet();
+      } catch (e) { try { closeSheet(); } catch (e2) {} }
+      return true;
+    }
+    /* 4) 레이드 아레나 (전체 화면) */
+    const arena = document.getElementById('raidArena');
+    if ((document.body && document.body.classList.contains('raid-open')) || isVisible(arena)) {
+      try { raidCloseArena(); } catch (e) {}
+      return true;
+    }
+    /* 5) 그 밖의 열려 있는 [role=dialog|alertdialog][aria-modal=true] — 닫기/취소 버튼을 클릭 */
+    const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]');
+    for (let i = dialogs.length - 1; i >= 0; i--) {
+      const d = dialogs[i];
+      if (!d || !isVisible(d)) continue;
+      const btn = d.querySelector ? d.querySelector('[data-close], .icon-pill, [aria-label="닫기"]') : null;
+      if (btn) { try { btn.click(); return true; } catch (e) {} }
+      if (d.parentNode) { try { d.parentNode.removeChild(d); return true; } catch (e) {} }
+    }
+    return false;
+  }
+
+  function onPopState() {
+    if (!guardAllowed()) return;   /* 로그인 전·점검 게이트·iPhone/데스크톱: history 를 건드리지 않는다 */
+    if (closeTopOverlay()) {
+      /* 창을 하나 닫았으면 다음 뒤로가기를 위해 가드를 다시 심는다 */
+      lastBackAt = 0;
+      pushGuard();
+      return;
+    }
+    const now = Date.now();
+    if (lastBackAt && (now - lastBackAt) < BACK_EXIT_WINDOW_MS) {
+      /* 2초 안에 한 번 더 → 종료 허용: 가드를 다시 심지 않고 브라우저가 나가게 둔다 */
+      lastBackAt = 0;
+      return;
+    }
+    lastBackAt = now;
+    try { showToast(BACK_TOAST); } catch (e) {}
+    pushGuard();
+  }
+
+  if (IS_ANDROID) {
+    ['pointerdown', 'touchstart', 'keydown', 'wheel'].forEach(function (ev) {
+      try { window.addEventListener(ev, arm, { capture: true, passive: true }); } catch (e) { window.addEventListener(ev, arm, true); }
+    });
+    window.addEventListener('popstate', onPopState);
+  }
+  return { arm: arm, closeTopOverlay: closeTopOverlay, isArmed: isArmed, onPopState: onPopState };
 })();
