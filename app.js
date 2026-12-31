@@ -646,6 +646,30 @@ function shortName(full) {
   return s;
 }
 
+/* v103: 회원 표시 순서 고정 — 재원 → 선구 → 승우 → 정태 → 성우 → 수호 → 영진
+   (아직 가입하지 않은 예정자 이름까지 포함해 두어, 가입하면 자동으로 제자리에 들어간다. 미등록 회원은 뒤에 가나다순) */
+const MEMBER_SORT_ORDER = ['재원', '선구', '승우', '정태', '성우', '수호', '영진'];
+function memberSortKey(nameOrObj) {
+  const raw = (nameOrObj && typeof nameOrObj === 'object') ? (nameOrObj.full_name || nameOrObj.name || '') : nameOrObj;
+  const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, '');
+  if (!s) return 999;
+  const last2 = s.length >= 2 ? s.slice(-2) : s;
+  const idx = MEMBER_SORT_ORDER.findIndex(t => s === t || last2 === t);
+  return idx >= 0 ? idx : 999;
+}
+function compareMembers(a, b) {
+  const ka = memberSortKey(a), kb = memberSortKey(b);
+  if (ka !== kb) return ka - kb;
+  const nameOf = (x) => String((x && typeof x === 'object') ? (x.full_name || x.name || '') : (x || '')).trim();
+  return nameOf(a).localeCompare(nameOf(b), 'ko');
+}
+function sortedMembers(list) {
+  return (Array.isArray(list) ? list.slice() : []).sort(compareMembers);
+}
+function sortedMemberNames(list) {
+  return sortedMembers(list).map(p => (p && typeof p === 'object') ? p.name : p);
+}
+
 function normBday(v) {
   let s = (v || '').trim().replace(/[./\s]/g, '-');
   if (/^\d{4}$/.test(s)) s = s.slice(0, 2) + '-' + s.slice(2);
@@ -1743,7 +1767,7 @@ function myBdayMMDD() { return bdayMMDDOf(me); }
 function isTodayMyBirthday() { return !!me && !!myBdayMMDD() && myBdayMMDD() === todayMMDD(); }
 function todayBirthdayMembers() {
   const mmdd = todayMMDD();
-  return (members || []).filter(p => bdayMMDDOf(p) === mmdd);
+  return (members || []).filter(p => bdayMMDDOf(p) === mmdd).slice().sort(compareMembers);
 }
 function bdayMsgsToMe() {
   if (!me) return [];
@@ -2249,7 +2273,7 @@ function checkBirthdayPopup() {
   const mmdd = today.slice(5);
   const seenKey = `ql_bday_seen_${me.id}`;
   if (loadLS(seenKey, '') === today) return;
-  const bdayMembers = members.filter(p => bdayMMDDOf(p) === mmdd);
+  const bdayMembers = members.filter(p => bdayMMDDOf(p) === mmdd).slice().sort(compareMembers);
   if (!bdayMembers.length) return;
   const isMyBday = bdayMembers.some(p => p.id === me.id);
   const otherTargets = bdayMembers.filter(p => p.id !== me.id);
@@ -6764,7 +6788,7 @@ function buildCommentsUI(item, kind) {
       if (!p || !p.id || !p.name || (me && p.id === me.id)) return false;
       const sh = shortName(p.name);
       return !q || sh.toLowerCase().includes(q) || String(p.name).toLowerCase().includes(q);
-    });
+    }).slice().sort(compareMembers);
     if (!candidates.length) { hideMentionBar(); return; }
     mentionBar.innerHTML = '';
     candidates.forEach(p => {
@@ -7520,7 +7544,7 @@ function renderHeaderAndNav() {
 
   const sideM = document.getElementById('sideMembers');
   sideM.innerHTML = '';
-  members.forEach(p => {
+  sortedMembers(members).forEach(p => {
     const el = document.createElement('div');
     el.className = 'side-member-btn' + (p.id === me.id ? ' active' : '');
     el.innerHTML = `<span style="display:flex;align-items:center;gap:8px"><span class="avatar">${esc(p.name.charAt(0))}</span>${esc(p.name)}${p.role === 'admin' ? ' <span class="badge" style="padding:1px 6px;font-size:10px">관리자</span>' : ''}</span>${p.id === me.id ? '<span class="badge blue">나</span>' : ''}`;
@@ -7628,7 +7652,7 @@ function renderMeetups(root) {
     /* v277: 참석/미정/대기/불참 상태별 묶음 행 — 상태 라벨 + 멤버 이름 칩 (정렬·클릭 동작 그대로) */
     const attBox = card.querySelector('.attendees');
     attBox.classList.add('att-groups');
-    const names = members.length ? members.map(p => p.name) : [me.name];
+    const names = members.length ? sortedMemberNames(members) : [me.name];
     const stOfName = (n) => rsvp[n] || (dInfo.isPast ? 'no' : '');
     [{ k: 'yes', label: '참석' }, { k: 'maybe', label: '미정' }, { k: '', label: '대기' }, { k: 'no', label: '불참' }].forEach(g => {
       const groupNames = names.filter(n => stOfName(n) === g.k);
@@ -7768,7 +7792,7 @@ function getMeetupTripDates(m) {
 function renderCalendar(root) {
   const filterRow = document.createElement('div');
   filterRow.className = 'cat-chips cal-chips'; /* v214: 전체 + 멤버 7명 = 아이폰에서도 1줄 */
-  ['전체', ...members.map(p => p.name)].forEach(name => {
+  ['전체', ...sortedMemberNames(members)].forEach(name => {
     const b = document.createElement('button');
     b.className = 'cat-chip cal-chip' + (calMemberFilter === name ? ' on' : '');
     b.textContent = name;
@@ -7830,7 +7854,8 @@ function renderCalendar(root) {
   const normalMeetups = filteredMeetups.filter(m => !isTripMeetup(m));
 
   const filteredBirthdays = Object.entries(memberBirthdays)
-    .filter(([name, md]) => md && (calMemberFilter === '전체' || calMemberFilter === name));
+    .filter(([name, md]) => md && (calMemberFilter === '전체' || calMemberFilter === name))
+    .sort((a, b) => compareMembers(a[0], b[0]));
 
   const shiftDateStr = (ymd, delta) => {
     const [yy, mm, dd] = ymd.split('-').map(Number);
@@ -8313,7 +8338,7 @@ function renderTrips(root) {
     `;
     const attRow = document.createElement('div');
     attRow.className = 'attendees';
-    const allNames = members.length ? members.map(p => p.name) : [me.name];
+    const allNames = members.length ? sortedMemberNames(members) : [me.name];
     const joinedSet = new Set(validTripMembers);
     const sortedTripNames = allNames.slice().sort((a, b) => (joinedSet.has(a) ? 0 : 1) - (joinedSet.has(b) ? 0 : 1));
     sortedTripNames.forEach(n => {
@@ -11161,7 +11186,7 @@ function openMyInfoSheet() {
     }
     const adminList = document.getElementById('adminMemberList');
     if (adminList && isAdmin()) {
-      const others = members.filter(p => p.id !== me.id);
+      const others = members.filter(p => p.id !== me.id).slice().sort(compareMembers);
       if (!others.length) {
         adminList.innerHTML = '<div class="item-meta" style="margin:0">아직 다른 가입 멤버가 없어요.</div>';
       } else {
@@ -11250,7 +11275,7 @@ function openMyInfoSheet() {
             });
           };
           const meEntry = members.find(p => p.id === me.id);
-          const btnMiniCss = 'flex-shrink:0;white-space:nowrap;padding:0 8px;min-height:28px;font-size:11.5px';
+          const btnMiniCss = 'flex-shrink:0;white-space:nowrap;padding:0 6px;min-height:28px;font-size:11px';
           if (meEntry) {
             const myRow = document.createElement('div');
             myRow.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:10px;background:var(--accent-soft)';
@@ -11263,7 +11288,7 @@ function openMyInfoSheet() {
               : '';
             myTop.innerHTML = `<span style="font-size:13px;font-weight:700;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(meEntry.full_name || meEntry.name)} <span style="font-size:11px;color:var(--accent)">(나)</span>${myPushBadge}</span>`;
             const myBtnGrp = document.createElement('div');
-            myBtnGrp.style.cssText = 'display:flex;align-items:center;gap:4px;flex-shrink:0';
+            myBtnGrp.style.cssText = 'display:flex;align-items:center;gap:3px;flex-wrap:wrap;justify-content:flex-start;min-width:0';
             const myNickBtn = document.createElement('button');
             myNickBtn.className = 'mini-btn';
             myNickBtn.style.cssText = btnMiniCss;
@@ -11282,8 +11307,8 @@ function openMyInfoSheet() {
             myAchBtn.textContent = '업적';
             myAchBtn.onclick = () => openMemberAchievementsAdmin(meEntry);
             myBtnGrp.appendChild(myAchBtn);
-            myTop.appendChild(myBtnGrp);
             myRow.appendChild(myTop);
+            myRow.appendChild(myBtnGrp);
             if (meEntry.nickname) {
               const myNickLine = document.createElement('div');
               myNickLine.style.cssText = 'font-size:11.5px;color:var(--quiet);line-height:1.4;word-break:break-word';
@@ -11295,16 +11320,17 @@ function openMyInfoSheet() {
           others.forEach(p => {
             const row = document.createElement('div');
             row.style.cssText = 'display:flex;flex-direction:column;gap:5px;padding:8px 10px;border-radius:10px;background:var(--card)';
+            /* v103: 이름·별명 줄과 버튼 줄을 세로로 분리 — 390px에서도 이름이 잘리지 않게 */
             const topLine = document.createElement('div');
-            topLine.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap';
+            topLine.style.cssText = 'display:flex;align-items:center;gap:6px;min-width:0;width:100%';
             const pushBadge = pushSet
               ? (pushSet.has(p.id)
                 ? '<span style="font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:#DCFCE7;color:#15803D;margin-left:3px">🔔</span>'
                 : '<span style="font-size:11px;padding:1px 6px;border-radius:999px;background:var(--fill);color:var(--muted);margin-left:3px">🔕</span>')
               : '';
-            topLine.innerHTML = `<span style="font-size:13px;font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.full_name || p.name)}${p.birthday_mmdd ? ` <span style="color:var(--muted);font-weight:500;font-size:12px">(${esc(p.birthday_mmdd)})</span>` : ''}${pushBadge}</span>`;
+            topLine.innerHTML = `<span style="font-size:13.5px;font-weight:700;white-space:nowrap">${esc(p.full_name || p.name)}${p.birthday_mmdd ? ` <span style="color:var(--muted);font-weight:500;font-size:12px">(${esc(p.birthday_mmdd)})</span>` : ''}${pushBadge}</span>`;
             const btnGrp = document.createElement('div');
-            btnGrp.style.cssText = 'display:flex;align-items:center;gap:4px;flex-shrink:1;flex-wrap:wrap;justify-content:flex-end;min-width:0;max-width:100%';
+            btnGrp.style.cssText = 'display:flex;align-items:center;gap:3px;flex-wrap:wrap;justify-content:flex-start;min-width:0;width:100%';
             const renBtn = document.createElement('button');
             renBtn.className = 'mini-btn';
             renBtn.style.cssText = btnMiniCss;
@@ -11402,7 +11428,6 @@ function openMyInfoSheet() {
               });
             };
             btnGrp.appendChild(warnBtn);
-            topLine.appendChild(btnGrp);
             row.appendChild(topLine);
             if (p.nickname) {
               const nickLine = document.createElement('div');
@@ -11410,6 +11435,7 @@ function openMyInfoSheet() {
               nickLine.textContent = `🏷️ ${p.nickname}`;
               row.appendChild(nickLine);
             }
+            row.appendChild(btnGrp);
             adminList.appendChild(row);
           });
         };
@@ -11628,7 +11654,7 @@ function openAddMeetupSheet(prefillDate) {
 function openAddTripSheet() {
   const photos = [];
   const selectedMembers = new Set([me.name]);
-  const names = members.length ? members.map(p => p.name) : [me.name];
+  const names = members.length ? sortedMemberNames(members) : [me.name];
   openSheet(`
     <div class="sheet-head"><h3 class="sheet-title">여행기록 남기기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>여행 제목</label><input id="tT" placeholder="예: 삿포로 3박 4일"></div>
@@ -11976,7 +12002,7 @@ function openEditTripSheet(t) {
   const keptUrls = [...(t.photos || [])];
   const newPhotos = [];
   const selectedMembers = new Set(Array.isArray(t.members) ? t.members : []);
-  const names = members.length ? members.map(p => p.name) : [me.name];
+  const names = members.length ? sortedMemberNames(members) : [me.name];
   const initEndDate = (() => {
     const base = t.date || '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) return '';
@@ -20061,7 +20087,7 @@ function openBossDexSheet(viewUid) {
     const clearRows = clears.length
       ? clears.slice(0, 8).map(c => '<div class="boss-dex-clear"><b>' + raidLevelLabel(c.level) + ' 토벌</b><em>' + esc(historyFormatDate(c.at)) + '</em> · 🏆 딜링도르 ' + esc(c.dealingName || raidMemberName(c.dealingBy)) + ' · ⚔️ 최후의 일격 ' + esc((c.lastHitBy ? raidMemberName(c.lastHitBy) : '') || c.lastHitName || '') + '</div>').join('')
       : '<div class="boss-dex-empty">아직 토벌 기록이 없어요 — 첫 ' + esc(bdef.name) + bdef.josa.reul + ' 함께 잡아 보세요! ⚔️</div>';
-    const memChips = (members || []).map(p => '<button type="button" class="' + (p.id === curUid ? 'is-on' : '') + '" data-boss-mem="' + esc(p.id) + '" aria-pressed="' + (p.id === curUid ? 'true' : 'false') + '">' + esc(p.name) + (p.id === meId ? ' · 나' : '') + '</button>').join('');
+    const memChips = sortedMembers(members).map(p => '<button type="button" class="' + (p.id === curUid ? 'is-on' : '') + '" data-boss-mem="' + esc(p.id) + '" aria-pressed="' + (p.id === curUid ? 'true' : 'false') + '">' + esc(p.name) + (p.id === meId ? ' · 나' : '') + '</button>').join('');
     /* v236: 보스 도감 → 컬렉터블 「보스 카드」 — maxClearedLv(0~4)에 따라 일러스트·카드 테두리 연출이 격상 */
     const maxClr = Math.max(0, Math.min(RAID_BOSS_MAX_LV, Number(d.maxLevel) || 0));
     const dexBadge = raidDexLvBadge(maxClr);
