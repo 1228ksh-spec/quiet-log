@@ -7,6 +7,13 @@
 (function () {
   var unlockAt = new Date('2027-01-01T00:00:00+09:00').getTime();
   if (Date.now() >= unlockAt) return;
+  /* 관리자 미리보기: ?preview=suho2027 로 한 번 열면 그 탭(sessionStorage) 안에서만 게이트를 건너뛴다 */
+  var qlPreview = new URLSearchParams(location.search).get('preview') === 'suho2027';
+  try {
+    if (qlPreview) sessionStorage.setItem('ql_preview', '1');
+    else qlPreview = sessionStorage.getItem('ql_preview') === '1';
+  } catch (e) {}
+  if (qlPreview) return;
   var root = document.documentElement;
   root.style.overflow = 'hidden';
   root.style.background = '#F7F3EC';
