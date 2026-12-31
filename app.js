@@ -14955,6 +14955,7 @@ function eggAdieuCheck() {
   if (!me) return 0;
   const now = achNow();
   const lastYear = now.getFullYear() - 1;
+  if (lastYear < 2027) return 0; /* v113: 2026년은 테스트 기간 — 오픈 전 공지·준비 글(2026-12-31)로 '아듀 2026!'이 잘못 지급되지 않도록 차단. 2027-12-31 마지막 기록은 2028-01에 '아듀 2027!'로 정상 지급 */
   let best = null;
   eggAllItems().forEach(({ item }) => {
     const t = Number(item.createdAt || item.created_at) || 0;
