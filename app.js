@@ -9470,6 +9470,111 @@ function tabSwipePlayMain(keyframes, opts) {
   window.addEventListener('blur', () => { if (g) { const gg = g; g = null; cancelDragFrame(); if (gg.trackingH) snapBack(gg, gg.lastX - gg.sx); } });
 })();
 
+/* v109: 당겨서 새로고침 (#ptrPill) — 화면 최상단에서 세로로 당기면 현재 탭을 유지한 채 전체 새로고침 (iOS standalone PWA · 모바일 Safari) */
+(function setupPullToRefresh() {
+  const ptr = document.getElementById('ptrPill');
+  if (!ptr) return;
+  const PTR = { startSlop: 16, threshold: 82, maxDist: 80, restTransform: 'translate(-50%, -60px)' };
+  let g = null;                 /* { sx, sy, axis: null|'v', dy } */
+
+  const atTop = () => ((window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0) <= 0);
+  function elementVisible(el) {
+    if (!el || el.hidden) return false;
+    try { if (el.getClientRects && el.getClientRects().length === 0) return false; } catch (e) {}
+    return true;
+  }
+  function overlayOpen() {
+    const app = document.getElementById('appShell');
+    if (!app || app.hidden) return true;
+    const auth = document.getElementById('authScreen');
+    if (auth && !auth.hidden) return true;
+    if (document.getElementById('qlMaint')) return true;
+    const sb = document.getElementById('sheetBackdrop');
+    if (sb && sb.classList.contains('open')) return true;
+    const arena = document.getElementById('raidArena');
+    if (arena && !arena.hidden) return true;
+    if (document.body && document.body.classList.contains('raid-open')) return true;
+    /* 확인·이벤트·결과 팝업 등 열려 있는 모달 위에서는 당겨서 새로고침을 쓰지 않는다 */
+    const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+    for (let i = 0; i < dialogs.length; i++) {
+      if (dialogs[i].id === 'raidArena') continue;
+      if (elementVisible(dialogs[i])) return true;
+    }
+    return false;
+  }
+  function blockedTarget(target) {
+    if (!target || !target.closest) return false;
+    if (target.closest('input, textarea, select, [contenteditable="true"], [data-no-tab-swipe], .mobile-tabs, .raid-arena, .photo-strip, .comment-photo-strip, .chips-scroll')) return true;
+    /* 가로 스크롤이 실제로 있는 캐러셀 안에서는 세로 당김을 가로채지 않는다 */
+    let el = target;
+    while (el && el !== document.body && el.nodeType === 1) {
+      try {
+        if (el.scrollWidth > el.clientWidth + 4) {
+          const ox = window.getComputedStyle(el).overflowX;
+          if (ox === 'auto' || ox === 'scroll') return true;
+        }
+      } catch (e) {}
+      el = el.parentElement;
+    }
+    return false;
+  }
+  function hidePill() {
+    ptr.classList.remove('show');
+    ptr.style.transform = PTR.restTransform;
+  }
+  function cancel() { g = null; hidePill(); }
+
+  window.addEventListener('touchstart', (e) => {
+    if (!e.touches || e.touches.length !== 1) { if (g) cancel(); return; }
+    if (!atTop() || overlayOpen() || blockedTarget(e.target)) { g = null; return; }
+    const t = e.touches[0];
+    g = { sx: t.clientX, sy: t.clientY, axis: null, dy: 0 };
+  }, { passive: true });
+
+  window.addEventListener('touchmove', (e) => {
+    if (!g) return;
+    if (!e.touches || e.touches.length !== 1) { cancel(); return; }
+    const t = e.touches[0];
+    const dx = t.clientX - g.sx;
+    const dy = t.clientY - g.sy;
+    if (!g.axis) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      /* v282 가로 스와이프 탭 전환과 양립: 세로 당김이 가로보다 확실히 우세할 때만 시작하고, 가로가 우세하면 양보 */
+      if (dy > 0 && Math.abs(dy) > Math.abs(dx) * 1.15) g.axis = 'v';
+      else if (Math.abs(dx) > Math.abs(dy)) { g = null; hidePill(); return; }
+      else return;
+    }
+    if (!atTop()) { cancel(); return; }   /* 당기는 도중 스크롤이 움직이면 취소 */
+    /* 도중에 가로가 우세해지면 v282 가로 스와이프 탭 전환에 양보 */
+    if (Math.abs(dx) > Math.abs(dy)) { g = null; hidePill(); return; }
+    g.dy = dy;
+    if (dy > PTR.startSlop) {
+      const dist = Math.min(dy - PTR.startSlop, PTR.maxDist);
+      ptr.classList.add('show');
+      ptr.style.transform = 'translate(-50%, ' + Math.round(dist * 0.55 - 10) + 'px)';
+      ptr.textContent = dy > PTR.threshold ? '↻ 놓으면 새로고침!' : '↻ 당겨서 새로고침';
+    } else {
+      ptr.classList.remove('show');
+    }
+  }, { passive: true });
+
+  function finish(cancelled) {
+    if (!g) return;
+    const gg = g; g = null;
+    const shouldRefresh = !cancelled && gg.axis === 'v' && gg.dy > PTR.threshold && atTop();
+    hidePill();
+    if (!shouldRefresh) return;
+    ptr.textContent = '↻ 새로고침 중…';
+    ptr.classList.add('show');
+    ptr.style.transform = 'translate(-50%, 0px)';
+    try { sessionStorage.setItem(LS_PREFIX + 'last_tab', currentTab); } catch (e) {}
+    location.reload();
+  }
+  window.addEventListener('touchend', () => finish(false), { passive: true });
+  window.addEventListener('touchcancel', () => finish(true), { passive: true });
+  window.addEventListener('blur', () => { if (g) cancel(); });
+})();
+
 window.addEventListener('focus', maybeBackgroundRefresh);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybeBackgroundRefresh(); });
 function maybeBackgroundRefresh() {
