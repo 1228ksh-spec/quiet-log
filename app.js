@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.18' : 'v0.9.0.214 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.19' : 'v0.9.0.214 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -7562,8 +7562,13 @@ function ncTabItemsOf(tab) {
   if (tab === 'bucket') return Array.isArray(bucket) ? bucket : [];
   return [];
 }
+/* v1.1.19: 알림함에서 특정 글을 눌러 그 탭으로 이동한 렌더에서는 노출 카드 자동 읽음(dwell)을 1회 건너뛴다(누른 글만 읽음 처리).
+   '💬 새 댓글 N' 표시(pill)는 그대로 붙여 어떤 글이 새 댓글인지 보여 준다. */
+let ncSkipAutoReadOnce = false;
 function ncSetupCommentObserver() {
   ncTeardownCommentObserver();
+  const holdDwell = ncSkipAutoReadOnce;
+  ncSkipAutoReadOnce = false;
   if (!me || document.visibilityState !== 'visible') return;
   if (typeof IntersectionObserver === 'undefined') return;
   const tab = currentTab;
@@ -7600,6 +7605,7 @@ function ncSetupCommentObserver() {
   };
   _ncObs = new IntersectionObserver((entries) => {
     if (document.visibilityState !== 'visible' || currentTab !== tab) { ncTeardownCommentObserver(); return; }
+    if (holdDwell) return;   /* v1.1.19: 알림함에서 누른 글만 읽음 처리 — 이번 렌더의 노출 카드는 자동으로 읽지 않는다 */
     entries.forEach(en => {
       const el = en.target;
       const id = String(el.dataset.itemId || '');
@@ -7768,7 +7774,9 @@ function openNewCommentsSheet() {
         if (!m) return;
         closeSheet();
         currentTab = 'meetups';
-        markTabSeen('meetups');
+        /* v1.1.19: 일정으로 이동만 한다 — 탭 전체 last_seen(markTabSeen)을 올리지 않아 모임 탭의 다른 NEW·알림을 유지한다 */
+        pendingTabSeenSkip = 'meetups';
+        ncSkipAutoReadOnce = true;
         pendingFocusItemId = m.id;
         renderAll();
       };
@@ -7781,7 +7789,10 @@ function openNewCommentsSheet() {
         markItemCommentsSeen(entry.tab, entry.item.id);
         if (entry.tab === 'notices') expandedNotices[entry.item.id] = true;
         currentTab = entry.tab;
-        markTabSeen(entry.tab);
+        /* v1.1.19: 누른 글의 새 댓글만 읽음 처리한다 — 탭 전체 markTabSeen 과 노출 카드 자동 읽음을 건너뛰어
+           같은 탭의 다른 안 읽은 글의 NEW·알림 개수를 그대로 유지한다 */
+        pendingTabSeenSkip = entry.tab;
+        ncSkipAutoReadOnce = true;
         pendingFocusItemId = entry.item.id;
         renderAll();
       };
@@ -9809,13 +9820,18 @@ function renderBucket(root) {
 }
 
 /* ---------- render all / tabs ---------- */
+/* v1.1.19: 알림함에서 글·일정을 눌러 이동한 직후의 renderAll 1회는 현재 탭 markTabSeen 을 건너뛴다 */
+let pendingTabSeenSkip = '';
 function renderAll() {
   if (!me) return;
   try { closeCommentActionPopup(); } catch (e) {}
   try { if (bucketTickerTimer) { clearInterval(bucketTickerTimer); bucketTickerTimer = null; } } catch (e) {} /* v267: 전광판 순환 타이머 정리 */
   // Whatever route showed this tab (tab click, swipe, notification sheet, restore),
   // showing it counts as accessing it → clear its NEW / comment badges immediately.
-  if (document.visibilityState === 'visible' && !document.getElementById('appShell').hidden) markTabSeen(currentTab);
+  // v1.1.19: 단, 알림함에서 누른 글·일정으로 이동한 렌더 1회는 예외(누른 항목만 읽음 처리).
+  const skipTabSeen = (pendingTabSeenSkip === currentTab);
+  pendingTabSeenSkip = '';
+  if (!skipTabSeen && document.visibilityState === 'visible' && !document.getElementById('appShell').hidden) markTabSeen(currentTab);
   renderHeaderAndNav();
   renderNotice();
   const main = document.getElementById('mainArea');
