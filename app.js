@@ -2,14 +2,14 @@
 /* v256: 게시판 「모임 후기」 카테고리 추가 · 설정 알림 3종(@멘션 · 새 글 · 일반 댓글) 개별 ON/OFF */
 const SUPABASE_URL = 'https://trfuisdwiegeklfsdvfc.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_DIjH6l0vetYPFw4lC0tUjA_sSshFoDj';
-const BOARD_CATEGORIES = ['여행준비', '모임 후기', '자유']; /* v267: '여행'→'여행준비' 이름 변경 · '모임' 카테고리 삭제 (기존 글은 그대로 보존) */
+const BOARD_CATEGORIES = ['자유', '모임 후기', '여행준비']; /* v267: '여행'→'여행준비' 이름 변경 · '모임' 카테고리 삭제 (기존 글은 그대로 보존) · v1.1.24: 자유 → 모임 후기 → 여행준비 순서 */
 const LEGACY_BOARD_TAG_MAP = { '여행': '여행준비' }; /* v267: 예전 '여행' 글은 '여행준비'로 표시·필터 매칭 (저장값은 건드리지 않음) */
 const boardTagLabel = (tag) => LEGACY_BOARD_TAG_MAP[tag] || tag || '자유';
 const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagLabel(tag) === filter);
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.23' : 'v0.9.0.215 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.24' : 'v0.9.0.215 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -10610,7 +10610,7 @@ function buildUserGuideHTML() {
       ${sec('03', '각 탭 활용하기', [
         row('모임참석', '참석·불참·미정을 버튼으로 체크한다. <b>참석 → 미정 → 대기 → 불참</b> 순으로 자동 정렬된다. 정산 완료와 카톡 요약 복사를 쓸 수 있다. 국내 장소는 <b>네이버지도</b>, 해외는 <b>구글맵</b>(쉼표로 구분하면 각각)으로 열린다.'),
         row('여행기록', '다녀온 여행 사진과 후기를 남긴다. 참여 멤버만 <b>1~5점 별점</b>을 매길 수 있고 <b>평균 점수만</b> 공개된다.<br>• <b>여행 모임</b>은 일정이 끝나면 이 <b>여행기록</b> 탭으로 자동으로 옮겨진다.'),
-        row('게시판', '글과 사진을 올리고 <b>공개 / 익명 / 복수 선택 투표</b>를 만들 수 있다.<br>• 카테고리는 <b>여행준비 · 모임 후기 · 자유</b> 3가지다.<br>• 투표에서 <b>복수 선택</b>을 켜면 선택지를 <b>2개 이상</b> 고를 수 있다.<br>• <b>공정 돌림판</b>: 선택지 <b>2~12개</b>, 각자 돌려도 <b>똑같은 결과</b>가 나온다.<br>• 접힌 카드에는 투표·돌림판 아이콘이 댓글 수 옆에 표시된다.'),
+        row('게시판', '글과 사진을 올리고 <b>공개 / 익명 / 복수 선택 투표</b>를 만들 수 있다.<br>• 카테고리는 <b>자유 · 모임 후기 · 여행준비</b> 3가지다.<br>• 투표에서 <b>복수 선택</b>을 켜면 선택지를 <b>2개 이상</b> 고를 수 있다.<br>• <b>공정 돌림판</b>: 선택지 <b>2~12개</b>, 각자 돌려도 <b>똑같은 결과</b>가 나온다.<br>• 접힌 카드에는 투표·돌림판 아이콘이 댓글 수 옆에 표시된다.'),
         row('버킷리스트', '함께 하고 싶은 일을 모으고 <b>하트(좋아요)</b>로 우선순위를 정한다. 내가 누른 하트는 채워진 모양으로 보인다.<br>• 미완료 항목 중 <b>하트 1위</b>는 맨 위에 강조된다. 공동 1위가 여럿이면 상단 <b>전광판</b>이 <b>3.5초마다</b> 번갈아 보여주고, 누르면 그 글로 이동한다.<br>• <b>달성 체크(✓)</b>는 <b>글 작성자와 관리자만</b> 할 수 있다.'),
         row('공지사항', '계속 참고할 글을 모아 둔다. 제목을 누르면 본문이 펼쳐지고, 중요 공지는 상단 카드로 이동한다.')
       ].join(''))}
