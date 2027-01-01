@@ -845,6 +845,8 @@ html.dark .cal-span.meetup { background: rgba(99, 102, 241, 0.28); color: #C7D2F
 }
 html, body { touch-action: manipulation; }
 .field textarea { min-height: 84px; resize: vertical; }
+/* v1.1.9: 글 본문 입력창 — 기본 160px(약 6~7줄), 화면 높이 50%까지 자동 확장 */
+.field textarea.ta-body { min-height: 160px; max-height: 50vh; line-height: 1.55; overflow-y: auto; }
 .field input:focus, .field textarea:focus { border-color: var(--accent); }
 .sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .ghost-btn { min-height: 40px; padding: 0 14px; border-radius: 999px; background: var(--fill); font-size: 13px; font-weight: 600; }
@@ -5257,6 +5259,6 @@ html.dark #appShell .badge.bt-meet { background:#382E1E; color:#DFBE82; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=124"></script>
+<script src="app.js?v=125"></script>
 </body>
 </html>

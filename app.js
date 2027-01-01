@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.8' : 'v0.9.0.213 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.9' : 'v0.9.0.213 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -647,6 +647,16 @@ function showBdayBonusToast(msg) {
 
 const backdrop = document.getElementById('sheetBackdrop');
 const sheet = document.getElementById('sheetContent');
+/* v1.1.9: 글 본문 textarea 자동 확장 — 최소 160px, 화면 높이의 50% 상한 · 그 이상은 내부 스크롤 */
+function autoGrowTextarea(el) {
+  if (!el || el.tagName !== 'TEXTAREA') return;
+  el.style.height = 'auto';
+  el.style.height = Math.min(Math.max(el.scrollHeight, 160), Math.round(window.innerHeight * 0.5)) + 'px';
+}
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t && t.classList && t.classList.contains('ta-body')) autoGrowTextarea(t);
+});
 function openSheet(html, onBind) {
   sheet.className = 'sheet';
   try { sheet.dataset.sheetKind = ''; } catch (e) {}
@@ -655,6 +665,7 @@ function openSheet(html, onBind) {
   backdrop.classList.add('open');
   sheet.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', closeSheet));
   if (onBind) onBind();
+  sheet.querySelectorAll('textarea.ta-body').forEach(autoGrowTextarea);
 }
 function closeSheet() {
   const wasOpen = backdrop.classList.contains('open');
@@ -671,6 +682,7 @@ function closeSheet() {
   if (wasOpen && me && !awardPopupShowing) setTimeout(() => { checkBadgeAwardPopup(); }, 240);
 }
 backdrop.addEventListener('click', e => { if (e.target === backdrop) { if (awardPopupShowing) dismissBadgeAwardPopup(awardPopupId); else closeSheet(); } });
+window.addEventListener('resize', () => { if (backdrop.classList.contains('open')) sheet.querySelectorAll('textarea.ta-body').forEach(autoGrowTextarea); });
 
 /* ---------- auth helpers ---------- */
 function shortName(full) {
@@ -9466,7 +9478,7 @@ function openAddNoticePostSheet() {
     <div class="sheet-head"><h3 class="sheet-title">📌 공지사항 올리기</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div style="padding:9px 11px;border-radius:10px;background:var(--accent-soft);border:1px solid var(--border);color:#B45309;font-size:12px;font-weight:700;line-height:1.45;margin-bottom:4px">ℹ️ 장난 글·도배는 삼가. 공지사항은 관리자가 수정·삭제 가능.</div>
     <div class="field"><label>제목</label><input id="npT" placeholder="예: 공유 사진 클라우드 주소"></div>
-    <div class="field"><label>내용 (링크를 넣으면 자동으로 눌리는 주소가 돼요)</label><textarea id="npB" placeholder="예: https://...&#10;비밀번호나 사용 방법 등"></textarea></div>
+    <div class="field"><label>내용 (링크를 넣으면 자동으로 눌리는 주소가 돼요)</label><textarea id="npB" class="ta-body" placeholder="예: https://...&#10;비밀번호나 사용 방법 등"></textarea></div>
     <div class="field">
       <label>사진 첨부 (선택, 최대 4장)</label>
       <label class="upload-label"><svg class="glyph"><use href="#glyph-image"></use></svg>사진 고르기<input id="npPh" type="file" accept="image/*" multiple style="display:none"></label>
@@ -12301,7 +12313,7 @@ function openAddMeetupSheet(prefillDate) {
         <a id="mPMap" href="https://map.naver.com/p/" target="_blank" rel="noopener" style="flex-shrink:0;color:var(--accent);font-weight:700;text-decoration:none;display:none">지도 확인 ↗</a>
       </div>
     </div>
-    <div class="field"><label>메모</label><textarea id="mN" placeholder="하고 싶은 말"></textarea></div>
+    <div class="field"><label>메모</label><textarea id="mN" class="ta-body" placeholder="하고 싶은 말"></textarea></div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="mS">등록</button></div>
   `, () => {
     const cMeet = document.getElementById('mCatMeetup');
@@ -12396,7 +12408,7 @@ function openAddTripSheet() {
     <div class="field"><label>장소</label><input id="tP" placeholder="예: 강원도 강릉"></div>
     <div class="field"><label>참여 인원</label><div class="attendees" id="tMembersPick"></div></div>
     <div class="field"><label>경비 메모 (선택)</label><input id="tB" placeholder="예: 1인당 12만원"></div>
-    <div class="field"><label>후기</label><textarea id="tBd" placeholder="여행에서 기억에 남는 일"></textarea></div>
+    <div class="field"><label>후기</label><textarea id="tBd" class="ta-body" placeholder="여행에서 기억에 남는 일"></textarea></div>
     <div class="field">
       <label>사진 첨부 (최대 4장)</label>
       <label class="upload-label"><svg class="glyph"><use href="#glyph-image"></use></svg>사진 고르기<input id="tPh" type="file" accept="image/*" multiple style="display:none"></label>
@@ -12488,7 +12500,7 @@ function openAddBoardSheet() {
       <div class="cat-chips" id="pCatChips"></div>
     </div>
     <div class="field"><label>제목</label><input id="pT" placeholder="예: 1월 여행 날짜 고르자"></div>
-    <div class="field"><label>내용</label><textarea id="pB" placeholder="의견이나 후보를 적어 주세요"></textarea></div>
+    <div class="field"><label>내용</label><textarea id="pB" class="ta-body" placeholder="의견이나 후보를 적어 주세요"></textarea></div>
     <div class="field">
       <label>사진 첨부 (선택, 최대 4장)</label>
       <label class="upload-label"><svg class="glyph"><use href="#glyph-image"></use></svg>사진 고르기<input id="pPh" type="file" accept="image/*" multiple style="display:none"></label>
@@ -12593,7 +12605,7 @@ function openAddBucketSheet() {
     <div class="sheet-head"><h3 class="sheet-title">버킷리스트 추가</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>카테고리 선택</label><div class="cat-chips" id="bCatChips"></div></div>
     <div class="field"><label>하고 싶은 것 / 가고 싶은 곳</label><input id="bT" placeholder="예: 삿포로 눈축제 가기"></div>
-    <div class="field"><label>내용 (선택)</label><textarea id="bB" placeholder="왜 가고 싶은지, 참고할 내용 등"></textarea></div>
+    <div class="field"><label>내용 (선택)</label><textarea id="bB" class="ta-body" placeholder="왜 가고 싶은지, 참고할 내용 등"></textarea></div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="bS">등록</button></div>
   `, () => {
     const chipsBox = document.getElementById('bCatChips');
@@ -12657,7 +12669,7 @@ function openEditMeetupSheet(m) {
         <a id="emPMap" href="https://map.naver.com/p/" target="_blank" rel="noopener" style="flex-shrink:0;color:var(--accent);font-weight:700;text-decoration:none;display:none">지도 확인 ↗</a>
       </div>
     </div>
-    <div class="field"><label>메모</label><textarea id="emN">${esc(m.note || '')}</textarea></div>
+    <div class="field"><label>메모</label><textarea id="emN" class="ta-body">${esc(m.note || '')}</textarea></div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="emS">저장</button></div>
   `, () => {
     const cMeet = document.getElementById('emCatMeetup');
@@ -12754,7 +12766,7 @@ function openEditTripSheet(t) {
     <div class="field"><label>장소</label><input id="etP" value="${esc(t.place || '')}"></div>
     <div class="field"><label>참여 인원</label><div class="attendees" id="etMembersPick"></div></div>
     <div class="field"><label>경비 메모 (선택)</label><input id="etB" value="${esc(t.budget || '')}"></div>
-    <div class="field"><label>후기</label><textarea id="etBd">${esc(t.body || '')}</textarea></div>
+    <div class="field"><label>후기</label><textarea id="etBd" class="ta-body">${esc(t.body || '')}</textarea></div>
     <div class="field">
       <label>기존 사진</label>
       <div class="photo-preview-row" id="etOldPrev"></div>
@@ -12786,7 +12798,7 @@ function openEditTripSheet(t) {
       keptUrls.forEach((u, idx) => {
         const wrap = document.createElement('div');
         wrap.className = 'photo-preview-wrap';
-        wrap.innerHTML = `<img src="${esc(u)}"><button type="button" title="제거">×</button>`;
+        wrap.innerHTML = `<img src="${esc(u)}"><button type="button" class="photo-remove" title="제거" aria-label="기존 사진 빼기">×</button>`;
         wrap.querySelector('button').onclick = () => { keptUrls.splice(idx, 1); drawOld(); };
         oldBox.appendChild(wrap);
       });
@@ -12851,7 +12863,7 @@ function openEditBoardSheet(p) {
     <div class="sheet-head"><h3 class="sheet-title">${isNoticePost ? '공지사항 수정' : '게시글 수정'}</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     ${isNoticePost ? '' : '<div class="field"><label>카테고리 선택</label><div class="cat-chips" id="epCatChips"></div></div>'}
     <div class="field"><label>제목</label><input id="epT" value="${esc(p.title)}"></div>
-    <div class="field"><label>내용</label><textarea id="epB">${esc(p.body || '')}</textarea></div>
+    <div class="field"><label>내용</label><textarea id="epB" class="ta-body">${esc(p.body || '')}</textarea></div>
     <div class="field">
       <label>기존 사진</label>
       <div class="photo-preview-row" id="epOldPrev"></div>
@@ -12913,7 +12925,7 @@ function openEditBoardSheet(p) {
       keptUrls.forEach((u, idx) => {
         const wrap = document.createElement('div');
         wrap.className = 'photo-preview-wrap';
-        wrap.innerHTML = `<img src="${esc(u)}"><button type="button" title="제거">×</button>`;
+        wrap.innerHTML = `<img src="${esc(u)}"><button type="button" class="photo-remove" title="제거" aria-label="기존 사진 빼기">×</button>`;
         wrap.querySelector('button').onclick = () => { keptUrls.splice(idx, 1); drawOld(); };
         oldBox.appendChild(wrap);
       });
@@ -12979,7 +12991,7 @@ function openEditBucketSheet(b) {
     <div class="sheet-head"><h3 class="sheet-title">버킷리스트 수정</h3><button class="icon-pill" data-close><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
     <div class="field"><label>카테고리 선택</label><div class="cat-chips" id="ebCatChips"></div></div>
     <div class="field"><label>하고 싶은 것 / 가고 싶은 곳</label><input id="ebT" value="${esc(b.title)}"></div>
-    <div class="field"><label>내용 (선택)</label><textarea id="ebB">${esc(b.body || '')}</textarea></div>
+    <div class="field"><label>내용 (선택)</label><textarea id="ebB" class="ta-body">${esc(b.body || '')}</textarea></div>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="ebS">저장</button></div>
   `, () => {
     const chipsBox = document.getElementById('ebCatChips');
