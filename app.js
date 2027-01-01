@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.16' : 'v0.9.0.214 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.17' : 'v0.9.0.214 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -21783,14 +21783,20 @@ function raidAwardClear(st, level, lastUid, bossId) {
    · v1.1.16: 2초 내 2번 토스트 → 종료 확인 팝업(좌측 확인 · 우측 취소).
      · 팝업은 closeTopOverlay() 에서 먼저 처리(뒤로가기·ESC), 중복 생성 금지.
      · 확인: 팝업 닫고 window.close() 시도 + history.back(), 종료 중 재-arm 금지(exitingApp).
+   · v1.1.17: 확인 1회에 바로 종료 — 쌓인 가드 칸(guardDepth)을 정확히 추적해 한 번에 history.go(-steps).
+     · pushGuard() 마다 id 를 붙여 guardIds 스택에 쌓고, popstate 의 history.state(qlGuard·id) 로 guardDepth 를 되맞춘다.
+     · 취소는 이미 가드 위(isArmed)면 다시 쌓지 않는다 — 가드가 겹겹이 남아 한 번 더 눌러야 꺼지던 원인 제거.
+     · 확인: steps = guardDepth + 1(가드 전부 + Quiet Log 본문 1칸), history.length-1 로 클램프해 history.go(-steps).
    ===================================================================== */
 var QL_BACK_GUARD = (function setupAndroidBackGuard() {
   const IS_ANDROID = /Android/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '');
-  const BACK_GUARD_STATE = { qlGuard: true };
   const EXIT_CONFIRM_MSG = 'Quiet Log을 종료할까요?';
   let rearmOnNextGesture = false;   /* v1.1.15: 종료 안내 뒤 다음 사용자 터치에서 제스처 가드를 다시 심는다 */
   let exitingApp = false;   /* v1.1.16: 확인으로 종료 중 — popstate 에서 다시 가드를 심거나 팝업을 띄우지 않는다 */
   let exitSecondBackDone = false;
+  let guardDepth = 0;   /* v1.1.17: 지금 히스토리 위에 남아 있는 우리 가드 항목 수 */
+  let guardSeq = 0;
+  const guardIds = [];   /* 가드 항목 id 스택 — 뒤로/앞으로 이동 뒤 guardDepth 를 정확히 되맞춘다 */
 
   function guardAllowed() {
     if (!IS_ANDROID) return false;
@@ -21805,7 +21811,29 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
     try { return !!(history.state && history.state.qlGuard === true); } catch (e) { return false; }
   }
   function pushGuard() {
-    try { history.pushState(BACK_GUARD_STATE, ''); return true; } catch (e) { return false; }
+    const id = ++guardSeq;
+    try { history.pushState({ qlGuard: true, id: id }, ''); } catch (e) { return false; }
+    guardIds.push(id);
+    guardDepth = guardIds.length;
+    return true;
+  }
+  /* v1.1.17: popstate 로 도착한 history.state 를 기준으로 쌓인 가드 칸 수를 다시 맞춘다.
+     · qlGuard 항목이면 그 id 까지만 남아 있다 → guardDepth = 스택 길이
+     · 본문(base) 항목이면 그 위의 가드는 전부 지나왔다 → guardDepth = 0 */
+  function syncGuardDepth() {
+    let st = null;
+    try { st = history.state; } catch (e) {}
+    if (st && st.qlGuard === true) {
+      if (typeof st.id === 'number') {
+        const idx = guardIds.indexOf(st.id);
+        if (idx >= 0) { guardIds.length = idx + 1; guardDepth = guardIds.length; return; }
+        guardIds.length = 1; guardIds[0] = st.id; guardDepth = 1; return;
+      }
+      guardDepth = Math.max(1, guardDepth);
+      return;
+    }
+    guardIds.length = 0;
+    guardDepth = 0;
   }
   function userGestureActive() {
     try { return !!(navigator.userActivation && navigator.userActivation.isActive); } catch (e) { return false; }
@@ -21860,16 +21888,21 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
     rearmOnNextGesture = false;
     exitSecondBackDone = false;
     closeExitConfirm();
-    if (guardAllowed()) pushGuard();   /* v1.1.16: 팝업을 닫은 뒤 다음 뒤로가기를 다시 막는다(제스처 안이면 새 가드 항목) */
+    /* v1.1.17: 이미 가드 위(isArmed)면 다시 쌓지 않는다 — 가드가 겹겹이 남아 한 번 더 눌러야 꺼지던 원인 제거 */
+    if (guardAllowed() && !isArmed()) pushGuard();
   }
   function confirmExitApp() {
-    rearmOnNextGesture = false;
+    /* v1.1.17: 사용자가 '확인'을 누른 클릭 제스처 안에서 곧바로 — 쌓인 가드 전부 + 본문 1칸을 한 번에 벗어난다 */
     exitingApp = true;
-    exitSecondBackDone = false;
+    rearmOnNextGesture = false;
+    exitSecondBackDone = true;
     closeExitConfirm();
     try { window.close(); } catch (e) {}   /* PWA·스크립트로 열린 창이면 즉시 닫힌다 */
-    /* 탭이 닫히지 않으면 history.back() 으로 앱을 벗어난다 */
-    try { history.back(); } catch (e) { try { history.go(-1); } catch (e2) {} }
+    try { syncGuardDepth(); } catch (e) {}
+    let steps = Math.max(1, guardDepth + 1);
+    /* 존재하지 않는 음수 인덱스로 가는 go() 는 Chrome 이 무시하므로 history.length-1 로 클램프 */
+    try { steps = Math.min(steps, Math.max(1, (history.length || 1) - 1)); } catch (e) {}
+    try { history.go(-steps); } catch (e) { try { history.back(); } catch (e2) {} }
   }
 
   function isVisible(el) {
@@ -21938,13 +21971,9 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
 
   function onPopState() {
     if (!guardAllowed()) return;   /* 로그인 전·점검 게이트·iPhone/데스크톱: history 를 건드리지 않는다 */
+    syncGuardDepth();   /* v1.1.17: 도착한 history.state 기준으로 쌓인 가드 칸 수를 되맞춘다 */
     if (exitingApp) {
-      /* v1.1.16: 확인으로 종료 중 — 첫 back 은 방금 심은 가드 항목을 지나 문서 진입 항목에 닿는다.
-         그 항목에서 한 번 더 back 해야 실제로 앱을 벗어나므로 한 번만 더 시도하고, 팝업·가드는 만들지 않는다 */
-      if (!exitSecondBackDone) {
-        exitSecondBackDone = true;
-        try { history.back(); } catch (e) {}
-      }
+      /* v1.1.17: 확인은 history.go(-steps) 로 한 번에 벗어난다 — 종료 중 popstate 에서는 아무것도 하지 않는다 */
       return;
     }
     if (closeTopOverlay()) {
@@ -21974,5 +22003,5 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
       cancelExitConfirm();
     }, true);
   }
-  return { arm: arm, armInGesture: armInGesture, closeTopOverlay: closeTopOverlay, isArmed: isArmed, onPopState: onPopState, isRearmPending: function () { return rearmOnNextGesture; }, isExiting: function () { return exitingApp; } };
+  return { arm: arm, armInGesture: armInGesture, closeTopOverlay: closeTopOverlay, isArmed: isArmed, onPopState: onPopState, isRearmPending: function () { return rearmOnNextGesture; }, isExiting: function () { return exitingApp; }, getGuardDepth: function () { return guardDepth; } };
 })();
