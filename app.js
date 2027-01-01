@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.4' : 'v0.9.0.212 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.5' : 'v0.9.0.212 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -470,12 +470,14 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 
-/* v1.1.4: profiles PATCH 화이트리스트 — authenticated UPDATE 권한이 실DB에서 확인된 컬럼만.
-   role · created_at · nickname · pending_alert · id · boss_decor · bossDecorLevelByBoss 는 권한 없음(42501 403)이라 절대 보내지 않는다. */
+/* v1.1.5: profiles PATCH 화이트리스트 — authenticated UPDATE 권한이 실DB에서 확인된 컬럼만.
+   role · created_at · nickname · pending_alert · id 는 권한 없음(42501 403)이라 절대 보내지 않는다.
+   v1.1.5: 보스 장식 4컬럼(boss_decor · bossDecorLevelByBoss · dealingWinsByBoss · finishingWinsByBoss)은
+   SQL 30에서 authenticated GRANT UPDATE를 열어(또는 컬럼을 추가해) 저장이 가능해졌다. */
 const PROFILE_UPDATE_COLS = ['name','birthday_mmdd','birth_year','color','avatar_url','show_birthday','phone','email',
   'badges','featured_badge_id','showcase_badge_ids','achievements','achievements_revoked','featured_achievements',
   'easter_eggs','easter_egg_progress','last_login_date','attendance_days','current_streak','streak','max_streak',
-  'night_days','last_night_date'];
+  'night_days','last_night_date','boss_decor','bossDecorLevelByBoss','dealingWinsByBoss','finishingWinsByBoss'];
 const __tbl = { badge_awards: [], mvp_points_log: [], mvp_history: [], easter_egg_global: [], profiles: [], board_posts: [], tab_reads: [], birthday_messages: [] };
 let __tblChain = Promise.resolve();
 
