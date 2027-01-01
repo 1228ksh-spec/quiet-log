@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.19' : 'v0.9.0.214 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.20' : 'v0.9.0.214 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -4255,6 +4255,7 @@ function openMemberProfile(memberId, fallbackName) {
 }
 
 async function compressAvatarBlob(file) {
+  file = await ensureDecodableImageFile(file);
   const src = await compressImageBlob(file, 1024, 0.85);
   const objUrl = URL.createObjectURL(src);
   try {
@@ -6909,10 +6910,11 @@ function buildCommentsUI(item, kind) {
     try {
       for (const f of take) {
         try {
-          const blob = await compressImageBlob(f, 720, 0.65);
+          const srcFile = await ensureDecodableImageFile(f);
+          const blob = await compressImageBlob(srcFile, 720, 0.65);
           cur.push({ blob, preview: URL.createObjectURL(blob), url: '' });
         } catch (e) {
-          showToast('사진을 처리하지 못했어요: ' + (e && e.message ? e.message : '다시 시도해 주세요'));
+          showToast((e && e.qlHeic) ? e.message : ('사진을 처리하지 못했어요: ' + (e && e.message ? e.message : '다시 시도해 주세요')));
         }
       }
     } finally {
@@ -10411,7 +10413,89 @@ function maybeBackgroundRefresh() {
 }
 
 /* ---------- photos ---------- */
+/* v1.1.20(v138): HEIC/HEIF(갤럭시 고효율) 사진 자동 변환
+   · JPG/PNG/WebP 등 일반 사진은 isHeicFile=false 로 즉시 통과(외부 스크립트 요청 0 · 평소 부팅 비용 0).
+   · HEIC/HEIF이면 먼저 브라우저 네이티브 디코딩을 시도(아이폰 Safari는 그대로 통과),
+     실패한 브라우저(갤럭시 Chrome 등)에서만 heic2any를 지연 로드해 JPEG로 변환한 뒤 기존 압축 경로로 보낸다. */
+const HEIC2ANY_SRC = 'assets/vendor/heic2any.min.js?v=1';
+let heic2anyLoadPromise = null;
+const heicEnsureCache = new WeakMap();
+function isHeicFile(file) {
+  if (!file) return false;
+  const type = String(file.type || '').toLowerCase();
+  if (type === 'image/heic' || type === 'image/heif' || type === 'image/heic-sequence' || type === 'image/heif-sequence') return true;
+  return /\.(heic|heif)$/i.test(String(file.name || ''));
+}
+function loadHeic2Any() {
+  if (typeof window.heic2any === 'function') return Promise.resolve(window.heic2any);
+  if (!heic2anyLoadPromise) {
+    heic2anyLoadPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = HEIC2ANY_SRC;
+      s.async = true;
+      s.onload = () => {
+        if (typeof window.heic2any === 'function') resolve(window.heic2any);
+        else { heic2anyLoadPromise = null; reject(new Error('heic2any_unavailable')); }
+      };
+      s.onerror = () => { heic2anyLoadPromise = null; try { s.remove(); } catch (e) {} reject(new Error('heic2any_load_failed')); };
+      document.head.appendChild(s);
+    });
+  }
+  return heic2anyLoadPromise;
+}
+async function canDecodeHeicNatively(file) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bmp = await createImageBitmap(file);
+      const ok = !!(bmp && bmp.width > 0 && bmp.height > 0);
+      if (bmp && bmp.close) bmp.close();
+      if (ok) return true;
+    } catch (e) {}
+  }
+  try {
+    const url = URL.createObjectURL(file);
+    try {
+      return await new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(img.naturalWidth > 0 && img.naturalHeight > 0);
+        img.onerror = () => resolve(false);
+        img.src = url;
+      });
+    } finally { URL.revokeObjectURL(url); }
+  } catch (e) { return false; }
+}
+function ensureDecodableImageFile(file) {
+  if (!isHeicFile(file)) return Promise.resolve(file);
+  const cached = heicEnsureCache.get(file);
+  if (cached) return cached;
+  const p = (async () => {
+    if (await canDecodeHeicNatively(file)) return file;
+    showToast('HEIC 사진 변환 중…');
+    try {
+      const heic2any = await loadHeic2Any();
+      const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.9 });
+      const blob = Array.isArray(converted) ? converted[0] : converted;
+      if (!blob || !blob.size) throw new Error('empty_heic_result');
+      const baseName = String(file.name || 'photo').replace(/\.(heic|heif)$/i, '') || 'photo';
+      try {
+        return new File([blob], baseName + '.jpg', { type: 'image/jpeg', lastModified: Date.now() });
+      } catch (e) {
+        blob.name = baseName + '.jpg';
+        return blob;
+      }
+    } catch (e) {
+      heicEnsureCache.delete(file);
+      const err = new Error('HEIC 사진을 변환하지 못했어요.');
+      err.qlHeic = true;
+      showToast(err.message);
+      throw err;
+    }
+  })();
+  heicEnsureCache.set(file, p);
+  return p;
+}
 async function compressImageBlob(file, maxW = 720, quality = 0.6) {
+  if (isHeicFile(file)) file = await ensureDecodableImageFile(file);
   if (typeof createImageBitmap === 'function') {
     try {
       const bitmap = await createImageBitmap(file);
@@ -10487,9 +10571,10 @@ function bindPhotoPicker(inputId, previewId, photosArr) {
     for (const f of Array.from(inp.files || [])) {
       if (photosArr.length >= 4) break;
       try {
-        const blob = await compressImageBlob(f);
+        const srcFile = await ensureDecodableImageFile(f);
+        const blob = await compressImageBlob(srcFile);
         photosArr.push({ blob, preview: URL.createObjectURL(blob) });
-      } catch (e) { showToast('사진을 처리하지 못했어요: ' + f.name); }
+      } catch (e) { showToast((e && e.qlHeic) ? e.message : ('사진을 처리하지 못했어요: ' + f.name)); }
     }
     inp.value = '';
     draw();

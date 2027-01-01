@@ -1,0 +1,7 @@
+heic2any 0.0.4 (dist/heic2any.min.js)
+Copyright (c) Alex Corvi
+License: MIT
+Source: https://www.npmjs.com/package/heic2any (https://github.com/alexcorvi/heic2any)
+
+Vendored unmodified for lazy-loaded HEIC/HEIF → JPEG conversion in Quiet Log.
+Only fetched when a user selects a .heic/.heif photo on a browser without native HEIC decoding.
