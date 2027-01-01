@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.22' : 'v0.9.0.215 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.23' : 'v0.9.0.215 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -1724,7 +1724,7 @@ function canManage(author, authorId) {
 
 const VAPID_PUBLIC_KEY = 'BJ-9U8-CnDsEW7suhmDv3dz6nP8JHLMkPGdyzRmHQoF7wohjdGIKX6oA2fMqegAuSfduRh0Ub9SWmLtIfvP5yzU';
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js?v=9').then((reg) => {
+  navigator.serviceWorker.register('/sw.js?v=10').then((reg) => {   /* v1.1.23: sw.js — 무기 스프라이트 21종 CacheFirst 추가분 반영 */
     try { reg.update(); } catch {}
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', (ev) => {
@@ -16334,6 +16334,15 @@ function raidWeaponOf(lv) {
   return RAID_WEAPONS[k] || RAID_WEAPONS[0];
 }
 function raidWeaponImgOf(lv) { const k = Math.max(0, Math.min(RAID_WEAPON_MAX, Math.floor(Number(lv) || 0))); return RAID_WEAPON_DATA[k] || RAID_WEAPON_DATA[0]; }
+/* v1.1.23: 무기 도감 스프라이트 21종(합계 약 121KB) 백그라운드 프리로드 — 아레나·도감 진입 시 미리 받아 두어 도감을 열 때 즉시 표시 */
+let raidWeaponPreloadStarted = false;
+function raidPreloadWeaponSprites() {
+  if (raidWeaponPreloadStarted) return;
+  raidWeaponPreloadStarted = true;
+  try {
+    RAID_WEAPON_DATA.forEach(function (src) { const im = new Image(); im.decoding = 'async'; im.src = src; });
+  } catch (e) {}
+}
 /* v247: 활동 포인트(기본) · 일일/주간 퀘스트 · 삭제 회수 · 토벌 참여 보상 · 누적 딜 마일스톤 */
 const RAID_POST_PTS = 3;
 const RAID_POST_DAILY_CAP = 3;
@@ -18538,7 +18547,7 @@ function raidUpdateHpDom() {
 /* =====================================================================
    v248: 전투 로그 — 같은 보스 동안 유지 · 보스 level/변경 시 자동 초기화
    · 기본: 내(uid) 기록만 표시
-   · 예외: +7강 이상 무기 강화 시도(성공/실패 · 주문서/축복 주문서)는 [전체] 공개
+   · 예외: +7강 이상 무기 강화 시도(성공/실패 · 주문서/축복 주문서) · v1.1.23 헤파이스토 조우는 [전체] 공개
    ===================================================================== */
 let _raidLogSeq = 0;
 let raidLogSeenAt = 0;
@@ -18598,13 +18607,25 @@ function openCombatLogSheet() {
   try { st = (typeof raidPeekState === 'function' ? raidPeekState() : null) || raidGetState(); } catch (e) { st = null; }
   openSheet(
     '<div class="sheet-head"><h3 class="sheet-title">📋 전투 로그</h3><button class="icon-pill" data-close aria-label="닫기"><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>'
-    + '<div class="rcl-sheet-sub">나만 보기 · <b>+7강 이상</b> 강화 결과는 <b>[전체]</b> 공개 · 보스가 바뀌면 자동 초기화</div>'
+    + '<div class="rcl-sheet-sub">나만 보기 · <b>+7강 이상</b> 강화 · <b>헤파이스토 조우</b>는 <b>[전체]</b> 공개 · 보스가 바뀌면 자동 초기화</div>'
     + '<div class="raid-log-list is-sheet" id="raidLogList" role="log" aria-live="polite"></div>'
     + '<div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>',
     () => {
       try { sheet.dataset.sheetKind = 'raidLog'; sheet.classList.add('is-combat-log'); raidMarkLogSeen(st); raidRenderCombatLog(st); } catch (e) {}
     }
   );
+}
+/* v1.1.23: 전투 로그 테두리 색 규칙 — 보라(신화·희귀: 더블 크리 · 헤파이스토 조우 · 티리엘의 축복) > 노랑(고블린 2종 조우)
+   · 이미 저장된 로그도 같은 규칙으로 그려지도록 항목의 종류·문구에서 판별한다 (일반 공격·일반 크리·기타 로그는 빈 값 = 기본 테두리) */
+function raidCombatLogTone(e, kind) {
+  const txt = String((e && e.text) || '');
+  if ((e && e.doubleCrit) || txt.indexOf('[더블 크리]') >= 0) return 'purple';        /* 더블 크리 */
+  if (kind === 'encounter') {
+    if (txt.indexOf('헤파이스토') >= 0) return 'purple';                              /* 헤파이스토 조우 */
+    if (txt.indexOf('황금 고블린') >= 0 || txt.indexOf('행운의 고블린') >= 0) return 'gold';   /* 고블린 2종 */
+  }
+  if (kind === 'event' && txt.indexOf('티리엘의 축복') >= 0) return 'purple';          /* 대천사 티리엘의 축복 */
+  return '';
 }
 function raidRenderCombatLog(st) {
   const s = st || raidGetState();
@@ -18621,13 +18642,14 @@ function raidRenderCombatLog(st) {
   }
   list.innerHTML = vis.map(e => {
     const kind = String(e.kind || 'attack');
-    const cls = ['rcl-row', 'rcl-' + kind, e.crit ? 'is-crit' : '', e.doubleCrit ? 'is-doublecrit' : '', e.pub ? 'is-pub' : '', kind === 'enhance' ? (e.ok ? 'is-ok' : 'is-fail') : ''].filter(Boolean).join(' ');
+    const tone = raidCombatLogTone(e, kind);
+    const cls = ['rcl-row', 'rcl-' + kind, e.crit ? 'is-crit' : '', e.doubleCrit ? 'is-doublecrit' : '', tone ? 'is-tone-' + tone : '', e.pub ? 'is-pub' : '', kind === 'enhance' ? (e.ok ? 'is-ok' : 'is-fail') : ''].filter(Boolean).join(' ');
     let txt = esc(String(e.text || ''));
     txt = txt.replace(/CRITICAL! -/g, '<b class="rcl-crit">CRITICAL!</b> -').replace(/CRITICAL! (\d+)/g, '<b class="rcl-crit">CRITICAL!</b> $1');
     txt = txt.replace(/\[더블 크리\]/g, '<b class="rcl-dc">[더블 크리]</b>').replace(/더블어택/g, '<b class="rcl-dbl">더블어택</b>');   /* v278: 더블어택 · 더블 크리 강조 */
     let tag = '';
     if (e.pub) tag = '<span class="rcl-all">[전체]</span>' + (e.name ? '<b class="rcl-name">' + esc(e.name) + '</b> · ' : '');
-    return '<div class="' + cls + '" data-log-kind="' + esc(kind) + '" data-log-pub="' + (e.pub ? '1' : '0') + '" data-log-uid="' + esc(e.uid || '') + '" data-log-dc="' + (e.doubleCrit ? '1' : '0') + '" data-log-dbl="' + (e.double ? '1' : '0') + '" data-log-ok="' + (e.ok === false ? '0' : (e.ok === true ? '1' : '')) + '">' + tag + txt + '</div>';
+    return '<div class="' + cls + '" data-log-kind="' + esc(kind) + '" data-log-pub="' + (e.pub ? '1' : '0') + '" data-log-uid="' + esc(e.uid || '') + '" data-log-dc="' + (e.doubleCrit ? '1' : '0') + '" data-log-dbl="' + (e.double ? '1' : '0') + '" data-log-tone="' + esc(tone) + '" data-log-ok="' + (e.ok === false ? '0' : (e.ok === true ? '1' : '')) + '">' + tag + txt + '</div>';
   }).join('');
   list.dataset.count = String(vis.length);
   list.dataset.total = String(log.entries.length);
@@ -20155,7 +20177,8 @@ async function raidAttack(count) {
     encHits.forEach(eid => {
       const d = RAID_ENC_DEFS[eid];
       if (!d) return;
-      raidCombatLogPush(st, { uid: me.id, name: me.name, pub: false, kind: 'encounter', text: '👹 ' + d.name + ' 조우! ' + d.rewardLine + ' 획득' });
+      /* v1.1.23: 헤파이스토 조우는 [전체] 공개 — +7강 이상 강화 결과와 같은 공유 로그(pub) 경로 · 황금·행운 고블린은 나만 보기 */
+      raidCombatLogPush(st, { uid: me.id, name: me.name, pub: (eid === 'hephasto'), kind: 'encounter', text: '👹 ' + d.name + ' 조우! ' + d.rewardLine + ' 획득' });
     });
   } catch (e) {}
   if (dead) {
@@ -21101,6 +21124,7 @@ function raidOpenArena() {
   raidRenderHeroes();
   raidSetHeroPose('idle');
   try { raidPreloadPoses(); } catch (e) {}
+  try { raidPreloadWeaponSprites(); } catch (e) {}   /* v1.1.23: 아레나 입장 시 무기 도감 스프라이트 21종 백그라운드 프리로드 */
   raidRenderBossChrome();   /* v258: 활성 보스(레오릭/도살자) 포스터·이름·스테이지 반영 */
   try { if (raidSfxOn) raidSfxUnlock(); } catch (e) {}   /* v249: 아레나 열기 탭(제스처) 안에서 AudioContext 깨우기 */
   try { raidBossVideoEnsureSrcs(); } catch (e) {}
@@ -21162,17 +21186,29 @@ function raidCloseArena() {
 let raidDexTab = 'boss';   /* v269: 레이드 도감 탭 — 'boss' | 'weapon' */
 let raidDexWeaponOpen = -1;
 function raidWeaponDexHtml() {
+  try { raidPreloadWeaponSprites(); } catch (e) {}   /* v1.1.23: 도감 열 때 미리 받아 둔 스프라이트 즉시 표시 */
   let curLv = 0;
   try { curLv = me ? (raidEnhOf(me.id).lv || 0) : 0; } catch (e) { curLv = 0; }
   const legend = RAID_WEAPON_RARITIES.map(r => '<span class="wdex-leg wrar-' + r.key + '" data-rarity="' + r.key + '" data-whex="' + r.hex + '"><i></i>' + esc(r.name) + ' ' + esc(r.lvText) + '</span>').join('');
   const items = RAID_WEAPONS.map(w => {
     const r = raidWeaponRarityOf(w.lv);
-    const on = (raidDexWeaponOpen === w.lv);
+    const locked = w.lv > curLv;   /* v1.1.23: 아직 제련하지 못한 무기(Lv > 내 강화 단계) — 검은 실루엣 + ??? · 이름·외형·로어 비공개 */
+    const on = (raidDexWeaponOpen === w.lv) && !locked;
     const isCur = (w.lv === curLv);
     const fxTxt = raidWeaponTierFxText(w.lv);   /* v278: 이 무기가 주는 누적 등급 효과 */
+    if (locked) {
+      return '<div class="wdex-item wrar-' + r.key + ' is-locked" data-wlv="' + w.lv + '" data-rarity="' + r.key + '" data-whex="' + r.hex + '" data-wchip="' + r.chip + '" data-fx="' + esc(fxTxt) + '" data-locked="1">'
+        + '<button type="button" class="wdex-btn" data-wlv="' + w.lv + '" aria-expanded="false" aria-label="Lv.' + w.lv + ' ??? — 아직 제련하지 못한 무기">'
+        +   '<span class="wdex-well"><span class="wdex-glow" aria-hidden="true"></span><img class="wdex-img" src="' + w.img + '" alt="???" aria-label="???" draggable="false" loading="eager" decoding="sync"></span>'
+        +   '<span class="wdex-meta"><span class="wdex-lv">Lv.' + w.lv + '</span><span class="wdex-rar">' + esc(r.name) + '</span></span>'
+        +   '<b class="wdex-name">???</b>'
+        +   '<span class="wdex-fx' + (fxTxt ? '' : ' is-none') + '">' + (fxTxt ? raidWeaponTierFxHtml(w.lv) : '추가 효과 없음') + '</span>'
+        + '</button>'
+        + '</div>';
+    }
     return '<div class="wdex-item wrar-' + r.key + (on ? ' is-open' : '') + (isCur ? ' is-cur' : '') + '" data-wlv="' + w.lv + '" data-rarity="' + r.key + '" data-whex="' + r.hex + '" data-wchip="' + r.chip + '" data-fx="' + esc(fxTxt) + '">'
       + '<button type="button" class="wdex-btn" data-wlv="' + w.lv + '" aria-expanded="' + (on ? 'true' : 'false') + '" aria-controls="wdexLore' + w.lv + '">'
-      +   '<span class="wdex-well"><span class="wdex-glow" aria-hidden="true"></span><img class="wdex-img" src="' + w.img + '" alt="' + esc(w.name) + '" draggable="false"></span>'
+      +   '<span class="wdex-well"><span class="wdex-glow" aria-hidden="true"></span><img class="wdex-img" src="' + w.img + '" alt="' + esc(w.name) + '" draggable="false" loading="eager" decoding="sync"></span>'
       +   '<span class="wdex-meta"><span class="wdex-lv">Lv.' + w.lv + '</span><span class="wdex-rar">' + esc(r.name) + '</span>' + (isCur ? '<span class="wdex-now">현재</span>' : '') + '</span>'
       +   '<b class="wdex-name">' + esc(w.name) + '</b>'
       +   '<span class="wdex-fx' + (fxTxt ? '' : ' is-none') + '">' + (fxTxt ? raidWeaponTierFxHtml(w.lv) : '추가 효과 없음') + '</span>'
@@ -21180,7 +21216,7 @@ function raidWeaponDexHtml() {
       + '<div class="wdex-lore" id="wdexLore' + w.lv + '"' + (on ? '' : ' hidden') + '><span class="wdex-lore-q" aria-hidden="true">❝</span>' + esc(w.lore) + '<span class="wdex-lore-rar">' + esc(r.name) + '</span></div>'
       + '</div>';
   }).join('');
-  return '<div class="wdex-head"><div class="wdex-h-t">⚔️ 무기 도감 <span>Lv.0 ~ Lv.20 · 21종</span></div><div class="wdex-h-s">포인트 · 무기 강화 주문서 · 축복받은 무기 강화 주문서로 제련한 무기예요. 무기를 누르면 설명이 펼쳐져요.</div>'
+  return '<div class="wdex-head"><div class="wdex-h-t">⚔️ 무기 도감 <span>Lv.0 ~ Lv.20 · 21종</span></div><div class="wdex-h-s">포인트 · 무기 강화 주문서 · 축복받은 무기 강화 주문서로 제련한 무기예요. 아직 제련하지 못한 무기는 ??? 실루엣으로 가려지고, 제련한 무기를 누르면 설명이 펼쳐져요.</div>'
     + '<div class="wdex-h-s wdex-h-fx" id="raidWeaponDexFxRule">등급 효과 누적 — 매직 공격력 +2%/단계 (최대 +6%) · Lv.6 승급 시 공격력 +10% (Lv.6~20 유지) · 레어 크리티컬 데미지 +5%/단계 (최대 +20%) · 전설 크리티컬 확률 +1%/단계 (최대 +6%) · 신화 더블어택 +2%/단계 (최대 +10%)</div></div>'
     + '<div class="wdex-legend" id="raidWeaponDexLegend">' + legend + '</div>'
     + '<div class="wdex-grid" id="raidWeaponDexGrid">' + items + '</div>';
@@ -21260,7 +21296,7 @@ function raidDexBossList() {
    원본 이미지 이름(보스 이름)이 DOM 속성·src에 남지 않도록 월 번호만 붙인 검은 실루엣 파일을 쓰고 filter:brightness(0) + 선택·드래그 차단. */
 function raidDexTeaserCardHtml() {
   let src = '';
-  try { const tb = raidDexTeaserBoss(); if (tb) src = 'raid-dex-teaser-' + (Number(tb.month) || 0) + '.webp'; } catch (e) {}
+  try { const tb = raidDexTeaserBoss(); if (tb) src = 'raid-dex-teaser-' + (Number(tb.month) || 0) + '.webp?v=2'; } catch (e) {}
   return '<div class="boss-dex-card dex-card is-teaser" id="bossDexCard" data-boss="' + RAID_DEX_TEASER_ID + '" data-dex-lv="0">'
     +   '<div class="dex-inner">'
     +     '<div class="dex-top">'
@@ -21304,6 +21340,7 @@ function raidDexPagerHtml(curId) {
 }
 let raidDexBossId = '';   /* v270: 보스 도감에서 보고 있는 보스 페이지(런타임 전용 · 저장값 추가 0) */
 function openBossDexSheet(viewUid) {
+  try { raidPreloadWeaponSprites(); } catch (e) {}   /* v1.1.23: 도감 열기 전에 무기 스프라이트 미리 받기 */
   const meId = me ? me.id : '';
   const valid = (viewUid && (members || []).some(p => p.id === viewUid)) ? viewUid : meId;
   let curUid = valid || meId;
@@ -21400,6 +21437,7 @@ function openBossDexSheet(viewUid) {
           b.onclick = () => {
             const item = b.closest('.wdex-item');
             if (!item) return;
+            if (item.classList.contains('is-locked')) return;   /* v1.1.23: 아직 제련하지 못한 무기는 설명 잠금 */
             const wlv = Number(b.dataset.wlv) || 0;
             const willOpen = (raidDexWeaponOpen !== wlv);
             const curOpen = wrap.querySelector('.wdex-item.is-open');

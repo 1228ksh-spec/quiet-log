@@ -1,14 +1,17 @@
 /* v8: 버전 쿼리(?v=…)가 붙은 동일 출처 정적 자산만 CacheFirst 캐시.
    index.html·네비게이션(/), /api/*, Supabase 요청, 버전 없는 assets/ 파일은 절대 캐시하지 않는다
-   (HTML은 항상 네트워크 최신본 → 배포 즉시 새 app.js?v=XXX가 로드된다). */
+   (HTML은 항상 네트워크 최신본 → 배포 즉시 새 app.js?v=XXX가 로드된다).
+   v1.1.23: 무기 도감 스프라이트 21종(/assets/raid/weapon-00~20.webp · 합계 약 121KB)은 버전 쿼리 없이도 CacheFirst 캐시 */
 const STATIC_CACHE = 'ql-static-v1';
 const STATIC_CACHE_PREFIX = 'ql-static-';
 const VERSIONED_ASSET_RE = /\.(?:js|mjs|css|png|jpe?g|webp|gif|svg|ico|woff2?|mp3|wav)$/i;
+const WEAPON_SPRITE_RE = /^\/assets\/raid\/weapon-(?:0\d|1\d|20)\.webp$/;
 
 function isVersionedStaticAsset(url) {
   if (!url || url.origin !== self.location.origin) return false;
   if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/sw.js') return false;
   if (url.pathname.startsWith('/api/')) return false;
+  if (WEAPON_SPRITE_RE.test(url.pathname)) return true;   // v1.1.23: 무기 스프라이트는 버전 쿼리 없이 CacheFirst
   if (!url.searchParams.has('v')) return false;   // 버전 쿼리가 붙은 것만
   return VERSIONED_ASSET_RE.test(url.pathname);
 }
