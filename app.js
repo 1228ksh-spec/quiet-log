@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.7' : 'v0.9.0.213 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.8' : 'v0.9.0.213 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -979,7 +979,7 @@ async function enterApp(user) {
   }
   try { ncCommentBase(); } catch (e) {}
   try { await ensureRaidRevealNotice(); } catch (e) { console.warn('ensureRaidRevealNotice', e); }
-  /* v1.1.0: 2027-01-04 KST 이후에만 공유 레이드 상태(raid_state · raid_player_state) 로드 — 게이트 이전 0콜 */
+  /* v1.1.0: 2027-01-04 06:00 KST 이후에만 공유 레이드 상태(raid_state · raid_player_state) 로드 — 게이트 이전 0콜 */
   try { if (raidRevealedOk()) await raidDbLoad(); } catch (e) { console.warn('raidDbLoad', e); }
   /* v1.1.4: 복귀 응원 확인 — raid_player_state(return_bonus_month · meta.lastSeenDate) 로드가 끝난 뒤 실행(공개 전 0콜) */
   try { if (raidRevealedOk()) await raidCheckReturnCheer(me); } catch (e) {}
@@ -4819,7 +4819,7 @@ function showReturnCheerBanner() {
 }
 async function raidCheckReturnCheer(profile) {
   try {
-    /* v1.1.4: 레이드 공개(2027-01-04 00:00 KST) 전에는 동작·DB 호출 0.
+    /* v1.1.4: 레이드 공개(2027-01-04 06:00 KST) 전에는 동작·DB 호출 0.
        저장처는 profiles(해당 컬럼 없음)가 아니라 raid_player_state — lastReturnBonusMonth=return_bonus_month, lastSeenDate=meta.lastSeenDate (raid_sync_player RPC 경유). */
     if (typeof raidRevealedOk !== 'function' || !raidRevealedOk()) return null;
     const uid = profile && profile.id ? String(profile.id) : '';
@@ -10559,8 +10559,10 @@ function renderArcanaRevealNoticeHTML(rawBody) {
 const RAID_REVEAL_NOTICE_ID = 'notice_raid_reveal';
 const RAID_REVEAL_TITLE = '협동 레이드 오픈';
 const RAID_REVEAL_DATE = '2027-01-04';
+const RAID_REVEAL_AT = '2027-01-04T06:00:00+09:00';   /* v1.1.8: 레이드·공지 오픈 시각 06:00 KST */
+const RAID_REVEAL_AT_MS = Date.parse(RAID_REVEAL_AT);
 
-function raidRevealedOk() { try { return todayKSTYMD() >= RAID_REVEAL_DATE; } catch (e) { return false; } }
+function raidRevealedOk() { try { return Date.now() >= RAID_REVEAL_AT_MS; } catch (e) { return false; } }
 function buildRaidRevealNoticeBody() {
   return [
     '매달 새로운 보스와 함께 협동 레이드가 열린다.',
@@ -11085,10 +11087,7 @@ function arcanaCollectionHtml() {
 function avatarPickerBossTiles() {
   if (!raidRevealedOk()) return [];   /* v289: 레이드 공개 전 레오릭 타일·티저 모두 숨김 */
   let activeMonth = 1;
-  try {
-    const ab = (typeof raidActiveBoss === 'function') ? raidActiveBoss() : null;
-    if (ab && Number(ab.month) > 0) activeMonth = Number(ab.month);
-  } catch (e) { activeMonth = 1; }
+  try { activeMonth = raidActiveMonthNum(); } catch (e) { activeMonth = 1; }   /* v1.1.8: KST 현재 월 기준(익월 티저 = activeMonth + 1) */
   return (typeof RAID_BOSS_LIST !== 'undefined' ? RAID_BOSS_LIST : []).map(function (bid) {
     const b = (typeof RAID_BOSSES !== 'undefined') ? RAID_BOSSES[bid] : null;
     if (!b || !b.heroicAvatar) return null;
@@ -11310,15 +11309,16 @@ function bossDecorSdPreviewHtml(bossId) {
 function bossDecorFieldHtml() {
   if (!raidRevealedOk()) return '';   /* v289: 레이드 공개 전 보스 장식 숨김 */
   const earnedBy = {};
-  RAID_BOSS_LIST.forEach(function (bid) { earnedBy[bid] = me ? bossDecorEarnedLevel(me.id, bid) : 0; });
+  const visibleBosses = raidVisibleBossList();   /* v1.1.8: 현재 월 이하 보스만(익월·미래 보스 칩·티저 0) */
+  visibleBosses.forEach(function (bid) { earnedBy[bid] = me ? bossDecorEarnedLevel(me.id, bid) : 0; });
   const equippedId = (me && me.boss_decor && BOSS_DECOR_HEAD_IMG[me.boss_decor] && (earnedBy[me.boss_decor] || 0) >= 1) ? me.boss_decor : '';
   const meanBoss = equippedId || RAID_BOSS_ID;   /* 미장착 시 표시 기준 = 1월 레오릭 */
   const meanDef = raidBossDef(meanBoss);
   const earnedDeal = earnedBy[meanBoss] || 0;
   const deal = me ? bossDecorDealShownLevel(me, meanBoss) : 0;
   const ddesc = meanDef.dealDesc || BOSS_DECOR_DEAL_DESC;
-  /* v258: 보스별 장식 칩 — 레오릭(1월) · 도살자(2월) · 각 보스의 딜링도르 획득 승수로만 잠금 해제 */
-  const bossChips = RAID_BOSS_LIST.map(function (bid) {
+  /* v258: 보스별 장식 칩 — 현재 월 이하 보스만(1월 레오릭 · 2월 도살자 · 3월 졸툰 쿨레) · 각 보스의 딜링도르 획득 승수로만 잠금 해제 */
+  const bossChips = visibleBosses.map(function (bid) {
     const bd = raidBossDef(bid);
     const can = (earnedBy[bid] || 0) >= 1;
     const on = equippedId === bid;
@@ -16128,6 +16128,30 @@ function raidBossPosterOf(id) { const b = raidBossDef(id); return b.poster || RA
 function raidBossVideoOf(id) { const b = raidBossDef(id); return b.video || RAID_MEDIA.video; }
 function raidBossAvatarOf(id) { const b = raidBossDef(id); return b.avatarImg || RAID_MEDIA.bossAvatar; }
 function raidBossSfxName(role, id) { const b = raidBossDef(id || raidActiveBossId()); return (b.sfx && b.sfx[role]) || ('boss_' + role); }
+/* v1.1.8: 현재 KST 월 기준 활성 보스 월 — 2027-01 = 1 (2027-02 = 2 …) */
+function raidActiveMonthNum() {
+  try {
+    const d = new Date(Date.now() + 9 * 3600 * 1000);
+    const cur = (d.getUTCFullYear() - 2027) * 12 + (d.getUTCMonth() + 1);
+    let abm = 0;
+    try { const ab = (typeof raidActiveBoss === 'function') ? raidActiveBoss() : null; abm = ab ? (Number(ab.month) || 0) : 0; } catch (e) { abm = 0; }
+    return Math.max(1, cur, abm);
+  } catch (e) { return 1; }
+}
+/* v1.1.8: 현재 월 이하 보스만 노출 — 1월 ['leoric'] · 2월 ['leoric','butcher'] · 3월 ['leoric','butcher','kulle']
+   보스 도감 페이저·스와이프·이름표 장식 칩에서 익월·미래 보스(티저 포함) 노출 0 */
+function raidVisibleBossList() {
+  try {
+    const am = raidActiveMonthNum();
+    const list = (typeof RAID_BOSS_LIST !== 'undefined' ? RAID_BOSS_LIST : []).filter(function (bid) {
+      const b = (typeof RAID_BOSSES !== 'undefined') ? RAID_BOSSES[bid] : null;
+      const m = b ? (Number(b.month) || 0) : 0;
+      return m > 0 && m <= am;
+    });
+    if (list.length) return list;
+    return (typeof RAID_BOSS_LIST !== 'undefined' && RAID_BOSS_LIST.length) ? [RAID_BOSS_LIST[0]] : [];
+  } catch (e) { return ['leoric']; }
+}
 
 let _raidState = null;
 let _raidScratch = null;
@@ -17059,7 +17083,7 @@ function raidSave() {
 
 /* =====================================================================
    v1.1.0: 협동 레이드 Supabase 공유 저장소 연동 (raid_state · raid_player_state · SQL 23_v110_raid_state.sql)
-   · 날짜 게이트: 2027-01-04 00:00 KST 이전에는 조회/표시/적립/알림/RPC 모두 0 (raidDbActive() → raidRevealedOk())
+   · 날짜 게이트: 2027-01-04 06:00 KST 이전에는 조회/표시/적립/알림/RPC 모두 0 (raidDbActive() → raidRevealedOk())
    · 부팅·아레나 입장 시 raidDbLoad(): raid_state_ensure RPC → 월별 보스 행 + 내 플레이어 행 로드 → 로컬 상태에 반영
    · 공격: raidAttack 안에서 낙관적 로컬 반영 후 raid_apply_hit RPC(행 잠금 FOR UPDATE)로 원자 확정 · 실패 시 스냅샷 롤백 + 안내
    · 그 외 저장(포인트·무기·스탯·주문서·퀘스트·알림 읽음): raid_player_state 본인 행 upsert (RLS: self)
@@ -20894,10 +20918,11 @@ function raidDexPlatePrevHtml(bossId, uidStr) {
 /* v270 (#29936): 보스 도감 페이저 — 카드 좌우 스와이프와 같은 순서(1월 레오릭 → 2월 도살자 → 3월 졸툰 쿨레) */
 /* v271 (#30128): 페이저 바 — 좌우 화살표(‹ ›) + 페이지 점(●○○)만. 보스 이름은 바로 아래 카드가 크게 보여 주므로 중복 제목 없음 */
 function raidDexPagerHtml(curId) {
-  const order = RAID_BOSS_LIST;
+  const order = raidVisibleBossList();   /* v1.1.8: 현재 월 이하 보스만(1월 레오릭 1종) */
+  if (order.length <= 1) return '';   /* v1.1.8: 보스가 1종이면 점·화살표 페이저 숨김 */
   const i = Math.max(0, order.indexOf(curId));
   const dots = order.map((bid, k) => '<i class="bdx-dot' + (k === i ? ' is-on' : '') + '"></i>').join('');
-  const b = raidBossDef(curId);
+  const b = raidBossDef(order.indexOf(curId) >= 0 ? curId : order[0]);
   return '<div class="boss-dex-pager" id="bossDexPager" role="group" aria-label="보스 도감 넘기기 — ' + esc(b.monthText + ' ' + b.name) + ' · 좌우 화살표">'
     + '<button type="button" class="bdx-arrow" id="bossDexPrev" data-dex-step="-1" aria-label="이전 보스">‹</button>'
     + '<span class="bdx-dots" id="bossDexDots" aria-hidden="true">' + dots + '</span>'
@@ -20909,11 +20934,12 @@ function openBossDexSheet(viewUid) {
   const meId = me ? me.id : '';
   const valid = (viewUid && (members || []).some(p => p.id === viewUid)) ? viewUid : meId;
   let curUid = valid || meId;
-  raidDexBossId = raidActiveBossId();   /* v270: 도감을 열면 현재 활성 보스 페이지부터 — 스와이프로 다음 보스 순서대로 */
+  { const _vis0 = raidVisibleBossList(); raidDexBossId = (_vis0.indexOf(raidActiveBossId()) >= 0) ? raidActiveBossId() : (_vis0[0] || RAID_BOSS_ID); }   /* v1.1.8: 현재 월 이하 보스 페이지만 열림 */
   const draw = (replayIntro) => {
     const st = raidGetState();
     const boss = st.boss;
-    const bdef = raidBossDef(raidDexBossId || raidActiveBossId());   /* v270: 보고 있는 보스 페이지 */
+    { const _vis = raidVisibleBossList(); if (_vis.indexOf(raidDexBossId) < 0) raidDexBossId = _vis[0] || RAID_BOSS_ID; }
+    const bdef = raidBossDef(raidDexBossId);   /* v270: 보고 있는 보스 페이지 — v1.1.8 현재 월 이하로 제한 */
     const isLiveBoss = (bdef.id === raidActiveBossId());
     const d = raidDexData(st, curUid, bdef.id);
     const pct = (isLiveBoss && boss.maxHp > 0) ? Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100)) : 0;
@@ -21012,7 +21038,8 @@ function openBossDexSheet(viewUid) {
         });
         /* v270 (#29936): 보스 도감 페이지 넘기기 — 화살표 · 카드 좌우 스와이프(터치·마우스) · 순서는 1월 레오릭 → 2월 도살자 → 3월 졸툰 쿨레 */
         const stepBoss = (dir) => {
-          const ord = RAID_BOSS_LIST;
+          const ord = raidVisibleBossList();   /* v1.1.8: 현재 월 이하 보스 목록에서만 넘김 */
+          if (ord.length <= 1) return;
           let i = ord.indexOf(raidDexBossId); if (i < 0) i = 0;
           const nid = ord[(i + (dir < 0 ? -1 : 1) + ord.length) % ord.length];
           if (nid === raidDexBossId) return;

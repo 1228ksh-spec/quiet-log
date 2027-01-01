@@ -19,9 +19,9 @@
 })();
 </script>
 <script id="qlRaidGate">
-/* 2027-01-04 00:00 KST 협동 레이드 공개 게이트 — JS 실행 전 첫 페인트부터 레이드 스포일러(성역 입장 배너)를 0px로 막는다 */
+/* 2027-01-04 06:00 KST 협동 레이드 공개 게이트 — JS 실행 전 첫 페인트부터 레이드 스포일러(성역 입장 배너)를 0px로 막는다 */
 (function () {
-  if (Date.now() < new Date('2027-01-04T00:00:00+09:00').getTime()) document.documentElement.classList.add('ql-raid-locked');
+  if (Date.now() < Date.parse('2027-01-04T06:00:00+09:00')) document.documentElement.classList.add('ql-raid-locked');
 })();
 </script>
 <style id="qlRaidGateStyle">
@@ -5257,6 +5257,6 @@ html.dark #appShell .badge.bt-meet { background:#382E1E; color:#DFBE82; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=123"></script>
+<script src="app.js?v=124"></script>
 </body>
 </html>
