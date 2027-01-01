@@ -571,6 +571,7 @@ let bucket = [];
 let bdayMsgs = [];       // birthday_messages for this year (received + sent only)
 let previewBdayUid = '';
 let seenTabs = {};
+let seenTabsUid = '';   /* v1.1.11: seenTabs 가 어느 계정의 읽음 상태인지 — 계정이 바뀐 경우에만 초기화 */
 function bdayMMDDOf(p) {
   if (!p) return '';
   if (previewBdayUid && p.id === previewBdayUid) return todayMMDD();
@@ -782,6 +783,7 @@ document.getElementById('authOutBtn').onclick = async () => {
   await sb.auth.signOut();
   clearBootSnap();
   me = null;
+  seenTabs = {}; seenTabsUid = '';
   try { ncTeardownCommentObserver(); } catch (e) {}
   showAuth('signin');
 };
@@ -886,6 +888,40 @@ function bootSnapClean(v, depth) {
 function clearBootSnap() {
   try { localStorage.removeItem(BOOT_SNAP_KEY); } catch (e) {}
 }
+/* v1.1.11: 스냅샷에 저장할 tabReads — DB 에서 받은 행을 그대로 쓰지 않고, 이 기기에서 이미 올린 읽음 시각(seenTabs · seenItems)과
+   행별 max 로 합친다. markTabSeen upsert 커밋 전에 refreshAll 의 GET 이 옛 값을 돌려줘도 스냅샷이 옛 값으로 덮어써지지 않는다. */
+function bootSnapTabReads() {
+  const rows = [];
+  const hasTab = {}, hasItem = {};
+  const uid = (me && me.id) || '';
+  const list = Array.isArray(__tbl.tab_reads) ? __tbl.tab_reads : [];
+  list.forEach(r => {
+    if (!r || typeof r.tab !== 'string') return;
+    const out = Object.assign({}, r);
+    if (r.tab.indexOf('i:') === 0) {
+      const key = r.tab.slice(2);
+      const lv = Number((typeof seenItems !== 'undefined' && seenItems && seenItems[key]) || 0);
+      if (lv > (Number(out.last_seen) || 0)) out.last_seen = lv;
+      hasItem[key] = 1;
+    } else if (ALL_TABS.includes(r.tab)) {
+      const lv = Number(seenTabs[r.tab]);
+      if (isFinite(lv) && lv > (Number(out.last_seen) || 0)) out.last_seen = lv;
+      hasTab[r.tab] = 1;
+    }
+    rows.push(out);
+  });
+  ALL_TABS.forEach(t => {
+    const lv = Number(seenTabs[t]);
+    if (!hasTab[t] && isFinite(lv) && lv > 0) rows.push({ user_id: uid, tab: t, last_seen: lv });
+  });
+  try {
+    if (typeof seenItems !== 'undefined' && seenItems) Object.keys(seenItems).forEach(k => {
+      const lv = Number(seenItems[k]);
+      if (!hasItem[k] && isFinite(lv) && lv > 0) rows.push({ user_id: uid, tab: 'i:' + k, last_seen: lv });
+    });
+  } catch (e) {}
+  return rows;
+}
 function saveBootSnap() {
   try {
     if (!me || !me.id) return;
@@ -893,7 +929,7 @@ function saveBootSnap() {
       v: 2, uid: me.id, savedAt: Date.now(),
       groupName: groupName, notice: notice, inviteCode: inviteCode, me: me,
       members: members, meetups: meetups, trips: trips, board: board, bucket: bucket,
-      tabReads: (__tbl && __tbl.tab_reads) || [],
+      tabReads: bootSnapTabReads(),
       easterEggGlobal: (__tbl && __tbl.easter_egg_global) || []   /* v1.1.11: 아르카나 발현 상태(1~3행 · ~200B) */
     }, 0);
     if (!snap || snap.v !== BOOT_SNAP_V) return;
@@ -940,9 +976,10 @@ function restoreBootSnap(user) {
     __tbl.tab_reads = Array.isArray(snap.tabReads) ? snap.tabReads : [];
     __tbl.easter_egg_global = Array.isArray(snap.easterEggGlobal) ? snap.easterEggGlobal : [];   /* v1.1.11: 아르카나 발현 상태까지 즉시 복원 */
     seenTabs = {};
-    ALL_TABS.forEach(t => { seenTabs[t] = 0; });
+    seenTabsUid = user.id;
     if (__tbl.tab_reads.length) applyServerReads(__tbl.tab_reads);
     else { const now = Date.now(); ALL_TABS.forEach(t => { seenTabs[t] = now; }); }
+    /* v1.1.11: 스냅샷에 없는 탭은 0(모두 새 글)이 아니라 undefined(아직 모름)로 둔다 — 첫 페인트에서 NEW 0 */
     document.getElementById('splash').hidden = true;
     document.getElementById('authScreen').hidden = true;
     document.getElementById('appShell').hidden = false;
@@ -978,7 +1015,10 @@ async function enterApp(user) {
   document.getElementById('appShell').hidden = false;
   try { QL_BACK_GUARD.arm(); } catch (e) {}   /* v112: 안드로이드 뒤로가기 가드 — 로그인(제스처) 직후 바로 심는다 */
   __tbl.profiles = [prof];
-  seenTabs = {};
+  /* v1.1.11: seenTabs 를 비우지 않는다 — 스냅샷 화면이 뜬 상태에서 로딩 중 탭을 누르면 빈 seenTabs 로 renderAll 이 돌아
+     게시판·버킷이 NEW 로 번쩍이던 문제 수정. 다른 계정으로 바뀐 경우에만 초기화한다. */
+  if (seenTabsUid && seenTabsUid !== me.id) seenTabs = {};
+  seenTabsUid = me.id;
   await refreshAll(false);
   const reads = __tbl.tab_reads || [];
   const now = Date.now();
@@ -988,7 +1028,8 @@ async function enterApp(user) {
     try { await sb.from('tab_reads').upsert(seed, { onConflict: 'user_id,tab' }); } catch (e) {}
     __tbl.tab_reads = seed;
   } else {
-    ALL_TABS.forEach(t => { seenTabs[t] = 0; });
+    /* v1.1.11: 이미 알고 있는 seenTabs 는 낮추지 않는다 — DB 행이 없는 탭만 0(한 번도 안 봄)으로 채운다 */
+    ALL_TABS.forEach(t => { const v = seenTabs[t]; if (typeof v !== 'number' || !isFinite(v)) seenTabs[t] = 0; });
     applyServerReads(reads);
   }
   try { ncCommentBase(); } catch (e) {}
@@ -1629,6 +1670,14 @@ async function markTabSeen(tab) {
   const now = Date.now();
   if ((seenTabs[tab] || 0) >= now - 300) return; // avoid redundant writes
   seenTabs[tab] = now; // synchronous: badges clear on the very next render
+  /* v1.1.11: 메모리 tab_reads 도 같이 올려 둔다 — refreshAll 의 (업서트 커밋 전) GET 이 옛 값을 돌려줘도
+     saveBootSnap(bootSnapTabReads) 이 옛 값으로 스냅샷을 덮어쓰지 않게 한다 */
+  try {
+    const tr = Array.isArray(__tbl.tab_reads) ? __tbl.tab_reads : (__tbl.tab_reads = []);
+    const row = tr.find(r => r && r.user_id === me.id && r.tab === tab);
+    if (row) row.last_seen = Math.max(Number(row.last_seen) || 0, now);
+    else tr.push({ user_id: me.id, tab: tab, last_seen: now });
+  } catch (e) {}
   patchBootSnapTabRead(tab, now); /* v1.1.7: 다음 실행 첫 화면(스냅샷)에서도 같은 배지 상태가 되도록 읽음 시각만 맞춰 둔다 */
   try {
     const { error } = await sb.from('tab_reads').upsert({ user_id: me.id, tab, last_seen: now }, { onConflict: 'user_id,tab' });
@@ -2545,7 +2594,11 @@ function pendingMeetupCount() {
 
 function tabUnreadInfo(tab) {
   if (!me) return { hasNewPost: false, newCommentCount: 0 };
-  const lastSeen = seenTabs[tab] || 0;
+  /* v1.1.11: 읽음 시각을 아직 모르는 탭(부팅 직후 · 스냅샷에 행 없음)은 0(=모두 새 글)으로 보지 않고 배지 0 —
+     게시판·버킷 NEW 가 첫 접속에 번쩍이던 문제의 안전장치 */
+  const _ls = seenTabs[tab];
+  if (typeof _ls !== 'number' || !isFinite(_ls)) return { hasNewPost: false, newCommentCount: 0 };
+  const lastSeen = _ls;
   const isNewPost = (it) => (it.createdAt || 0) > lastSeen && it.author_id !== me.id;
   const items = tab === 'calendar' ? meetups
     : tab === 'meetups' ? meetups
@@ -7425,6 +7478,13 @@ function markItemCommentsSeen(tab, itemId) {
   const now = Date.now();
   seenItems[`${tab}:${itemId}`] = now;
   saveSeenItems(seenItems);
+  try {
+    const key = `i:${tab}:${itemId}`;
+    const tr = Array.isArray(__tbl.tab_reads) ? __tbl.tab_reads : (__tbl.tab_reads = []);
+    const row = tr.find(r => r && r.user_id === me.id && r.tab === key);
+    if (row) row.last_seen = Math.max(Number(row.last_seen) || 0, now);
+    else tr.push({ user_id: me.id, tab: key, last_seen: now });
+  } catch (e) {}
   try {
     sb.from('tab_reads').upsert({ user_id: me.id, tab: `i:${tab}:${itemId}`, last_seen: now }, { onConflict: 'user_id,tab' })
       .then(r => { if (r && r.error) console.warn('markItemCommentsSeen', r.error.message); });
@@ -15934,6 +15994,7 @@ function bindAccOpenHeader(card, tab, id) {
       openResetPasswordSheet();
     } else if (evt === 'SIGNED_OUT') {
       me = null;
+      seenTabs = {}; seenTabsUid = '';   /* v1.1.11: 다음 계정 로그인 때 이전 계정의 읽음 시각이 남지 않게 */
       clearBootSnap();   /* v1.1.7: 로그아웃 시 부팅 스냅샷도 즉시 삭제 — 다음 방문은 기존 경로로 */
       try { ncTeardownCommentObserver(); } catch (e) {}
       if (document.getElementById('authScreen').hidden) showAuth('signin');
