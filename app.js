@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.0' : 'v0.9.0.212 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.1' : 'v0.9.0.212 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -10287,6 +10287,17 @@ function buildArcanaRevealNoticeBody(g) {
     '아르카나는 성흔이 쌓일수록 모습을 드러낸다. 프로필에서 지금까지 성장한 아르카나를 볼 수 있다.',
   ].join('\n');
 }
+/* v1.1.1: 자동 생성 공지(아르카나 최초 발현 · 레이드 공개)는 항상 수호(관리자) 명의로 올린다.
+   DB의 admin 프로필 id 를 쓰고, 프로필이 아직 로드되지 않았으면 수호 고정 id 로 대체한다. */
+const NOTICE_AUTHOR_FALLBACK_ID = 'db6281bc-9d6f-4df6-8b81-a3b816bc9fd7';
+function autoNoticeAuthor() {
+  try {
+    const arr = (typeof members !== 'undefined' && Array.isArray(members) && members.length) ? members : ((typeof __tbl !== 'undefined' && Array.isArray(__tbl.profiles)) ? __tbl.profiles : []);
+    const admin = arr.find(p => p && String(p.role || '').trim() === 'admin');
+    if (admin && admin.id) return { name: shortName(admin.name || '수호') || '수호', id: admin.id };
+  } catch (e) {}
+  return { name: '수호', id: NOTICE_AUTHOR_FALLBACK_ID };
+}
 async function ensureArcanaRevealNotice() {
   try {
     const g = eggGetArcanaState();
@@ -10296,9 +10307,10 @@ async function ensureArcanaRevealNotice() {
     const exists = tblAll('board_posts').some(r => r && String(r.id) === ARCANA_REVEAL_NOTICE_ID);
     if (exists) return false;
     const ts = Number(g.revealed_at) > 0 ? Number(g.revealed_at) : Date.now();
+    const noticeAuthor = autoNoticeAuthor();
     const row = {
       id: ARCANA_REVEAL_NOTICE_ID, title: ARCANA_REVEAL_TITLE, tag: '공지',
-      author_name: 'Quiet Log', author_id: '', date: arcanaRevealDateOf(ts),
+      author_name: noticeAuthor.name, author_id: noticeAuthor.id, date: arcanaRevealDateOf(ts),
       body: buildArcanaRevealNoticeBody(g), photos: [], poll_options: [], packing: ['pinned'], comments: [],
       created_at: ts
     };
@@ -10406,9 +10418,10 @@ async function ensureRaidRevealNotice() {
     try { pushRaidOpenAlert(); } catch (e) {}   /* v289: 공지와 동시에 전 멤버 인앱 전체 알림(중복 0) */
     const exists = tblAll('board_posts').some(r => r && String(r.id) === RAID_REVEAL_NOTICE_ID);
     if (exists) return false; /* 이미 있으면 절대 덮어쓰지 않는다(사용자 수정 보존) */
+    const noticeAuthor = autoNoticeAuthor();
     const row = {
       id: RAID_REVEAL_NOTICE_ID, title: RAID_REVEAL_TITLE, tag: '공지',
-      author_name: 'Quiet Log', author_id: '', date: RAID_REVEAL_DATE,
+      author_name: noticeAuthor.name, author_id: noticeAuthor.id, date: RAID_REVEAL_DATE,
       body: buildRaidRevealNoticeBody(), photos: ['raid-codex-leoric-hd.webp'], poll_options: [], packing: [],
       comments: [], created_at: Date.now()
     };
