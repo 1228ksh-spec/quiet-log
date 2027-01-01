@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.3' : 'v0.9.0.212 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.4' : 'v0.9.0.212 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -470,10 +470,12 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 
-const PROFILE_COLS = ['id','name','birthday_mmdd','birth_year','role','created_at','color','nickname','avatar_url','pending_alert',
-  'show_birthday','phone','email','badges','featured_badge_id','showcase_badge_ids','achievements',
-  'achievements_revoked','featured_achievements','easter_eggs','easter_egg_progress','last_login_date',
-  'attendance_days','current_streak','streak','max_streak','night_days','last_night_date'];
+/* v1.1.4: profiles PATCH 화이트리스트 — authenticated UPDATE 권한이 실DB에서 확인된 컬럼만.
+   role · created_at · nickname · pending_alert · id · boss_decor · bossDecorLevelByBoss 는 권한 없음(42501 403)이라 절대 보내지 않는다. */
+const PROFILE_UPDATE_COLS = ['name','birthday_mmdd','birth_year','color','avatar_url','show_birthday','phone','email',
+  'badges','featured_badge_id','showcase_badge_ids','achievements','achievements_revoked','featured_achievements',
+  'easter_eggs','easter_egg_progress','last_login_date','attendance_days','current_streak','streak','max_streak',
+  'night_days','last_night_date'];
 const __tbl = { badge_awards: [], mvp_points_log: [], mvp_history: [], easter_egg_global: [], profiles: [], board_posts: [], tab_reads: [], birthday_messages: [] };
 let __tblChain = Promise.resolve();
 
@@ -488,11 +490,10 @@ function __tblWrite(name, row) {
   if (name === 'profiles') {
     if (!me || (r.id !== me.id && !isAdmin())) return; /* RLS: self or admin only */
     const payload = {};
-    PROFILE_COLS.forEach(k => { if (k in r) payload[k] = r[k]; });
+    PROFILE_UPDATE_COLS.forEach(k => { if (k in r) payload[k] = r[k]; });
     if (r.full_name) payload.name = r.full_name;
-    if (!payload.id) return;
-    const id = payload.id; delete payload.id;
-    __tblChain = __tblChain.then(() => sb.from('profiles').update(payload).eq('id', id))
+    if (!r.id || !Object.keys(payload).length) return;
+    __tblChain = __tblChain.then(() => sb.from('profiles').update(payload).eq('id', r.id))
       .then(res => { if (res.error) console.warn('tblPut profiles', res.error.message); }).catch(() => {});
     return;
   }
@@ -873,6 +874,8 @@ async function enterApp(user) {
   try { await ensureRaidRevealNotice(); } catch (e) { console.warn('ensureRaidRevealNotice', e); }
   /* v1.1.0: 2027-01-04 KST 이후에만 공유 레이드 상태(raid_state · raid_player_state) 로드 — 게이트 이전 0콜 */
   try { if (raidRevealedOk()) await raidDbLoad(); } catch (e) { console.warn('raidDbLoad', e); }
+  /* v1.1.4: 복귀 응원 확인 — raid_player_state(return_bonus_month · meta.lastSeenDate) 로드가 끝난 뒤 실행(공개 전 0콜) */
+  try { if (raidRevealedOk()) await raidCheckReturnCheer(me); } catch (e) {}
   renderAll();
   try { await eggOnBoot(); flushAllEggPopups(); } catch (e) { console.warn('eggOnBoot', e); }
 }
@@ -1037,7 +1040,7 @@ async function refreshAll(silent) {
     })().catch(() => {});
     await Promise.allSettled([
       autoColor,
-      (async () => { await ensureDailyAttendance(me); try { await raidCheckReturnCheer(me); } catch (e) {} })(),
+      (async () => { await ensureDailyAttendance(me); })(),   /* v1.1.4: 복귀 응원 확인은 raidDbLoad 완료 후 enterApp에서 실행 */
       hydrateAuxTables(),
       loadPushPrefsFromServer()
     ]);
@@ -4693,19 +4696,21 @@ function showReturnCheerBanner() {
 }
 async function raidCheckReturnCheer(profile) {
   try {
+    /* v1.1.4: 레이드 공개(2027-01-04 00:00 KST) 전에는 동작·DB 호출 0.
+       저장처는 profiles(해당 컬럼 없음)가 아니라 raid_player_state — lastReturnBonusMonth=return_bonus_month, lastSeenDate=meta.lastSeenDate (raid_sync_player RPC 경유). */
+    if (typeof raidRevealedOk !== 'function' || !raidRevealedOk()) return null;
     const uid = profile && profile.id ? String(profile.id) : '';
     if (!uid) return null;
-    const rows = tblAll('profiles');
-    const row = rows.find(x => x && x.id === uid);
-    if (!row) return null;
+    if (typeof me === 'undefined' || !me || String(me.id) !== uid) return null;
     const today = raidYmdOfDate(new Date());
     const curMonth = today.slice(0, 7);
-    const prevSeen = String(row.lastSeenDate || '').trim();
-    const prevBonusMonth = String(row.lastReturnBonusMonth || '').trim();
+    const prevSeen = String(profile.lastSeenDate || '').trim();
+    const prevBonusMonth = String(profile.lastReturnBonusMonth || '').trim();
     let granted = false, diff = null;
+    let nextSeen = prevSeen, nextBonusMonth = prevBonusMonth;
     if (!prevSeen) {
       /* 기능 도입 첫 방문 — 기존 사용자에게 소급 지급하지 않고 오늘을 기준일로 기록 */
-      row.lastSeenDate = today;
+      nextSeen = today;
     } else {
       diff = raidDaysBetweenYmd(prevSeen, today);
       if (diff !== null && diff >= 7 && prevBonusMonth !== curMonth) {
@@ -4714,20 +4719,21 @@ async function raidCheckReturnCheer(profile) {
         if (!st.scrolls || typeof st.scrolls !== 'object') st.scrolls = {};
         st.scrolls[uid] = Math.max(0, Math.floor(Number(st.scrolls[uid]) || 0)) + 1;
         raidSave();
-        row.lastReturnBonusMonth = curMonth;
-        row.lastSeenDate = today;
+        nextBonusMonth = curMonth;
+        nextSeen = today;
         granted = true;
         try { updateRaidHeaderBadge(); } catch (e) {}
         try { if (raidOpen) raidRenderAll(); } catch (e) {}
       } else if (prevSeen !== today) {
-        row.lastSeenDate = today;
+        nextSeen = today;
       }
     }
-    if (row.lastSeenDate !== String(profile.lastSeenDate || '') || row.lastReturnBonusMonth !== String(profile.lastReturnBonusMonth || '') || !prevSeen) {
-      tblPut('profiles', row);
-      try { profile.lastSeenDate = row.lastSeenDate; profile.lastReturnBonusMonth = row.lastReturnBonusMonth; } catch (e) {}
-      try { if (typeof me !== 'undefined' && me && me.id === uid && me !== profile) { me.lastSeenDate = row.lastSeenDate; me.lastReturnBonusMonth = row.lastReturnBonusMonth; } } catch (e) {}
-      try { if (typeof members !== 'undefined' && Array.isArray(members)) { const mm = members.find(x => x && x.id === uid); if (mm && mm !== profile) { mm.lastSeenDate = row.lastSeenDate; mm.lastReturnBonusMonth = row.lastReturnBonusMonth; } } } catch (e) {}
+    if (nextSeen !== prevSeen || nextBonusMonth !== prevBonusMonth) {
+      profile.lastSeenDate = nextSeen; profile.lastReturnBonusMonth = nextBonusMonth;
+      try { if (typeof me !== 'undefined' && me && me.id === uid && me !== profile) { me.lastSeenDate = nextSeen; me.lastReturnBonusMonth = nextBonusMonth; } } catch (e) {}
+      try { if (typeof members !== 'undefined' && Array.isArray(members)) { const mm = members.find(x => x && x.id === uid); if (mm && mm !== profile) { mm.lastSeenDate = nextSeen; mm.lastReturnBonusMonth = nextBonusMonth; } } } catch (e) {}
+      try { const row = tblAll('profiles').find(x => x && x.id === uid); if (row) { row.lastSeenDate = nextSeen; row.lastReturnBonusMonth = nextBonusMonth; } } catch (e) {}
+      try { await raidDbFlush(); } catch (e) {}   /* raid_sync_player로 raid_player_state에 저장 */
     }
     if (granted) setTimeout(() => { try { showReturnCheerBanner(); } catch (e) {} }, 320);
     return { granted: granted, diffDays: diff, today: today };
@@ -16952,7 +16958,12 @@ function raidDbApplyPlayers(st, players, opts) {
     st.statUp[u] = { S: Math.max(0, Math.floor(Number(ps.stat_atk) || 0)), R: Math.max(0, Math.floor(Number(ps.stat_crit) || 0)), D: Math.max(0, Math.floor(Number(ps.stat_cdmg) || 0)) };
     st.scrolls[u] = Math.max(0, Math.floor(Number(ps.scrolls) || 0));
     st.blessedScrolls[u] = Math.max(0, Math.floor(Number(ps.blessed_scrolls) || 0));
-    if (me && u === me.id) raidDbSetBase(ps);   /* 서버 확정값 = 이후 delta 계산의 기준선 */
+    if (me && u === me.id) {
+      raidDbSetBase(ps);   /* 서버 확정값 = 이후 delta 계산의 기준선 */
+      /* v1.1.4: 복귀 응원 기록 복원 — profiles에 없는 컬럼이라 raid_player_state에서 읽는다 */
+      me.lastReturnBonusMonth = ps.return_bonus_month ? String(ps.return_bonus_month) : '';
+      me.lastSeenDate = meta.lastSeenDate ? String(meta.lastSeenDate) : '';
+    }
     /* 알림 읽음: 로컬에 이미 표시해 둔 항목은 유지하고 서버 값을 합친다 */
     const seenLocal = (st.alertSeen && st.alertSeen[u] && typeof st.alertSeen[u] === 'object') ? st.alertSeen[u] : {};
     const seenSrv = (ps.alert_seen && typeof ps.alert_seen === 'object') ? ps.alert_seen : {};
@@ -17071,7 +17082,8 @@ function raidDbPlayerRow() {
         earnLog: (st.earnLog && st.earnLog[myId]) || {},
         eventClaims: (st.eventClaims && st.eventClaims[myId]) || {},
         encounters: (st.encounters && st.encounters[myId]) || {},
-        milestones: (st.milestones && st.milestones[myId]) || {}
+        milestones: (st.milestones && st.milestones[myId]) || {},
+        lastSeenDate: (me && me.lastSeenDate) ? String(me.lastSeenDate) : ''   /* v1.1.4: 복귀 응원 마지막 방문일 */
       }
     },
     deltas: { points: dPts, scrolls: dScr, blessed: dBless }
