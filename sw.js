@@ -1,9 +1,60 @@
+/* v8: 버전 쿼리(?v=…)가 붙은 동일 출처 정적 자산만 CacheFirst 캐시.
+   index.html·네비게이션(/), /api/*, Supabase 요청, 버전 없는 assets/ 파일은 절대 캐시하지 않는다
+   (HTML은 항상 네트워크 최신본 → 배포 즉시 새 app.js?v=XXX가 로드된다). */
+const STATIC_CACHE = 'ql-static-v1';
+const STATIC_CACHE_PREFIX = 'ql-static-';
+const VERSIONED_ASSET_RE = /\.(?:js|mjs|css|png|jpe?g|webp|gif|svg|ico|woff2?|mp3|wav)$/i;
+
+function isVersionedStaticAsset(url) {
+  if (!url || url.origin !== self.location.origin) return false;
+  if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/sw.js') return false;
+  if (url.pathname.startsWith('/api/')) return false;
+  if (!url.searchParams.has('v')) return false;   // 버전 쿼리가 붙은 것만
+  return VERSIONED_ASSET_RE.test(url.pathname);
+}
+
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil((async () => {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys
+        .filter(k => k.startsWith(STATIC_CACHE_PREFIX) && k !== STATIC_CACHE)
+        .map(k => caches.delete(k)));
+    } catch (e) {}
+    try { await self.clients.claim(); } catch (e) {}
+  })());
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (!req || req.method !== 'GET') return;
+  if (req.mode === 'navigate' || req.destination === 'document') return;   // HTML/네비게이션은 항상 네트워크
+  if (req.headers && req.headers.has('range')) return;
+  let url;
+  try { url = new URL(req.url); } catch (e) { return; }
+  if (!isVersionedStaticAsset(url)) return;   // /api/*, Supabase, 버전 없는 파일은 그대로 통과
+  event.respondWith((async () => {
+    const cache = await caches.open(STATIC_CACHE);
+    const cached = await cache.match(req);
+    if (cached) return cached;
+    const res = await fetch(req);
+    if (res && res.ok && res.type === 'basic') {
+      try { await cache.put(req, res.clone()); } catch (e) {}
+      try {
+        // 같은 경로의 옛 버전(?v=이전) 캐시는 정리해 최신 버전만 남긴다
+        const keys = await cache.keys();
+        await Promise.all(keys.filter(k => {
+          try { const ku = new URL(k.url); return ku.pathname === url.pathname && ku.search !== url.search; }
+          catch (e) { return false; }
+        }).map(k => cache.delete(k)));
+      } catch (e) {}
+    }
+    return res;
+  })());
 });
 
 // Persistent unread push count for app icon badge (Badging API)

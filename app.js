@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.2' : 'v0.9.0.212 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.3' : 'v0.9.0.212 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -978,8 +978,8 @@ const normalizeBucket = r => ({
 let refreshSeq = 0;
 async function refreshAll(silent) {
   const seq = ++refreshSeq;
-  await ensureDailyAttendance(me);
-  try { await raidCheckReturnCheer(me); } catch (e) {}
+  /* v1.1.3: 1단계 — 핵심 7테이블을 가장 먼저 받아 상태를 채우고 캘린더를 즉시 표시한다.
+     출석·복귀 응원·대표색 자동 지정·보조 테이블·푸시 설정·업적 동기화는 2단계로 미뤄 첫 화면을 막지 않는다. */
   const [ws, pr, mt, tr, bp, bi, bm] = await Promise.all([
     sb.from('workspace_settings').select('*').eq('id', 1).maybeSingle(),
     sb.from('profiles').select('*').order('created_at', { ascending: true }),
@@ -1008,7 +1008,21 @@ async function refreshAll(silent) {
     members.forEach(p => { const md = bdayMMDDOf(p); if (md) memberBirthdays[p.name] = md; });
     const mine = members.find(p => p.id === me.id);
     if (mine) me = mine;
-    if (me && !me.color) {
+  }
+  if (mt.data) meetups = mt.data.map(normalizeMeetup);
+  if (tr.data) trips = tr.data.map(normalizeTrip);
+  if (bp.data) board = bp.data.map(normalizeBoard);
+  if (bi.data) bucket = bi.data.map(normalizeBucket);
+  if (bm && bm.data) bdayMsgs = bm.data.filter(m => m && me && (m.to_user_id === me.id || m.from_user_id === me.id));
+  __tbl.profiles = (pr.data || []).slice();
+  __tbl.board_posts = (bp.data || []).slice();
+  if (bm && bm.data) __tbl.birthday_messages = bm.data.slice();
+  /* v1.1.3: 1차 렌더 — 보조 테이블을 기다리지 않고 캘린더를 먼저 표시 */
+  if (!document.getElementById('appShell').hidden) renderAll();
+  /* v1.1.3: 2단계 — 캘린더 표시 직후 백그라운드 병렬 처리(기존 동작·순서 보존) */
+  const background = (async () => {
+    const autoColor = (async () => {
+      if (!pr.data || !me || me.color) return;
       const used = new Set(members.filter(p => p.id !== me.id && p.color).map(p => p.color));
       const EGG_DEFAULT_COLOR_EXCLUDE = ['#FFFFFF', '#111827'];
       const free = MEMBER_COLORS.find(c => !EGG_DEFAULT_COLOR_EXCLUDE.includes(c.hex) && !used.has(c.hex) && !isLightMemberColor(c.hex)) || MEMBER_COLORS.find(c => !EGG_DEFAULT_COLOR_EXCLUDE.includes(c.hex) && !used.has(c.hex)); /* v199 · v210 */
@@ -1020,23 +1034,21 @@ async function refreshAll(silent) {
           if (idx > -1) members[idx].color = free.hex;
         }
       }
-    }
-  }
-  if (mt.data) meetups = mt.data.map(normalizeMeetup);
-  if (tr.data) trips = tr.data.map(normalizeTrip);
-  if (bp.data) board = bp.data.map(normalizeBoard);
-  if (bi.data) bucket = bi.data.map(normalizeBucket);
-  if (bm && bm.data) bdayMsgs = bm.data.filter(m => m && me && (m.to_user_id === me.id || m.from_user_id === me.id));
-  __tbl.profiles = (pr.data || []).slice();
-  __tbl.board_posts = (bp.data || []).slice();
-  if (bm && bm.data) __tbl.birthday_messages = bm.data.slice();
-  await hydrateAuxTables();
-  try { await loadPushPrefsFromServer(); } catch (e) {}
-  await syncAllAchievements();
-  mvpSyncFromProfiles();
-  try { ensureMonthlyMvpAlert(); } catch (e) {}   /* v289: 매달 1일 월간 MVP 전체 알림(월 1회 · id 중복 0) */
-  if (!document.getElementById('appShell').hidden) renderAll();
-  if (!silent) autoPromoteEndedTrips();
+    })().catch(() => {});
+    await Promise.allSettled([
+      autoColor,
+      (async () => { await ensureDailyAttendance(me); try { await raidCheckReturnCheer(me); } catch (e) {} })(),
+      hydrateAuxTables(),
+      loadPushPrefsFromServer()
+    ]);
+    if (seq !== refreshSeq) return; // a newer refresh is in flight
+    await syncAllAchievements();
+    mvpSyncFromProfiles();
+    try { ensureMonthlyMvpAlert(); } catch (e) {}   /* v289: 매달 1일 월간 MVP 전체 알림(월 1회 · id 중복 0) */
+    if (!document.getElementById('appShell').hidden) renderAll();
+    if (!silent) autoPromoteEndedTrips();
+  })();
+  return background;
 }
 
 function listOfKind(kind) {
@@ -1487,7 +1499,7 @@ function canManage(author, authorId) {
 
 const VAPID_PUBLIC_KEY = 'BJ-9U8-CnDsEW7suhmDv3dz6nP8JHLMkPGdyzRmHQoF7wohjdGIKX6oA2fMqegAuSfduRh0Ub9SWmLtIfvP5yzU';
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js?v=7').then((reg) => {
+  navigator.serviceWorker.register('/sw.js?v=8').then((reg) => {
     try { reg.update(); } catch {}
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', (ev) => {
