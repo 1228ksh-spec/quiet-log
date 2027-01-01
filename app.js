@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.6' : 'v0.9.0.212 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.7' : 'v0.9.0.213 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -605,6 +605,9 @@ function esc(str) {
 
 function applyTheme() {
   document.documentElement.classList.toggle('dark', !!darkMode);
+  /* v1.1.7: <head> 인라인 스크립트가 첫 페인트 전에 칠한 배경·상태바 색을 현재 테마와 계속 맞춘다 */
+  try { document.documentElement.style.background = darkMode ? '#181512' : '#F7F3EC'; } catch (e) {}
+  try { const tcm = document.querySelector('meta[name="theme-color"]'); if (tcm) tcm.setAttribute('content', darkMode ? '#181512' : '#F7F3EC'); } catch (e) {}
   const useEl = document.querySelector('#themeIcon use');
   if (useEl) useEl.setAttribute('href', darkMode ? '#glyph-sun' : '#glyph-moon');
   const btn = document.getElementById('authThemeBtn');
@@ -766,6 +769,7 @@ document.querySelectorAll('.auth-tab').forEach(b => {
 });
 document.getElementById('authOutBtn').onclick = async () => {
   await sb.auth.signOut();
+  clearBootSnap();
   me = null;
   try { ncTeardownCommentObserver(); } catch (e) {}
   showAuth('signin');
@@ -839,10 +843,113 @@ function applyServerReads(reads) {
   });
   saveSeenItems(seenItems);
 }
+/* ---------- v1.1.7: 부팅 스냅샷(Stale-While-Revalidate) ----------
+   마지막 실행의 화면 상태를 localStorage 한 덩어리로 저장해 두고, 다음 실행에서는 DB 왕복(약 1초)을
+   기다리지 않고 그 화면을 먼저 그린 뒤 refreshAll()이 최신 DB 데이터로 조용히 교체한다.
+   · 같은 uid(로그인한 세션 사용자)의 스냅샷만 복원한다 — 다른 계정 데이터 노출 0
+   · base64(data:…)는 저장하지 않고 https URL만 그대로 둔다 — 용량 초과 방지 · quota 오류는 조용히 무시 */
+const BOOT_SNAP_KEY = 'ql_boot_snap_v1';
+function bootSnapClean(v, depth) {
+  if (v == null || typeof v !== 'object') {
+    if (typeof v === 'string' && /^data:/i.test(v)) return null;
+    return v;
+  }
+  if (depth > 8) return null;
+  if (Array.isArray(v)) {
+    const out = [];
+    for (let i = 0; i < v.length; i++) {
+      const c = bootSnapClean(v[i], depth + 1);
+      if (c !== null && c !== undefined) out.push(c);
+    }
+    return out;
+  }
+  const out = {};
+  const keys = Object.keys(v);
+  for (let i = 0; i < keys.length; i++) {
+    const c = bootSnapClean(v[keys[i]], depth + 1);
+    if (c !== null && c !== undefined) out[keys[i]] = c;
+  }
+  return out;
+}
+function clearBootSnap() {
+  try { localStorage.removeItem(BOOT_SNAP_KEY); } catch (e) {}
+}
+function saveBootSnap() {
+  try {
+    if (!me || !me.id) return;
+    const snap = bootSnapClean({
+      v: 1, uid: me.id, savedAt: Date.now(),
+      groupName: groupName, notice: notice, inviteCode: inviteCode, me: me,
+      members: members, meetups: meetups, trips: trips, board: board, bucket: bucket,
+      tabReads: (__tbl && __tbl.tab_reads) || []
+    }, 0);
+    if (!snap || snap.v !== 1) return;
+    localStorage.setItem(BOOT_SNAP_KEY, JSON.stringify(snap));
+  } catch (e) { /* quota 초과 등은 조용히 무시 — 스냅샷은 없어도 그만인 가속 장치 */ }
+}
+/* 탭을 본 직후(seenTabs 갱신) 스냅샷의 tabReads만 같은 값으로 맞춰 둔다 — 다음 실행 첫 화면에서 NEW 배지가 깜빡이지 않게 */
+function patchBootSnapTabRead(tab, lastSeen) {
+  try {
+    if (!me || !me.id) return;
+    const raw = localStorage.getItem(BOOT_SNAP_KEY);
+    if (!raw) return;
+    const snap = JSON.parse(raw);
+    if (!snap || snap.v !== 1 || snap.uid !== me.id) return;
+    if (!Array.isArray(snap.tabReads)) snap.tabReads = [];
+    const row = snap.tabReads.find(r => r && r.tab === tab);
+    if (row) row.last_seen = lastSeen;
+    else snap.tabReads.push({ user_id: me.id, tab: tab, last_seen: lastSeen });
+    localStorage.setItem(BOOT_SNAP_KEY, JSON.stringify(snap));
+  } catch (e) {}
+}
+function restoreBootSnap(user) {
+  try {
+    if (!user || !user.id) return false;
+    const raw = localStorage.getItem(BOOT_SNAP_KEY);
+    if (!raw) return false;
+    let snap;
+    try { snap = JSON.parse(raw); } catch (e) { clearBootSnap(); return false; }   /* 깨진 JSON → 조용히 버리고 기존 경로로 */
+    if (!snap || typeof snap !== 'object' || snap.v !== 1 || snap.uid !== user.id) return false;   /* 다른 계정 스냅샷 → 무시 */
+    if (!snap.me || snap.me.id !== user.id) return false;
+    me = Object.assign({}, snap.me);
+    if (!me.full_name) me.full_name = me.name || '';
+    members = Array.isArray(snap.members) ? snap.members : [];
+    memberBirthdays = {};
+    members.forEach(p => { const md = bdayMMDDOf(p); if (md) memberBirthdays[p.name] = md; });
+    groupName = snap.groupName || 'Quiet Log';
+    notice = Object.assign({ text: '', fc: false }, (snap.notice && typeof snap.notice === 'object') ? snap.notice : {});
+    inviteCode = snap.inviteCode || '';
+    meetups = Array.isArray(snap.meetups) ? snap.meetups : [];
+    trips = Array.isArray(snap.trips) ? snap.trips : [];
+    board = Array.isArray(snap.board) ? snap.board : [];
+    bucket = Array.isArray(snap.bucket) ? snap.bucket : [];
+    __tbl.profiles = members.slice();
+    __tbl.tab_reads = Array.isArray(snap.tabReads) ? snap.tabReads : [];
+    seenTabs = {};
+    ALL_TABS.forEach(t => { seenTabs[t] = 0; });
+    if (__tbl.tab_reads.length) applyServerReads(__tbl.tab_reads);
+    else { const now = Date.now(); ALL_TABS.forEach(t => { seenTabs[t] = now; }); }
+    document.getElementById('splash').hidden = true;
+    document.getElementById('authScreen').hidden = true;
+    document.getElementById('appShell').hidden = false;
+    try { QL_BACK_GUARD.arm(); } catch (e) {}
+    window.__qlSnapRestored = true;
+    window.__qlSnapRestoredAt = Math.round(performance.now());
+    renderAll();
+    return true;
+  } catch (e) {
+    console.warn('restoreBootSnap', e);
+    return false;
+  }
+}
 async function enterApp(user) {
   document.getElementById('splash').hidden = true;
+  myEmail = (user && user.email) || '';
+  /* v1.1.7: DB 왕복(profiles·8테이블)을 기다리기 전에 지난 실행 스냅샷으로 먼저 그린다 — 아래 refreshAll이 최신 DB로 교체 */
+  try { restoreBootSnap(user); } catch (e) {}
   const { data: prof, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (error) {
+    me = null;
     document.getElementById('splash').hidden = true;
     document.getElementById('appShell').hidden = true;
     document.getElementById('authScreen').hidden = false;
@@ -850,7 +957,7 @@ async function enterApp(user) {
     showAuthError('프로필을 불러오지 못했어요: ' + error.message);
     return;
   }
-  if (!prof) { showAuth('join'); drawAuthEmail(user.email || ''); return; }
+  if (!prof) { clearBootSnap(); me = null; showAuth('join'); drawAuthEmail(user.email || ''); return; }
   me = Object.assign({}, prof, { full_name: prof.name, name: shortName(prof.name) });
   myEmail = user.email || '';
   document.getElementById('authScreen').hidden = true;
@@ -930,6 +1037,7 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
       const res = await joinWorkspace(invite, name, bday);
       if (!res || !res.ok) {
         await sb.auth.signOut();
+        clearBootSnap();
         throw new AuthError(res && res.error === 'invite'
           ? '초대코드가 일치하지 않아요. 코드를 확인해 주세요.'
           : '가입에 실패했어요. 다시 시도해 주세요.');
@@ -1032,6 +1140,8 @@ async function refreshAll(silent) {
       ALL_TABS.forEach(t => { if (!seenTabs[t]) seenTabs[t] = now; });
     }
   }
+  /* v1.1.7: 핵심 8테이블이 도착한 지금의 화면 상태를 다음 실행용 스냅샷으로 저장(읽음 상태 변경마다가 아니라 핵심 데이터 갱신 때만) */
+  try { saveBootSnap(); } catch (e) {}
   /* v1.1.3: 1차 렌더 — 보조 테이블을 기다리지 않고 캘린더를 먼저 표시 */
   if (!document.getElementById('appShell').hidden) renderAll();
   /* v1.1.3: 2단계 — 캘린더 표시 직후 백그라운드 병렬 처리(기존 동작·순서 보존) */
@@ -1498,6 +1608,7 @@ async function markTabSeen(tab) {
   const now = Date.now();
   if ((seenTabs[tab] || 0) >= now - 300) return; // avoid redundant writes
   seenTabs[tab] = now; // synchronous: badges clear on the very next render
+  patchBootSnapTabRead(tab, now); /* v1.1.7: 다음 실행 첫 화면(스냅샷)에서도 같은 배지 상태가 되도록 읽음 시각만 맞춰 둔다 */
   try {
     const { error } = await sb.from('tab_reads').upsert({ user_id: me.id, tab, last_seen: now }, { onConflict: 'user_id,tab' });
     if (error) console.warn('markTabSeen', error.message);
@@ -15770,6 +15881,7 @@ function bindAccOpenHeader(card, tab, id) {
       openResetPasswordSheet();
     } else if (evt === 'SIGNED_OUT') {
       me = null;
+      clearBootSnap();   /* v1.1.7: 로그아웃 시 부팅 스냅샷도 즉시 삭제 — 다음 방문은 기존 경로로 */
       try { ncTeardownCommentObserver(); } catch (e) {}
       if (document.getElementById('authScreen').hidden) showAuth('signin');
     }
