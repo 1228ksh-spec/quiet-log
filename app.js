@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.24' : 'v0.9.0.215 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.25' : 'v0.9.0.215 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -9144,9 +9144,41 @@ function renderBoard(root) {
     root.appendChild(emptyCard(`'${boardFilter}' 카테고리에 아직 글이 없어요.`));
     return;
   }
-  /* v1.0.1: 상단 고정(pinned) 글은 현재 페이지와 무관하게 페이지네이션 전 전체 글 기준으로 맨 위에 고정 */
-  const orderedItems = items.slice().sort((a, b) => (isPinnedBoardPost(b) ? 1 : 0) - (isPinnedBoardPost(a) ? 1 : 0));
-  const pgBoard = paginateItems('board', orderedItems);
+  /* v1.1.25: 상단 고정(pinned) 글 — 목록의 원래 위치는 그대로 두고, 현재 필터 기준 고정 글을 게시판 최상단에 별도 박스로도 보여 준다 */
+  const pinnedBoardItems = items.filter(isPinnedBoardPost);
+  if (pinnedBoardItems.length) {
+    const pinBox = document.createElement('div');
+    pinBox.dataset.boardPinBox = '1';
+    pinBox.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+    pinnedBoardItems.forEach(p => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'pin-notice-card'; /* 공지 중요 공지 카드와 동일 디자인 */
+      card.dataset.pinBoardId = p.id;
+      card.innerHTML = `
+        <div style="min-width:0;flex:1">
+          <div class="pin-notice-cap"><svg class="glyph" aria-hidden="true"><use href="#glyph-pin"></use></svg><span>고정글</span></div>
+          <div style="font-size:14.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.title)}</div>
+          <div style="font-size:11.5px;color:var(--quiet);margin-top:2px;display:flex;align-items:center;gap:6px;min-width:0"><span class="${boardTagBadgeClass(p.tag)}">${esc(boardTagLabel(p.tag))}</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(displayAuthor(p.author, p.author_id))} · ${esc(formatPostDateTime(p))}</span></div>
+        </div>
+        <span class="pin-notice-view"><span>보기</span><svg class="glyph" aria-hidden="true"><use href="#glyph-arrow-right"></use></svg></span>
+      `;
+      card.onclick = () => {
+        /* 몇 페이지에 있든 그 글이 있는 페이지로 이동해 펼친 상태로 포커스 */
+        const idx = items.findIndex(x => x && x.id === p.id);
+        if (idx >= 0) pageState.board = Math.floor(idx / PAGE_SIZE) + 1;
+        accExpand('board', p.id);
+        /* v1.1.21 규칙: 직접 펼쳐 확인한 그 글만 읽음 처리 */
+        try { markItemCommentsSeen('board', p.id); } catch (e) {}
+        renderAll();
+        setTimeout(() => focusCardById(p.id), 40);
+      };
+      pinBox.appendChild(card);
+    });
+    root.appendChild(pinBox);
+  }
+  /* v1.1.25: 고정글이라도 목록에서는 원래 순서·원래 위치 그대로(맨 위로 재정렬하지 않음) */
+  const pgBoard = paginateItems('board', items);
   pgBoard.items.forEach(p => {
     if (!accIsOpen('board', p.id)) { list.appendChild(buildAccClosedCard('board', p)); return; }
     const card = document.createElement('article');
@@ -9234,6 +9266,26 @@ function renderBoard(root) {
       copySummary(`🗳️ [${p.title}]${isAnonPoll ? ' (익명)' : ''}${pollTxt}`);
     };
     tools.appendChild(copyBtn);
+
+    /* v1.1.25: 상단 고정/해제 — 관리자 전용(공지 탭과 동일 규칙) */
+    if (isAdmin()) {
+      const pinned = isPinnedBoardPost(p);
+      const pinBtn = document.createElement('button');
+      pinBtn.className = 'mini-btn';
+      pinBtn.innerHTML = `<svg class="glyph" aria-hidden="true"><use href="#glyph-pin"></use></svg><span>${pinned ? '고정 해제' : '상단 고정'}</span>`;
+      if (pinned) {
+        pinBtn.style.background = 'var(--accent-soft)';
+        pinBtn.style.color = 'var(--accent)';
+        pinBtn.style.borderColor = 'var(--accent)';
+      }
+      pinBtn.onclick = async () => {
+        const cur = Array.isArray(p.packing) ? p.packing.filter(x => x !== 'pinned') : [];
+        const next = pinned ? cur : ['pinned', ...cur];
+        const ok = await patchItem('board', p.id, { packing: next });
+        if (ok) showToast(pinned ? '상단 고정을 해제했어요' : '상단에 고정했어요 📌');
+      };
+      tools.appendChild(pinBtn);
+    }
 
     if (canManage(p.author, p.author_id)) {
       const editBtn = document.createElement('button');
