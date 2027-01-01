@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.10' : 'v0.9.0.213 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.11' : 'v0.9.0.213 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -541,19 +541,18 @@ function tblPutSafe(name, row) {
   catch (e) { return { message: '저장에 실패했어요. 잠시 후 다시 시도해 주세요' }; }
 }
 async function hydrateAuxTables() {
-  /* v1.1.6: tab_reads(탭 읽음 시각)는 refreshAll 1단계로 이동 — 여기서는 나머지 보조 4테이블만 병렬 조회 */
-  const [ba, ml, mh, eg] = await Promise.all([
+  /* v1.1.6: tab_reads(탭 읽음 시각)는 refreshAll 1단계로 이동
+     v1.1.11: easter_egg_global(아르카나 발현 상태)도 refreshAll 1단계로 이동 — 여기서는 나머지 보조 3테이블만 병렬 조회 */
+  const [ba, ml, mh] = await Promise.all([
     sb.from('badge_awards').select('*').order('created_at', { ascending: false }).limit(500),
     sb.from('mvp_points_log').select('*').order('created_at', { ascending: false }).limit(20000),
-    sb.from('mvp_history').select('*'),
-    sb.from('easter_egg_global').select('*')
+    sb.from('mvp_history').select('*')
   ]);
   if (!ba.error) __tbl.badge_awards = ba.data || [];
   if (!ml.error) __tbl.mvp_points_log = ml.data || [];
   if (!mh.error) __tbl.mvp_history = mh.data || [];
-  if (!eg.error) __tbl.easter_egg_global = (eg.data || []).map(r => Object.assign({ id: r.id }, r.data || {}));
-  if (ba.error || ml.error || mh.error || eg.error) {
-    console.warn('v1.0.0 마이그레이션(18~22) 미적용 상태일 수 있어요', ba.error || ml.error || mh.error || eg.error);
+  if (ba.error || ml.error || mh.error) {
+    console.warn('v1.0.0 마이그레이션(18~22) 미적용 상태일 수 있어요', ba.error || ml.error || mh.error);
   }
 }
 
@@ -861,6 +860,7 @@ function applyServerReads(reads) {
    · 같은 uid(로그인한 세션 사용자)의 스냅샷만 복원한다 — 다른 계정 데이터 노출 0
    · base64(data:…)는 저장하지 않고 https URL만 그대로 둔다 — 용량 초과 방지 · quota 오류는 조용히 무시 */
 const BOOT_SNAP_KEY = 'ql_boot_snap_v1';
+const BOOT_SNAP_V = 2;   /* v1.1.11: v2 = easterEggGlobal 포함(옛 v1 스냅샷은 무시하고 DB에서 정상 로드) */
 function bootSnapClean(v, depth) {
   if (v == null || typeof v !== 'object') {
     if (typeof v === 'string' && /^data:/i.test(v)) return null;
@@ -890,12 +890,13 @@ function saveBootSnap() {
   try {
     if (!me || !me.id) return;
     const snap = bootSnapClean({
-      v: 1, uid: me.id, savedAt: Date.now(),
+      v: 2, uid: me.id, savedAt: Date.now(),
       groupName: groupName, notice: notice, inviteCode: inviteCode, me: me,
       members: members, meetups: meetups, trips: trips, board: board, bucket: bucket,
-      tabReads: (__tbl && __tbl.tab_reads) || []
+      tabReads: (__tbl && __tbl.tab_reads) || [],
+      easterEggGlobal: (__tbl && __tbl.easter_egg_global) || []   /* v1.1.11: 아르카나 발현 상태(1~3행 · ~200B) */
     }, 0);
-    if (!snap || snap.v !== 1) return;
+    if (!snap || snap.v !== BOOT_SNAP_V) return;
     localStorage.setItem(BOOT_SNAP_KEY, JSON.stringify(snap));
   } catch (e) { /* quota 초과 등은 조용히 무시 — 스냅샷은 없어도 그만인 가속 장치 */ }
 }
@@ -906,7 +907,7 @@ function patchBootSnapTabRead(tab, lastSeen) {
     const raw = localStorage.getItem(BOOT_SNAP_KEY);
     if (!raw) return;
     const snap = JSON.parse(raw);
-    if (!snap || snap.v !== 1 || snap.uid !== me.id) return;
+    if (!snap || snap.v !== BOOT_SNAP_V || snap.uid !== me.id) return;
     if (!Array.isArray(snap.tabReads)) snap.tabReads = [];
     const row = snap.tabReads.find(r => r && r.tab === tab);
     if (row) row.last_seen = lastSeen;
@@ -921,7 +922,7 @@ function restoreBootSnap(user) {
     if (!raw) return false;
     let snap;
     try { snap = JSON.parse(raw); } catch (e) { clearBootSnap(); return false; }   /* 깨진 JSON → 조용히 버리고 기존 경로로 */
-    if (!snap || typeof snap !== 'object' || snap.v !== 1 || snap.uid !== user.id) return false;   /* 다른 계정 스냅샷 → 무시 */
+    if (!snap || typeof snap !== 'object' || snap.v !== BOOT_SNAP_V || snap.uid !== user.id) return false;   /* 다른 계정 · 옛 버전 스냅샷 → 무시 */
     if (!snap.me || snap.me.id !== user.id) return false;
     me = Object.assign({}, snap.me);
     if (!me.full_name) me.full_name = me.name || '';
@@ -937,6 +938,7 @@ function restoreBootSnap(user) {
     bucket = Array.isArray(snap.bucket) ? snap.bucket : [];
     __tbl.profiles = members.slice();
     __tbl.tab_reads = Array.isArray(snap.tabReads) ? snap.tabReads : [];
+    __tbl.easter_egg_global = Array.isArray(snap.easterEggGlobal) ? snap.easterEggGlobal : [];   /* v1.1.11: 아르카나 발현 상태까지 즉시 복원 */
     seenTabs = {};
     ALL_TABS.forEach(t => { seenTabs[t] = 0; });
     if (__tbl.tab_reads.length) applyServerReads(__tbl.tab_reads);
@@ -957,7 +959,7 @@ function restoreBootSnap(user) {
 async function enterApp(user) {
   document.getElementById('splash').hidden = true;
   myEmail = (user && user.email) || '';
-  /* v1.1.7: DB 왕복(profiles·8테이블)을 기다리기 전에 지난 실행 스냅샷으로 먼저 그린다 — 아래 refreshAll이 최신 DB로 교체 */
+  /* v1.1.7: DB 왕복(profiles·9테이블)을 기다리기 전에 지난 실행 스냅샷으로 먼저 그린다 — 아래 refreshAll이 최신 DB로 교체 */
   try { restoreBootSnap(user); } catch (e) {}
   const { data: prof, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (error) {
@@ -1106,8 +1108,9 @@ async function refreshAll(silent) {
   const seq = ++refreshSeq;
   /* v1.1.3: 1단계 — 핵심 7테이블을 가장 먼저 받아 상태를 채우고 캘린더를 즉시 표시한다.
      v1.1.6: tab_reads(탭 읽음 시각)도 1단계로 포함 — 첫 renderAll 전에 seenTabs를 채워 게시판·버킷 NEW 배지가 깜빡이지 않는다.
+     v1.1.11: easter_egg_global(아르카나 발현 상태 · 1~3행)도 1단계로 포함 — 첫 renderAll 전에 반영해 「내 정보」가 ?????로 보이지 않는다.
      출석·복귀 응원·대표색 자동 지정·나머지 보조 테이블·푸시 설정·업적 동기화는 2단계로 미뤄 첫 화면을 막지 않는다. */
-  const [ws, pr, mt, tr, bp, bi, bm, rd] = await Promise.all([
+  const [ws, pr, mt, tr, bp, bi, bm, rd, eg] = await Promise.all([
     sb.from('workspace_settings').select('*').eq('id', 1).maybeSingle(),
     sb.from('profiles').select('*').order('created_at', { ascending: true }),
     sb.from('meetups').select('*').order('created_at', { ascending: true }),
@@ -1115,7 +1118,8 @@ async function refreshAll(silent) {
     sb.from('board_posts').select('*').order('created_at', { ascending: false }),
     sb.from('bucket_items').select('*').order('created_at', { ascending: false }),
     sb.from('birthday_messages').select('*').eq('bday_year', curBdayYear()).order('created_at', { ascending: true }),
-    sb.from('tab_reads').select('*').eq('user_id', me ? me.id : '')
+    sb.from('tab_reads').select('*').eq('user_id', me ? me.id : ''),
+    sb.from('easter_egg_global').select('*')
   ]);
   if (seq !== refreshSeq) return; // a newer refresh is in flight
   const firstErr = [ws, pr, mt, tr, bp, bi].find(r => r.error);
@@ -1155,7 +1159,9 @@ async function refreshAll(silent) {
       ALL_TABS.forEach(t => { if (!seenTabs[t]) seenTabs[t] = now; });
     }
   }
-  /* v1.1.7: 핵심 8테이블이 도착한 지금의 화면 상태를 다음 실행용 스냅샷으로 저장(읽음 상태 변경마다가 아니라 핵심 데이터 갱신 때만) */
+  /* v1.1.11: 아르카나 발현 상태를 첫 renderAll 전에 반영 — 발현 후에도 ?????로 보이던 문제 수정 */
+  if (eg && !eg.error) __tbl.easter_egg_global = (eg.data || []).map(r => Object.assign({ id: r.id }, r.data || {}));
+  /* v1.1.7: 핵심 9테이블이 도착한 지금의 화면 상태를 다음 실행용 스냅샷으로 저장(읽음 상태 변경마다가 아니라 핵심 데이터 갱신 때만) */
   try { saveBootSnap(); } catch (e) {}
   /* v1.1.3: 1차 렌더 — 보조 테이블을 기다리지 않고 캘린더를 먼저 표시 */
   if (!document.getElementById('appShell').hidden) renderAll();
@@ -10872,7 +10878,7 @@ document.getElementById('settingsBtn').onclick = () => {
     </div>`}
     ${secretDoorSettingsHtml()}
     <button class="ghost-btn" id="setHistoryBtn" type="button" style="width:100%;justify-content:center">📜 Quiet Log 연혁</button>
-    <div id="setVersionLine" style="text-align:center;font-size:11.5px;color:var(--faint);padding-top:2px;line-height:1.45;user-select:none;-webkit-user-select:none">Quiet Log <b>${esc(APP_VERSION)}</b><div class="arc-lp-hint">버전 숫자를 길게 눌러 보세요</div>${new Date().getFullYear() >= 2027 ? '정식 운영 중 🎉' : '2027.01.01 v1.0.0 정식 오픈 예정'}</div>
+    <div id="setVersionLine" style="text-align:center;font-size:11.5px;color:var(--faint);padding-top:2px;line-height:1.45;user-select:none;-webkit-user-select:none">Quiet Log <b>${esc(APP_VERSION)}</b>${new Date().getFullYear() >= 2027 ? '정식 운영 중 🎉' : '2027.01.01 v1.0.0 정식 오픈 예정'}</div>
     <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
   `, () => {
     const gBtn = document.getElementById('setGuideBtn');
