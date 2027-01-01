@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.20' : 'v0.9.0.214 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.21' : 'v0.9.0.214 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -2612,6 +2612,24 @@ function pendingMeetupCount() {
   }).length;
 }
 
+/* v1.1.21: 글 하나의 읽음 시각 — 캘린더 탭의 모임은 모임 탭에서 연 기록(meetups:id)도 함께 본다 */
+function itemSeenAt(tab, id) {
+  if (!id) return 0;
+  if (tab === 'calendar') return Math.max(Number(seenItems[`calendar:${id}`] || 0), Number(seenItems[`meetups:${id}`] || 0));
+  return Number(seenItems[`${tab}:${id}`] || 0);
+}
+/* v1.1.21: 아직 직접 열어 확인하지 않은 새 글인지 — seenTabs[tab] 이후 올라온 남의 글 중
+   그 글을 한 번도 열어 확인하지(seenItems < 작성 시각) 않았으면 새 글.
+   seenTabs[tab] 이 숫자가 아니면(부팅 직후 · 스냅샷에 행 없음) v1.1.11 안전장치대로 새 글이 아니다. */
+function isPostUnread(tab, item) {
+  if (!me || !item) return false;
+  const baseSeen = seenTabs[tab];
+  if (typeof baseSeen !== 'number' || !isFinite(baseSeen)) return false;
+  const created = item.createdAt || 0;
+  if (!(created > baseSeen)) return false;
+  if (item.author_id === me.id) return false;
+  return itemSeenAt(tab, item.id) < created;
+}
 function tabUnreadInfo(tab) {
   if (!me) return { hasNewPost: false, newCommentCount: 0 };
   /* v1.1.11: 읽음 시각을 아직 모르는 탭(부팅 직후 · 스냅샷에 행 없음)은 0(=모두 새 글)으로 보지 않고 배지 0 —
@@ -2619,7 +2637,6 @@ function tabUnreadInfo(tab) {
   const _ls = seenTabs[tab];
   if (typeof _ls !== 'number' || !isFinite(_ls)) return { hasNewPost: false, newCommentCount: 0 };
   const lastSeen = _ls;
-  const isNewPost = (it) => (it.createdAt || 0) > lastSeen && it.author_id !== me.id;
   const items = tab === 'calendar' ? meetups
     : tab === 'meetups' ? meetups
     : tab === 'trips' ? trips
@@ -2627,7 +2644,8 @@ function tabUnreadInfo(tab) {
     : tab === 'bucket' ? bucket
     : tab === 'notices' ? board.filter(p => p.tag === '공지')
     : [];
-  const hasNewPost = items.some(isNewPost);
+  /* v1.1.21: 탭을 눌렀다는 이유만으로 사라지지 않는다 — 아직 직접 열지 않은 새 글이 1개라도 남아 있으면 true */
+  const hasNewPost = items.some(it => isPostUnread(tab, it));
   let newCommentCount = 0;
   if (tab !== 'calendar') {
     /* v276: 새 댓글 알림은 탭 진입(seenTabs)이 아니라 글(카드)별 읽음 시각 기준 — 화면에 노출된 카드만 개별로 읽음 처리된다 */
@@ -7564,72 +7582,31 @@ function ncTabItemsOf(tab) {
   if (tab === 'bucket') return Array.isArray(bucket) ? bucket : [];
   return [];
 }
-/* v1.1.19: 알림함에서 특정 글을 눌러 그 탭으로 이동한 렌더에서는 노출 카드 자동 읽음(dwell)을 1회 건너뛴다(누른 글만 읽음 처리).
-   '💬 새 댓글 N' 표시(pill)는 그대로 붙여 어떤 글이 새 댓글인지 보여 준다. */
-let ncSkipAutoReadOnce = false;
+/* v1.1.21: 노출 카드 자동 읽음(IntersectionObserver 600ms dwell) 제거 — 화면에 스쳐 지나가기만 한 접힌 카드가 저절로 읽히지 않는다.
+   사용자가 카드를 직접 펼치거나 눌러 확인해야만(또는 알림함에서 그 글을 클릭해야만) 그 글이 읽음 처리된다.
+   여기서는 카드 제목 옆에 '💬 새 댓글 N' 표시(pill)만 붙여 어떤 글에 새 댓글이 있는지 계속 보여 준다. */
 function ncSetupCommentObserver() {
   ncTeardownCommentObserver();
-  const holdDwell = ncSkipAutoReadOnce;
-  ncSkipAutoReadOnce = false;
-  if (!me || document.visibilityState !== 'visible') return;
-  if (typeof IntersectionObserver === 'undefined') return;
+  if (!me) return;
   const tab = currentTab;
   if (!NC_COMMENT_TABS.includes(tab)) return;
   const main = document.getElementById('mainArea');
   if (!main) return;
-  const pending = new Map();
-  ncTabItemsOf(tab).forEach(it => { if (it && it.id && ncItemUnread(tab, it) > 0) pending.set(String(it.id), it); });
-  if (!pending.size) return;
-  const cards = Array.from(main.querySelectorAll('[data-item-id]')).filter(el => pending.has(String(el.dataset.itemId)));
-  if (!cards.length) return;
-  const readCard = (el) => {
-    const id = String(el.dataset.itemId || '');
-    const it = pending.get(id);
+  const byId = new Map();
+  ncTabItemsOf(tab).forEach(it => { if (it && it.id) byId.set(String(it.id), it); });
+  if (!byId.size) return;
+  main.querySelectorAll('[data-item-id]').forEach(el => {
+    const it = byId.get(String(el.dataset.itemId || ''));
     if (!it) return;
-    pending.delete(id);
-    try { if (_ncObs) _ncObs.unobserve(el); } catch (e) {}
-    if (ncItemUnread(tab, it) <= 0) return;
-    markItemCommentsSeen(tab, id);
-    el.dataset.cmtRead = '1';
-    try { el.querySelectorAll('[data-nc-pill]').forEach(x => x.remove()); } catch (e) {}
-    try { renderHeaderAndNav(); } catch (e) {}
-  };
-  const sheetIsOpen = () => { const sb = document.getElementById('sheetBackdrop'); return !!(sb && sb.classList.contains('open')); };
-  const startDwell = (el) => {
-    if (_ncDwell.has(el)) return;
-    const tick = () => {
-      if (document.visibilityState !== 'visible' || currentTab !== tab) { _ncDwell.delete(el); return; }
-      if (sheetIsOpen()) { _ncDwell.set(el, setTimeout(tick, NC_DWELL_MS)); return; }   /* 시트가 떠 있는 동안은 화면에 보인 게 아니므로 잠시 대기 */
-      _ncDwell.delete(el);
-      readCard(el);
-    };
-    _ncDwell.set(el, setTimeout(tick, NC_DWELL_MS));
-  };
-  _ncObs = new IntersectionObserver((entries) => {
-    if (document.visibilityState !== 'visible' || currentTab !== tab) { ncTeardownCommentObserver(); return; }
-    if (holdDwell) return;   /* v1.1.19: 알림함에서 누른 글만 읽음 처리 — 이번 렌더의 노출 카드는 자동으로 읽지 않는다 */
-    entries.forEach(en => {
-      const el = en.target;
-      const id = String(el.dataset.itemId || '');
-      if (!pending.has(id)) { const tm = _ncDwell.get(el); if (tm) { clearTimeout(tm); _ncDwell.delete(el); } return; }
-      if (en.isIntersecting && en.intersectionRatio >= NC_VISIBLE_RATIO) startDwell(el);
-      else { const tm = _ncDwell.get(el); if (tm) { clearTimeout(tm); _ncDwell.delete(el); } }
-    });
-  }, { threshold: [0, NC_VISIBLE_RATIO, 0.75] });
-  cards.forEach(el => {
-    const it = pending.get(String(el.dataset.itemId));
-    const n = it ? ncItemUnread(tab, it) : 0;
-    if (n > 0) {
-      const meta = el.querySelector('.item-meta, .acc-meta');
-      if (meta) {
-        const pill = document.createElement('span');
-        pill.className = 'nc-new-pill';
-        pill.dataset.ncPill = '1';
-        pill.textContent = '💬 새 댓글 ' + n;
-        meta.appendChild(pill);
-      }
-    }
-    try { _ncObs.observe(el); } catch (e) {}
+    const n = ncItemUnread(tab, it);
+    if (!(n > 0)) return;
+    const meta = el.querySelector('.item-meta, .acc-meta');
+    if (!meta || meta.querySelector('[data-nc-pill]')) return;
+    const pill = document.createElement('span');
+    pill.className = 'nc-new-pill';
+    pill.dataset.ncPill = '1';
+    pill.textContent = '💬 새 댓글 ' + n;
+    meta.appendChild(pill);
   });
 }
 
@@ -7776,9 +7753,8 @@ function openNewCommentsSheet() {
         if (!m) return;
         closeSheet();
         currentTab = 'meetups';
-        /* v1.1.19: 일정으로 이동만 한다 — 탭 전체 last_seen(markTabSeen)을 올리지 않아 모임 탭의 다른 NEW·알림을 유지한다 */
-        pendingTabSeenSkip = 'meetups';
-        ncSkipAutoReadOnce = true;
+        /* v1.1.21: 알림함에서 이 글을 눌러 확인했으므로 그 글만 읽음 처리한다 — 탭 전체(seenTabs)는 건드리지 않는다 */
+        try { markItemCommentsSeen('meetups', m.id); } catch (e) {}
         pendingFocusItemId = m.id;
         renderAll();
       };
@@ -7791,10 +7767,7 @@ function openNewCommentsSheet() {
         markItemCommentsSeen(entry.tab, entry.item.id);
         if (entry.tab === 'notices') expandedNotices[entry.item.id] = true;
         currentTab = entry.tab;
-        /* v1.1.19: 누른 글의 새 댓글만 읽음 처리한다 — 탭 전체 markTabSeen 과 노출 카드 자동 읽음을 건너뛰어
-           같은 탭의 다른 안 읽은 글의 NEW·알림 개수를 그대로 유지한다 */
-        pendingTabSeenSkip = entry.tab;
-        ncSkipAutoReadOnce = true;
+        /* v1.1.21: 누른 글만 읽음 처리한다 — 탭 전체(seenTabs)와 다른 안 읽은 글의 NEW·알림은 그대로 유지된다 */
         pendingFocusItemId = entry.item.id;
         renderAll();
       };
@@ -7811,12 +7784,13 @@ function openNewCommentsSheet() {
     const readAllBtn = document.getElementById('ncReadAllBtn');
     if (readAllBtn) {
       readAllBtn.onclick = () => {
+        /* v1.1.21: 사용자가 '모두 읽음'을 직접 눌렀을 때만 일괄 해제 — 나열된 글을 모두 읽음 처리하고 탭 기준선도 올린다 */
         list.forEach(x => markItemCommentsSeen(x.tab, x.item.id));
         markAllCollectorRead();
         const tabs = new Set(list.map(x => x.tab));
         tabs.forEach(t => markTabSeen(t));
         closeSheet();
-        renderHeaderAndNav();
+        try { renderAll(); } catch (e) { try { renderHeaderAndNav(); } catch (e2) {} }
         showToast('새 댓글을 모두 읽음 처리했어요 (미선택 일정은 유지돼요)');
       };
     }
@@ -7839,7 +7813,8 @@ function renderHeaderAndNav() {
     const pendingCnt = tab === 'meetups' ? pendingMeetupCount() : 0;
     let kind = '', info = null;
     if (pendingCnt > 0) kind = 'pending';
-    else if (tab !== currentTab) { info = tabUnreadInfo(tab); if (info.hasNewPost) kind = 'new'; else if (showCommentBadge && info.newCommentCount > 0) kind = 'comment'; }
+    /* v1.1.21: 현재 보고 있는 탭도 포함 — 안 확인한 새 글·새 댓글이 1개라도 남아 있으면 탭 배지가 계속 보인다 */
+    else { info = tabUnreadInfo(tab); if (info.hasNewPost) kind = 'new'; else if (showCommentBadge && info.newCommentCount > 0) kind = 'comment'; }
     if (!kind) return;
     const badge = document.createElement('span');
     const isM = btn.classList.contains('m-tab');
@@ -9389,6 +9364,8 @@ function renderNotices(root) {
       `;
       card.onclick = () => {
         expandedNotices[p.id] = true;
+        /* v1.1.21: 공지를 직접 펼쳐 확인했으므로 그 공지만 읽음 처리 */
+        try { markItemCommentsSeen('notices', p.id); } catch (e) {}
         try { eggOnNoticeOpen(p.id); } catch (e) {}
         renderAll();
         setTimeout(() => focusCardById(p.id), 40);
@@ -9429,7 +9406,11 @@ function renderNotices(root) {
     `;
     head.onclick = () => {
       expandedNotices[p.id] = !isOpen;
-      if (!isOpen) { try { eggOnNoticeOpen(p.id); } catch (e) {} }
+      if (!isOpen) {
+        /* v1.1.21: 공지를 직접 펼쳐 확인했으므로 그 공지만 읽음 처리 */
+        try { markItemCommentsSeen('notices', p.id); } catch (e) {}
+        try { eggOnNoticeOpen(p.id); } catch (e) {}
+      }
       renderAll();
     };
     card.appendChild(head);
@@ -9822,18 +9803,13 @@ function renderBucket(root) {
 }
 
 /* ---------- render all / tabs ---------- */
-/* v1.1.19: 알림함에서 글·일정을 눌러 이동한 직후의 renderAll 1회는 현재 탭 markTabSeen 을 건너뛴다 */
-let pendingTabSeenSkip = '';
 function renderAll() {
   if (!me) return;
   try { closeCommentActionPopup(); } catch (e) {}
   try { if (bucketTickerTimer) { clearInterval(bucketTickerTimer); bucketTickerTimer = null; } } catch (e) {} /* v267: 전광판 순환 타이머 정리 */
-  // Whatever route showed this tab (tab click, swipe, notification sheet, restore),
-  // showing it counts as accessing it → clear its NEW / comment badges immediately.
-  // v1.1.19: 단, 알림함에서 누른 글·일정으로 이동한 렌더 1회는 예외(누른 항목만 읽음 처리).
-  const skipTabSeen = (pendingTabSeenSkip === currentTab);
-  pendingTabSeenSkip = '';
-  if (!skipTabSeen && document.visibilityState === 'visible' && !document.getElementById('appShell').hidden) markTabSeen(currentTab);
+  /* v1.1.21: 화면을 그리는 것만으로는 읽음 처리하지 않는다 — 탭 이동·새로고침·백그라운드 복귀·알림 클릭 이동으로
+     renderAll 이 불려도 탭 전체(seenTabs)를 올리지 않아, 직접 글을 열어 확인하기 전에는 NEW·알림이 사라지지 않는다.
+     (v1.1.19 이전에는 여기서 markTabSeen(currentTab) 을 무조건 호출해 탭 NEW 가 저절로 꺼졌다) */
   renderHeaderAndNav();
   renderNotice();
   const main = document.getElementById('mainArea');
@@ -10046,21 +10022,18 @@ async function openDeepLinkTarget(tab, item, opts) {
   if (!ui) { deepLinkPending = null; return true; }
   const el = queryCardById(ui);
   if (!el) {
-    /* 최신 데이터에도 없으면(삭제 등) 대기 해제 — 탭 읽음만 처리하고 조용히 끝낸다 */
+    /* 최신 데이터에도 없으면(삭제 등) 대기 해제 — v1.1.21: 탭 읽음 처리 없이 조용히 끝낸다 */
     deepLinkPending = null;
     try { pendingFocusItemId = ''; } catch (e) {}
-    try { markTabSeen(targetTab); } catch (e) {}
     try { if (location.search.includes('item=')) history.replaceState(history.state, '', location.pathname); } catch (e) {}   /* v1.1.15: qlGuard 상태 보존 */
     return false;
   }
   /* 3) item 을 실제로 찾았으니 이제 읽음 처리 + 댓글 펼침 유지 + 주황 테두리 강조 */
   deepLinkPending = null;
-  try { markTabSeen(targetTab); } catch (e) {}
+  /* v1.1.21: 딥링크로 도착해 실제로 펼쳐진 그 글만 읽음 처리한다 — 탭 전체(seenTabs)는 건드리지 않는다 */
   try {
-    if (NC_COMMENT_TABS.includes(targetTab)) {
-      const it = deepLinkItemOf(targetTab, ui);
-      if (it && accCommentCount(it) > 0) markItemCommentsSeen(targetTab, ui);
-    }
+    const readTab = targetTab === 'calendar' ? 'meetups' : targetTab;
+    if (ALL_TABS.includes(readTab)) markItemCommentsSeen(readTab, ui);
   } catch (e) {}
   try {
     if (targetTab === 'notices') expandedNotices[ui] = true;
@@ -10079,7 +10052,7 @@ function switchTab(tab, skipSlide) {
   const tabChanged = (prevIdx !== nextIdx);
   currentTab = tab;
   try { sessionStorage.setItem(LS_PREFIX + 'last_tab', tab); } catch {}
-  markTabSeen(tab);
+  /* v1.1.21: 탭 버튼을 눌렀다는 이유만으로는 읽음 처리하지 않는다 — 탭 전체 seenTabs 는 '댓글 모두 읽음'에서만 올린다 */
   try { eggRuntime.logoClicks = 0; eggOnTabSwitch(tab); } catch (e) {}
   renderAll();
   refreshAll(true);
@@ -16141,7 +16114,11 @@ function buildAccClosedCard(tab, item) {
     <span class="acc-main"><span class="acc-title">${esc(item.title || '(제목 없음)')}</span><span class="acc-meta">${meta.join('')}</span></span>
     <span class="acc-side">${side}</span>`;
   btn.setAttribute('aria-expanded', 'false');
-  btn.onclick = () => { accExpand(tab, item.id); renderAll(); try { const el = document.querySelector(`[data-item-id="${CSS.escape(String(item.id))}"]`); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch {} };
+  btn.onclick = () => {
+    /* v1.1.21: 접힌 카드를 직접 펼쳐 확인했으므로 그 글만 읽음 처리(새 글·새 댓글 모두) */
+    try { markItemCommentsSeen(tab, item.id); } catch (e) {}
+    accExpand(tab, item.id); renderAll(); try { const el = document.querySelector(`[data-item-id="${CSS.escape(String(item.id))}"]`); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch {}
+  };
   return btn;
 }
 function bindAccOpenHeader(card, tab, id) {
@@ -16160,6 +16137,8 @@ function bindAccOpenHeader(card, tab, id) {
     head.addEventListener('click', (e) => {
       if (e.target.closest('button, a, input, textarea, select, label, .rsvp-row, .attendees, .acc-chev')) return;
       e.stopPropagation();
+      /* v1.1.21: 펄쳐진 카드를 직접 눌러 확인했으므로 그 글만 읽음 처리(새 글·새 댓글 모두) */
+      try { markItemCommentsSeen(tab, id); } catch (err) {}
       accCollapse(tab, id);
       renderAll();
     });
