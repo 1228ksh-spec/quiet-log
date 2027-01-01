@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.1' : 'v0.9.0.212 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.2' : 'v0.9.0.212 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -8175,6 +8175,7 @@ function fortuneCompute(ymd, p) {
   const dir = fortunePick(rng, FORTUNE_DIRS);
   return {
     ymd, id: p.id != null ? String(p.id) : '', mmdd: b.mmdd,
+    name: (shortName(p.name || p.full_name || '') || p.name || p.full_name || '').trim(),
     birthYear: b.year || null, month: b.month, day: b.day,
     zodiacIdx: z ? z.zodiacIdx : null, group,
     total, work, money, people, body, line, color, nums, dir
@@ -8188,9 +8189,10 @@ function fortuneSheetHtml(f) {
   const parts = String(f.ymd || '').split('-').map(Number);
   const wd = FORTUNE_WEEKDAY[new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay()];
   const dateLabel = `${parts[0]}년 ${parts[1]}월 ${parts[2]}일 (${wd})`;
+  const nm = String(f.name || '').trim();
   const who = f.zodiacIdx != null
-    ? `${f.birthYear}년생 ${FORTUNE_ZODIAC[f.zodiacIdx]}띠`
-    : `${f.month}월 ${f.day}일생`;
+    ? [nm, `${f.birthYear}.${String(f.month).padStart(2, '0')}.${String(f.day).padStart(2, '0')}`, `${FORTUNE_ZODIAC[f.zodiacIdx]}띠`].filter(Boolean).join(' · ')
+    : [nm, `${f.month}월 ${f.day}일생`].filter(Boolean).join(' · ');
   const rows = [['총운', f.total], ['일', f.work], ['돈', f.money], ['사람', f.people], ['컨디션', f.body]];
   return `
     <div class="sheet-head"><h3 class="sheet-title">오늘의 운세</h3><button type="button" class="icon-pill" data-close aria-label="닫기"><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
