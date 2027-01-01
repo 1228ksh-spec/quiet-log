@@ -3814,6 +3814,11 @@ html.dark .nt-note { color: var(--quiet); }
 .sheet.is-raid-dex .boss-dex-empty { color:#6B5232; }
 .sheet.is-raid-dex .boss-dex-note { color:#5C4328; }
 .sheet.is-raid-dex .boss-dex-note b { color:#3B2A19; }
+/* v1.1.22: 보스 도감 2페이지 — 다음 달 보스 ??? 검은 실루엣 티저 */
+.sheet.is-raid-dex .boss-dex-card.is-teaser .boss-dex-art { background:radial-gradient(92% 82% at 50% 42%, #4E3A24 0%, #2A1B0F 66%, #1B120A 100%); }
+.sheet.is-raid-dex .boss-dex-card.is-teaser .boss-dex-art::before { display:none; }
+.sheet.is-raid-dex .boss-dex-card.is-teaser .boss-dex-art img { object-fit:contain; object-position:50% 50%; padding:4px 2px; box-sizing:border-box; filter:brightness(0) !important; pointer-events:none; -webkit-user-drag:none; user-select:none; -webkit-user-select:none; }
+.boss-dex-card.is-teaser .boss-dex-art img { filter:brightness(0) !important; pointer-events:none; -webkit-user-drag:none; user-select:none; -webkit-user-select:none; }
 .sheet.is-raid-dex .enc-dex-card { background:rgba(255,248,226,.55); border:1px solid rgba(122,90,44,.5); color:#3B2A19; }
 .sheet.is-raid-dex .enc-dex-card.is-locked { background:rgba(120,82,34,.12); border-color:rgba(122,90,44,.3); }
 .sheet.is-raid-dex .enc-dex-art { border:1px solid #8B6A3E; background:radial-gradient(70% 70% at 50% 45%, #3B2A1A 0%, #1B120A 100%); }
@@ -4996,7 +5001,7 @@ html.dark #appShell .badge.bt-meet { background:#382E1E; color:#DFBE82; }
       <video class="raid-boss-video" id="raidBossVideoDefeat" data-clip="defeat" muted playsinline preload="auto" aria-hidden="true"></video>
       <div class="raid-grade" aria-hidden="true"></div>
       <div class="raid-heroes" id="raidHeroes" aria-hidden="true"></div>
-      <!-- v264: 쿨레 메테오·화염 전면 FX — 2D canvas 픽셀 알파 키잉 (블렌드/필터 0 · iOS Safari 검은 상자 버그 수정) -->
+      <!-- v264: 전면(영웅 앞) 메테오·화염 FX — 2D canvas 픽셀 알파 키잉 (블렌드/필터 0 · iOS Safari 검은 상자 버그 수정) -->
       <canvas class="raid-boss-fx-canvas" id="raidBossFxCanvas" aria-hidden="true"></canvas>
       <div class="raid-stage-fade" aria-hidden="true"></div>
       <!-- v237: 보스 레벨 연출은 영상 컬러 그레이딩(영상 filter + 균일 색보정 레이어)만 — 떠 있는 마법진·오라·스티커 레이어 없음 (v248: HP 바 아래 장식 문구 제거) -->
@@ -5259,6 +5264,6 @@ html.dark #appShell .badge.bt-meet { background:#382E1E; color:#DFBE82; }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=139"></script>
+<script src="app.js?v=140"></script>
 </body>
 </html>

@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.21' : 'v0.9.0.214 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.22' : 'v0.9.0.215 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -21236,15 +21236,67 @@ function raidDexPlatePrevHtml(bossId, uidStr) {
     return '<div class="bdp-item" data-deal="' + k + '"><span class="cname-wrap">' + chip + bossDecorHtml({ boss: bd.id, deal: k, arms: 0 }) + '</span><span class="bdp-lbl">' + esc(bd.sdLabels[k - 1] || ('Lv.' + k)) + '</span></div>';
   }).join('');
 }
-/* v270 (#29936): 보스 도감 페이저 — 카드 좌우 스와이프와 같은 순서(1월 레오릭 → 2월 도살자 → 3월 졸툰 쿨레) */
-/* v271 (#30128): 페이저 바 — 좌우 화살표(‹ ›) + 페이지 점(●○○)만. 보스 이름은 바로 아래 카드가 크게 보여 주므로 중복 제목 없음 */
+/* v1.1.22: 보스 도감 전용 목록 — 공개 보스(month <= activeMonth)는 그대로 + 바로 다음 달 보스 1종만 ??? 실루엣 티저 페이지로 뒤에 붙인다.
+   · month >= activeMonth + 2 는 아예 미포함 · 공개 보스가 없으면 티저도 없음
+   · raidVisibleBossList()(이름표 장식 칩·현재 보스)는 건드리지 않는다 — 도감 페이저·카드 스와이프만 이 목록을 쓴다. */
+const RAID_DEX_TEASER_ID = '__teaser__';
+function raidDexTeaserBoss() {
+  try {
+    const am = raidActiveMonthNum();
+    const ids = (typeof RAID_BOSS_LIST !== 'undefined' ? RAID_BOSS_LIST : []);
+    for (let i = 0; i < ids.length; i++) {
+      const b = (typeof RAID_BOSSES !== 'undefined') ? RAID_BOSSES[ids[i]] : null;
+      if (b && (Number(b.month) || 0) === am + 1 && (b.heroicAvatar || b.avatarImg)) return b;
+    }
+  } catch (e) {}
+  return null;
+}
+function raidDexBossList() {
+  const out = raidVisibleBossList().slice();
+  try { if (raidRevealedOk() && raidDexTeaserBoss()) out.push(RAID_DEX_TEASER_ID); } catch (e) {}
+  return out;
+}
+/* v1.1.22: ??? 실루엣 티저 카드 — 이미지·제목·부제·본문·기록·보상 전부 ??? (구체 정보 0건).
+   원본 이미지 이름(보스 이름)이 DOM 속성·src에 남지 않도록 월 번호만 붙인 검은 실루엣 파일을 쓰고 filter:brightness(0) + 선택·드래그 차단. */
+function raidDexTeaserCardHtml() {
+  let src = '';
+  try { const tb = raidDexTeaserBoss(); if (tb) src = 'raid-dex-teaser-' + (Number(tb.month) || 0) + '.webp'; } catch (e) {}
+  return '<div class="boss-dex-card dex-card is-teaser" id="bossDexCard" data-boss="' + RAID_DEX_TEASER_ID + '" data-dex-lv="0">'
+    +   '<div class="dex-inner">'
+    +     '<div class="dex-top">'
+    +       '<div class="boss-dex-art" id="bossDexArt" data-dex-lv="0">'
+    +         '<img src="' + esc(src) + '" alt="???" aria-label="???" draggable="false" style="filter:brightness(0);pointer-events:none;-webkit-user-drag:none;user-select:none;-webkit-user-select:none;">'
+    +         '<span class="boss-dex-art-lv is-none" id="bossDexArtLv">???</span>'
+    +       '</div>'
+    +       '<div class="boss-dex-info">'
+    +         '<div class="boss-dex-name"><b>???</b><span>???</span></div>'
+    +         '<div class="boss-dex-meta">???</div>'
+    +         '<div class="boss-dex-titles"><span class="boss-dex-tchip">???</span><span class="boss-dex-tchip">???</span><span class="boss-dex-tchip">???</span></div>'
+    +       '</div>'
+    +     '</div>'
+    +     '<div class="dex-lore" id="bossDexLore"><span class="dex-lore-q" aria-hidden="true">❝</span>???<span class="dex-lore-by">— ???</span></div>'
+    +     '<div class="boss-dex-stats">'
+    +       '<div class="boss-dex-stat"><span class="k">???</span><span class="v">???</span></div>'
+    +       '<div class="boss-dex-stat"><span class="k">???</span><span class="v">???</span></div>'
+    +       '<div class="boss-dex-stat"><span class="k">???</span><span class="v">???</span></div>'
+    +       '<div class="boss-dex-stat"><span class="k">???</span><span class="v">???</span></div>'
+    +     '</div>'
+    +   '</div>'
+    + '</div>'
+    + '<div class="boss-dex-cur" id="bossDexCur"><span>???</span><b>???</b><span class="boss-dex-curbar"><i style="width:0%"></i></span><b>???</b></div>';
+}
+/* v270 (#29936): 보스 도감 페이저 — 카드 좌우 스와이프와 같은 순서(1월 레오릭 → ??? 티저)
+   v1.1.22: 도감 전용 목록(raidDexBossList) 기준 — 2페이지 ??? 티저 포함 · 티저 페이지에서는 이름 대신 ??? */
+/* v271 (#30128): 페이저 바 — 좌우 화살표(‹ ›) + 페이지 점(●○)만. 보스 이름은 바로 아래 카드가 크게 보여 주므로 중복 제목 없음 */
 function raidDexPagerHtml(curId) {
-  const order = raidVisibleBossList();   /* v1.1.8: 현재 월 이하 보스만(1월 레오릭 1종) */
+  const order = raidDexBossList();   /* v1.1.22: 공개 보스 + 다음 달 ??? 티저 1종 */
   if (order.length <= 1) return '';   /* v1.1.8: 보스가 1종이면 점·화살표 페이저 숨김 */
   const i = Math.max(0, order.indexOf(curId));
   const dots = order.map((bid, k) => '<i class="bdx-dot' + (k === i ? ' is-on' : '') + '"></i>').join('');
-  const b = raidBossDef(order.indexOf(curId) >= 0 ? curId : order[0]);
-  return '<div class="boss-dex-pager" id="bossDexPager" role="group" aria-label="보스 도감 넘기기 — ' + esc(b.monthText + ' ' + b.name) + ' · 좌우 화살표">'
+  const cur = order.indexOf(curId) >= 0 ? curId : order[0];
+  const b = (cur === RAID_DEX_TEASER_ID) ? null : raidBossDef(cur);
+  const pageLabel = b ? (b.monthText + ' ' + b.name) : '???';
+  return '<div class="boss-dex-pager" id="bossDexPager" role="group" aria-label="보스 도감 넘기기 — ' + esc(pageLabel) + ' · 좌우 화살표">'
     + '<button type="button" class="bdx-arrow" id="bossDexPrev" data-dex-step="-1" aria-label="이전 보스">‹</button>'
     + '<span class="bdx-dots" id="bossDexDots" aria-hidden="true">' + dots + '</span>'
     + '<button type="button" class="bdx-arrow" id="bossDexNext" data-dex-step="1" aria-label="다음 보스">›</button>'
@@ -21255,11 +21307,12 @@ function openBossDexSheet(viewUid) {
   const meId = me ? me.id : '';
   const valid = (viewUid && (members || []).some(p => p.id === viewUid)) ? viewUid : meId;
   let curUid = valid || meId;
-  { const _vis0 = raidVisibleBossList(); raidDexBossId = (_vis0.indexOf(raidActiveBossId()) >= 0) ? raidActiveBossId() : (_vis0[0] || RAID_BOSS_ID); }   /* v1.1.8: 현재 월 이하 보스 페이지만 열림 */
+  { const _vis0 = raidDexBossList(); raidDexBossId = (_vis0.indexOf(raidActiveBossId()) >= 0) ? raidActiveBossId() : (_vis0[0] || RAID_BOSS_ID); }   /* v1.1.22: 도감은 공개 보스 페이지에서 열림(??? 티저는 2페이지) */
   const draw = (replayIntro) => {
     const st = raidGetState();
     const boss = st.boss;
-    { const _vis = raidVisibleBossList(); if (_vis.indexOf(raidDexBossId) < 0) raidDexBossId = _vis[0] || RAID_BOSS_ID; }
+    { const _vis = raidDexBossList(); if (_vis.indexOf(raidDexBossId) < 0) raidDexBossId = _vis[0] || RAID_BOSS_ID; }
+    const isTeaser = (raidDexBossId === RAID_DEX_TEASER_ID);   /* v1.1.22: 다음 달 보스 ??? 실루엣 티저 페이지 */
     const bdef = raidBossDef(raidDexBossId);   /* v270: 보고 있는 보스 페이지 — v1.1.8 현재 월 이하로 제한 */
     const isLiveBoss = (bdef.id === raidActiveBossId());
     const d = raidDexData(st, curUid, bdef.id);
@@ -21289,7 +21342,12 @@ function openBossDexSheet(viewUid) {
       +   '<button type="button" class="rdex-tab' + (tab === 'boss' ? ' is-on' : '') + '" data-dex-tab="boss" role="tab" aria-selected="' + (tab === 'boss' ? 'true' : 'false') + '">💀 보스 도감</button>'
       +   '<button type="button" class="rdex-tab' + (tab === 'weapon' ? ' is-on' : '') + '" data-dex-tab="weapon" role="tab" aria-selected="' + (tab === 'weapon' ? 'true' : 'false') + '">⚔️ 무기 도감</button>'
       + '</div>'
-      + (tab === 'weapon' ? raidWeaponDexHtml() :
+      + (tab === 'weapon' ? raidWeaponDexHtml() : isTeaser ? (
+      /* v1.1.22: 2페이지 — 다음 달 보스 ??? 실루엣 티저(카드 안 구체 정보 0건) */
+      '<div class="boss-dex-mem" role="tablist" aria-label="멤버별 보스 도감">' + memChips + '</div>'
+      + raidDexPagerHtml(RAID_DEX_TEASER_ID)
+      + raidDexTeaserCardHtml()
+      ) :
       '<div class="boss-dex-mem" role="tablist" aria-label="멤버별 보스 도감">' + memChips + '</div>'
       + raidDexPagerHtml(bdef.id)   /* v271 (#30106·#30128): 페이저를 카드 위(멤버 칩 바로 아래)로 이동 — 좌우 화살표 + 점(‹ ●○○ ›)만 */
       + '<div class="boss-dex-card dex-card dex-lv' + maxClr + '" id="bossDexCard" data-boss="' + bdef.id + '" data-boss-uid="' + esc(curUid) + '" data-dex-lv="' + maxClr + '">'
@@ -21359,7 +21417,7 @@ function openBossDexSheet(viewUid) {
         });
         /* v270 (#29936): 보스 도감 페이지 넘기기 — 화살표 · 카드 좌우 스와이프(터치·마우스) · 순서는 1월 레오릭 → 2월 도살자 → 3월 졸툰 쿨레 */
         const stepBoss = (dir) => {
-          const ord = raidVisibleBossList();   /* v1.1.8: 현재 월 이하 보스 목록에서만 넘김 */
+          const ord = raidDexBossList();   /* v1.1.22: 공개 보스 + 다음 달 ??? 티저 1종(도감 전용 목록) */
           if (ord.length <= 1) return;
           let i = ord.indexOf(raidDexBossId); if (i < 0) i = 0;
           const nid = ord[(i + (dir < 0 ? -1 : 1) + ord.length) % ord.length];
@@ -21387,8 +21445,9 @@ function openBossDexSheet(viewUid) {
         }
       }
     );
-    /* v258: 보스 도감 상세 페이지 열람 → 그 보스의 등장 사운드 1회 (🔊 ON일 때만 · 멤버 칩 재그리기 때는 반복하지 않음) */
-    if (replayIntro && tab === 'boss') { try { raidCodexIntroPlay(bdef.id); } catch (e) {} }
+    /* v258: 보스 도감 상세 페이지 열람 → 그 보스의 등장 사운드 1회 (🔊 ON일 때만 · 멤버 칩 재그리기 때는 반복하지 않음)
+       v1.1.22: ??? 티저 페이지는 입장음 없음 */
+    if (replayIntro && tab === 'boss' && !isTeaser) { try { raidCodexIntroPlay(bdef.id); } catch (e) {} }
   };
   draw(true);
 }
