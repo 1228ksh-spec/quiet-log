@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.5' : 'v0.9.0.212 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.6' : 'v0.9.0.212 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -541,19 +541,17 @@ function tblPutSafe(name, row) {
   catch (e) { return { message: '저장에 실패했어요. 잠시 후 다시 시도해 주세요' }; }
 }
 async function hydrateAuxTables() {
-  const uid = me ? me.id : '';
-  const [ba, ml, mh, eg, tr] = await Promise.all([
+  /* v1.1.6: tab_reads(탭 읽음 시각)는 refreshAll 1단계로 이동 — 여기서는 나머지 보조 4테이블만 병렬 조회 */
+  const [ba, ml, mh, eg] = await Promise.all([
     sb.from('badge_awards').select('*').order('created_at', { ascending: false }).limit(500),
     sb.from('mvp_points_log').select('*').order('created_at', { ascending: false }).limit(20000),
     sb.from('mvp_history').select('*'),
-    sb.from('easter_egg_global').select('*'),
-    sb.from('tab_reads').select('*').eq('user_id', uid)
+    sb.from('easter_egg_global').select('*')
   ]);
   if (!ba.error) __tbl.badge_awards = ba.data || [];
   if (!ml.error) __tbl.mvp_points_log = ml.data || [];
   if (!mh.error) __tbl.mvp_history = mh.data || [];
   if (!eg.error) __tbl.easter_egg_global = (eg.data || []).map(r => Object.assign({ id: r.id }, r.data || {}));
-  if (!tr.error) __tbl.tab_reads = tr.data || [];
   if (ba.error || ml.error || mh.error || eg.error) {
     console.warn('v1.0.0 마이그레이션(18~22) 미적용 상태일 수 있어요', ba.error || ml.error || mh.error || eg.error);
   }
@@ -984,15 +982,17 @@ let refreshSeq = 0;
 async function refreshAll(silent) {
   const seq = ++refreshSeq;
   /* v1.1.3: 1단계 — 핵심 7테이블을 가장 먼저 받아 상태를 채우고 캘린더를 즉시 표시한다.
-     출석·복귀 응원·대표색 자동 지정·보조 테이블·푸시 설정·업적 동기화는 2단계로 미뤄 첫 화면을 막지 않는다. */
-  const [ws, pr, mt, tr, bp, bi, bm] = await Promise.all([
+     v1.1.6: tab_reads(탭 읽음 시각)도 1단계로 포함 — 첫 renderAll 전에 seenTabs를 채워 게시판·버킷 NEW 배지가 깜빡이지 않는다.
+     출석·복귀 응원·대표색 자동 지정·나머지 보조 테이블·푸시 설정·업적 동기화는 2단계로 미뤄 첫 화면을 막지 않는다. */
+  const [ws, pr, mt, tr, bp, bi, bm, rd] = await Promise.all([
     sb.from('workspace_settings').select('*').eq('id', 1).maybeSingle(),
     sb.from('profiles').select('*').order('created_at', { ascending: true }),
     sb.from('meetups').select('*').order('created_at', { ascending: true }),
     sb.from('trips').select('*').order('created_at', { ascending: false }),
     sb.from('board_posts').select('*').order('created_at', { ascending: false }),
     sb.from('bucket_items').select('*').order('created_at', { ascending: false }),
-    sb.from('birthday_messages').select('*').eq('bday_year', curBdayYear()).order('created_at', { ascending: true })
+    sb.from('birthday_messages').select('*').eq('bday_year', curBdayYear()).order('created_at', { ascending: true }),
+    sb.from('tab_reads').select('*').eq('user_id', me ? me.id : '')
   ]);
   if (seq !== refreshSeq) return; // a newer refresh is in flight
   const firstErr = [ws, pr, mt, tr, bp, bi].find(r => r.error);
@@ -1022,6 +1022,16 @@ async function refreshAll(silent) {
   __tbl.profiles = (pr.data || []).slice();
   __tbl.board_posts = (bp.data || []).slice();
   if (bm && bm.data) __tbl.birthday_messages = bm.data.slice();
+  /* v1.1.6: 탭 읽음 시각을 첫 renderAll 전에 반영 — tab_reads 도착 전 빈 seenTabs 로 그려 new 배지가 깜빡이던 문제 수정 */
+  if (rd && !rd.error) {
+    __tbl.tab_reads = rd.data || [];
+    if (__tbl.tab_reads.length) {
+      applyServerReads(__tbl.tab_reads);
+    } else {
+      const now = Date.now();
+      ALL_TABS.forEach(t => { if (!seenTabs[t]) seenTabs[t] = now; });
+    }
+  }
   /* v1.1.3: 1차 렌더 — 보조 테이블을 기다리지 않고 캘린더를 먼저 표시 */
   if (!document.getElementById('appShell').hidden) renderAll();
   /* v1.1.3: 2단계 — 캘린더 표시 직후 백그라운드 병렬 처리(기존 동작·순서 보존) */
@@ -8251,6 +8261,35 @@ function openFortunePopup() {
   }
   openSheet(fortuneSheetHtml(f));
   try { sheet.classList.add('fortune-sheet'); } catch (e) {}
+  /* v122: 실제 운세를 확인한 날만 하루 1일 카운트 (생일 미입력 안내 팝업은 여기까지 오지 않는다) */
+  try { fortuneDayTrack(f.ymd || todayKSTYMD()).catch(() => {}); } catch (e) {}
+}
+/* v122: 성흔 #103 「오늘도 조상님 찬스」 — 서로 다른 10일 동안 오늘의 운세를 확인하면 획득.
+   날짜는 easter_egg_progress.fortune_days 에 중복 없이 쌓고, 이미 103을 보유했거나 10일이 이미 채워졌으면 불필요한 DB 저장을 하지 않는다. */
+const FORTUNE_EGG_ID = 103;
+const FORTUNE_EGG_DAYS_NEEDED = 10;
+async function fortuneDayTrack(ymd) {
+  if (!me) return false;
+  const day = String(ymd == null ? '' : ymd).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const row = eggRowOf(me.id);
+  if (!row) return false;
+  const st = eggStateFromRow(row);
+  if (st.eggs.includes(FORTUNE_EGG_ID)) return false;   /* 이미 보유 — 저장 생략 */
+  const prev = Array.isArray(st.prog.fortune_days) ? st.prog.fortune_days.map(x => String(x)).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)) : [];
+  const days = Array.from(new Set(prev)).sort();
+  if (days.length < FORTUNE_EGG_DAYS_NEEDED && !days.includes(day)) {
+    days.push(day);
+    days.sort();
+    st.prog.fortune_days = days;
+    await eggPersistRow(row, st.eggs, st.prog);   /* 새 날짜가 추가될 때만 저장 */
+  }
+  if (days.length >= FORTUNE_EGG_DAYS_NEEDED) {
+    const ok = await eggAward(FORTUNE_EGG_ID);   /* MVP +3P · 중앙 5초 팝업 · DB 저장 */
+    if (ok) { try { showEggToast(EGG_MAP[FORTUNE_EGG_ID], eggCountOf(me.id)); } catch (e) {} }   /* 상단 토스트 함께 */
+    return ok;
+  }
+  return false;
 }
 
 function renderCalendar(root) {
@@ -12856,10 +12895,10 @@ function openEditBucketSheet(b) {
 
 
 /* =====================================================================
-   v210: ARCANA (7단계 성장형 유물) · 성흔(이스터에그 102종) · 비밀의 문
+   v210: ARCANA (7단계 성장형 유물) · 성흔(이스터에그 103종) · 비밀의 문
    — 임시(Quiet Log 미리보기) 전용 모듈. 본서버 코드와 무관.
    ===================================================================== */
-const ARCANA_TOTAL = 102;
+const ARCANA_TOTAL = 103;
 const ARCANA_STAGES = [
   { stage: 1, min: 5,  name: '발현 아르카나', code: 'ARCANA · GENESIS' },
   { stage: 2, min: 10, name: '각성 아르카나', code: 'ARCANA · AWAKENING' },
@@ -12876,7 +12915,7 @@ const EGG_CODE_HASH_JANGHEUNG = 'a2275fae0545ce8400887c7fbeb857d8bff7bba0fbeed09
 const EGG_CODE_HASH_HONGJE = 'bf506c7d2dad81b8851fc50d58a476f13e05529e4029d9ec2a5f6a0d1d90b520';
 const EGG_GFX_TABLE = 'easter_egg_global';
 
-/* ---------- 102 성흔 레지스트리 ---------- */
+/* ---------- 103 성흔 레지스트리 ---------- */
 const EASTER_EGGS = [
   // 1단계 · 쉬움 (1~22)
   { id: 1, key: 'bday_login', tier: 1, name: '내 생일의 주인공', desc: '생일 당일에 Quiet Log에 로그인했다.' },
@@ -12984,7 +13023,9 @@ const EASTER_EGGS = [
   { id: 99, key: 'leap_day', tier: 5, name: '4년 후에 봅시다!', desc: '윤년 2월 29일에 접속했다.' },
   { id: 100, key: 'secret_door', tier: 5, name: '비밀의 문', desc: '설정의 버전 숫자를 3초간 길게 눌러 숨겨진 문을 열었다. (최초 1명)' },
   { id: 101, key: 'jangheung_kim', tier: 5, name: '장흥김가네', desc: '비밀의 문에 첫 번째 비밀을 입력했다. (최초 1명)' },
-  { id: 102, key: 'hongje_byeon', tier: 5, name: '홍제변가네', desc: '비밀의 문에 두 번째 비밀을 입력했다. (최초 1명)' }
+  { id: 102, key: 'hongje_byeon', tier: 5, name: '홍제변가네', desc: '비밀의 문에 두 번째 비밀을 입력했다. (최초 1명)' },
+  // 2단계 · 보통 (103)
+  { id: 103, key: 'ancestor_chance', tier: 2, name: '오늘도 조상님 찬스', desc: '서로 다른 10일 동안 오늘의 운세를 확인했다.' }
 ];
 const EGG_MAP = {};
 EASTER_EGGS.forEach(e => { EGG_MAP[e.id] = e; });
