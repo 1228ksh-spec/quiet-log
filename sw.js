@@ -138,7 +138,7 @@ self.addEventListener('push', (event) => {
     await self.registration.showNotification(title, {
       body,
       icon: '/icon-512.png?v=100',
-      badge: '/icon-512.png?v=100',
+      badge: '/badge-96.png?v=1',
       data: { url },
     });
     await setBadgeCount(nextCount);

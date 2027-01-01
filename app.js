@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.12' : 'v0.9.0.213 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.13' : 'v0.9.0.213 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -585,6 +585,22 @@ let calMemberFilter = '전체';
 let pendingFocusItemId = (function () {
   try { return new URLSearchParams(location.search).get('item') || ''; } catch { return ''; }
 })();
+/* v1.1.13: 알림 배너·콜드 오픈(?tab=&item=) 딥링크 — 최신 DB(refreshAll)를 받기 전에는 탭 이동·읽음 처리를 하지 않는다.
+   deepLinkPending 이 있는 동안 markTabSeen/markItemCommentsSeen 과 스냅샷 기준 포커스 이동을 보류하고,
+   fresh=true 가 된 뒤(서버 최신본 도착)에만 대상 탭 렌더·item 탐색을 한다. */
+let deepLinkPending = null;
+let deepLinkToken = 0;
+let deepLinkHighlight = null;   /* v1.1.13: 대상 카드 강조 { id, until } — 재렌더 뒤에도 유지 */
+let coldOpenTarget = (function () {
+  try {
+    const sp = new URLSearchParams(location.search);
+    const t = sp.get('tab') || '';
+    const i = sp.get('item') || '';
+    if (!t && !i) return null;
+    return { tab: ALL_TABS.includes(t) ? t : '', item: i };
+  } catch (e) { return null; }
+})();
+if (coldOpenTarget) deepLinkPending = { tab: coldOpenTarget.tab, item: coldOpenTarget.item, source: 'cold', fresh: false, token: 0 };
 let currentTab = (function () {
   try {
     const t = sessionStorage.getItem(LS_PREFIX + 'last_tab');
@@ -730,6 +746,9 @@ function validBday(s) {
 /* ---------- auth screens ---------- */
 class AuthError extends Error {}
 let authMode = 'signin';
+/* v1.1.13: 7명 전원 가입 완료 — 신규 가입 마감(DB signup_open=false · Auth disable_signup 과 이중 차단) */
+const SIGNUP_OPEN = false;
+const SIGNUP_CLOSED_MSG = '멤버 모집이 마감되었어요. 기존 멤버만 로그인할 수 있어요.';
 
 function hideAuthError() {
   const el = document.getElementById('authError');
@@ -751,15 +770,16 @@ function showAuth(mode) {
 }
 
 function setAuthMode(mode) {
+  if (!SIGNUP_OPEN && mode === 'signup') mode = 'signin';   /* v1.1.13: 가입 마감 — 우회 호출도 로그인으로 고정 */
   authMode = mode;
   const isSignup = mode === 'signup';
   const isJoin = mode === 'join';
   const isSignin = mode === 'signin';
-  document.getElementById('authTabs').hidden = isJoin;
+  document.getElementById('authTabs').hidden = isJoin || !SIGNUP_OPEN;
   document.getElementById('authTitle').textContent = isJoin ? 'Quiet Log 초대코드 입력' : 'Quiet Log';
   document.getElementById('authSub').textContent = isJoin
     ? '계정은 만들어졌어요. 마지막으로 초대코드와 이름을 확인해 주세요.'
-    : '초대코드를 받았다면 회원가입으로 들어와요.';
+    : (!SIGNUP_OPEN ? SIGNUP_CLOSED_MSG : '초대코드를 받았다면 회원가입으로 들어와요.');
   document.getElementById('fInviteWrap').hidden = isSignin;
   document.getElementById('fEmailWrap').hidden = isJoin;
   document.getElementById('fPwWrap').hidden = isJoin;
@@ -767,7 +787,7 @@ function setAuthMode(mode) {
   document.getElementById('fNameWrap').hidden = isSignin;
   document.getElementById('fBdayWrap').hidden = isSignin;
   document.getElementById('authSubmit').textContent = isSignup ? '회원가입' : isJoin ? '입장하기' : '로그인';
-  document.getElementById('authNote').hidden = isJoin;
+  document.getElementById('authNote').hidden = isJoin || !SIGNUP_OPEN;
   document.getElementById('forgotPwBtn').hidden = !isSignin;
   document.getElementById('authOutBtn').hidden = !isJoin;
   document.querySelectorAll('.auth-tab').forEach(b => b.classList.toggle('active', b.dataset.auth === mode));
@@ -1043,6 +1063,11 @@ async function enterApp(user) {
   try { if (raidRevealedOk()) await raidCheckReturnCheer(me); } catch (e) {}
   renderAll();
   try { await eggOnBoot(); flushAllEggPopups(); } catch (e) { console.warn('eggOnBoot', e); }
+  /* v1.1.13: 콜드 오픈(?tab=&item=) — 위 refreshAll(false) 로 최신 데이터를 받은 뒤에야 대상 탭으로 이동한다 */
+  if (coldOpenTarget) {
+    const _cot = coldOpenTarget; coldOpenTarget = null;
+    try { await openDeepLinkTarget(_cot.tab, _cot.item, { source: 'cold', skipRefresh: true }); } catch (e) {}
+  }
 }
 
 function mapAuthError(error) {
@@ -1060,6 +1085,7 @@ function mapAuthError(error) {
 }
 
 async function joinWorkspace(invite, name, bday) {
+  if (!SIGNUP_OPEN) throw new AuthError(SIGNUP_CLOSED_MSG);   /* v1.1.13: 가입 마감 — RPC 호출 자체를 막는다 */
   const { data, error } = await sb.rpc('join_workspace', {
     p_invite: invite, p_name: name, p_birthday: bday || null
   });
@@ -1079,6 +1105,8 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
   const btn = document.getElementById('authSubmit');
   btn.disabled = true;
   try {
+    /* v1.1.13: 가입 마감 — 폼 제출·콘솔 우회 모두 여기서 차단(네트워크 요청 0) */
+    if (!SIGNUP_OPEN && (authMode === 'signup' || authMode === 'join')) throw new AuthError(SIGNUP_CLOSED_MSG);
     if (authMode === 'signup') {
       if (!invite) throw new AuthError('초대코드를 입력해 주세요.');
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AuthError('이메일 주소를 확인해 주세요.');
@@ -1667,6 +1695,7 @@ function loadSeenTabsFor(uid) {
 
 async function markTabSeen(tab) {
   if (!me || !ALL_TABS.includes(tab)) return;
+  if (deepLinkPending) return;   /* v1.1.13: 알림 딥링크 — 최신 데이터에서 item 을 찾기 전에는 읽음 처리 보류 */
   const now = Date.now();
   if ((seenTabs[tab] || 0) >= now - 300) return; // avoid redundant writes
   seenTabs[tab] = now; // synchronous: badges clear on the very next render
@@ -1695,7 +1724,7 @@ function canManage(author, authorId) {
 
 const VAPID_PUBLIC_KEY = 'BJ-9U8-CnDsEW7suhmDv3dz6nP8JHLMkPGdyzRmHQoF7wohjdGIKX6oA2fMqegAuSfduRh0Ub9SWmLtIfvP5yzU';
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js?v=8').then((reg) => {
+  navigator.serviceWorker.register('/sw.js?v=9').then((reg) => {
     try { reg.update(); } catch {}
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', (ev) => {
@@ -1709,17 +1738,8 @@ if ('serviceWorker' in navigator) {
       clearPushAppBadge();   /* v115: 알림을 눌러 앱으로 들어오면 아이콘 배지 초기화 */
       try {
         const u = new URL(ev.data.url, location.origin);
-        const ut = u.searchParams.get('tab');
-        const ui = u.searchParams.get('item') || '';
-        if (ui) pendingFocusItemId = ui;
-        if (ut === 'board') boardFilter = '전체';
-        if (ut === 'bucket') bucketFilter = '전체';
-        if (document.getElementById('sheetBackdrop').classList.contains('open')) closeSheet();
-        if (ut && ALL_TABS.includes(ut)) {
-          switchTab(ut);
-        } else {
-          renderAll();
-        }
+        /* v1.1.13: 예전에는 refreshAll() 전에 switchTab 부터 돌아 새 글을 못 찾았다 — 최신본을 받은 뒤 이동하도록 위임 */
+        openDeepLinkTarget(u.searchParams.get('tab') || '', u.searchParams.get('item') || '', { source: 'push' });
       } catch {}
     }
   });
@@ -7475,6 +7495,7 @@ function saveSeenItems(map) {
 let seenItems = loadSeenItems();
 function markItemCommentsSeen(tab, itemId) {
   if (!tab || !itemId || !me) return;
+  if (deepLinkPending) return;   /* v1.1.13: 알림 딥링크 — 최신 데이터에서 해당 item 을 찾기 전에는 댓글 읽음 보류 */
   const now = Date.now();
   seenItems[`${tab}:${itemId}`] = now;
   saveSeenItems(seenItems);
@@ -9797,21 +9818,19 @@ function renderAll() {
   else if (currentTab === 'board') renderBoard(main);
   else if (currentTab === 'notices') renderNotices(main);
   else renderBucket(main);
-  if (pendingFocusItemId) {
-    const targetEl = main.querySelector(`[data-item-id="${CSS.escape(pendingFocusItemId)}"]`);
+  /* v1.1.13: 딥링크 처리 중(최신 데이터 도착 전)에는 스냅샷만 보고 포커스를 옮기지 않는다 */
+  if (pendingFocusItemId && !(deepLinkPending && !deepLinkPending.fresh)) {
+    const focusId = pendingFocusItemId;
+    const targetEl = main.querySelector(`[data-item-id="${CSS.escape(focusId)}"]`);
     if (targetEl) {
       pendingFocusItemId = '';
       try {
         if (location.search.includes('item=')) history.replaceState(null, '', location.pathname);
       } catch {}
-      setTimeout(() => {
-        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        targetEl.style.transition = 'box-shadow 0.25s ease';
-        targetEl.style.boxShadow = '0 0 0 2px var(--accent)';
-        setTimeout(() => { targetEl.style.boxShadow = ''; }, 1400);
-      }, 80);
+      setTimeout(() => { highlightDeepLinkCard(focusId); }, 80);
     }
   }
+  applyDeepLinkHighlight();   /* v1.1.13: 재렌더로 카드 DOM 이 새로 그려져도 강조 테두리 유지 */
   checkPendingAlert();
   checkBirthdayPopup();
   checkBirthdayMessagesPopup();
@@ -9943,6 +9962,85 @@ function playTabSlideIn(dir) {
     anim.addEventListener('finish', cleanup);
     anim.addEventListener('cancel', () => { if (tabSlideAnim === anim) { tabSlideAnim = null; try { main.style.willChange = ''; } catch (e) {} } });
   } catch (e) {}
+}
+
+/* v1.1.13: 알림 배너 딥링크 공통 처리 — 백그라운드 OPEN_TARGET · 콜드 오픈(?tab=&item=).
+   refreshAll(false) 로 최신 글·댓글을 먼저 받은 뒤에야 해당 탭으로 이동하고,
+   item 카드를 실제로 찾았을 때까지 읽음 처리(markTabSeen · markItemCommentsSeen)를 보류한다. */
+function deepLinkItemOf(tab, id) {
+  const list = (tab === 'board' || tab === 'notices') ? board : tab === 'bucket' ? bucket : tab === 'meetups' ? meetups : tab === 'trips' ? trips : [];
+  return (Array.isArray(list) ? list : []).find(x => x && x.id === id) || null;
+}
+/* 대상 카드 강조 — 주황 테두리 3px 를 2.6초 유지. renderAll 이 다시 그려도 유지되도록 deepLinkHighlight 상태로 관리한다 */
+function applyDeepLinkHighlight() {
+  if (!deepLinkHighlight) return;
+  if (Date.now() >= deepLinkHighlight.until) { deepLinkHighlight = null; return; }
+  const el = queryCardById(deepLinkHighlight.id);
+  if (!el) return;
+  try {
+    el.style.transition = 'box-shadow 0.25s ease';
+    el.style.boxShadow = '0 0 0 3px #F59E0B';
+    el.dataset.deepLinkFocus = '1';
+  } catch (e) {}
+}
+function highlightDeepLinkCard(id) {
+  if (!id) return false;
+  const el = queryCardById(id);
+  if (!el) return false;
+  deepLinkHighlight = { id: String(id), until: Date.now() + 2600 };
+  try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+  applyDeepLinkHighlight();
+  try { if (highlightDeepLinkCard._timer) clearTimeout(highlightDeepLinkCard._timer); } catch (e) {}
+  highlightDeepLinkCard._timer = setTimeout(() => {
+    deepLinkHighlight = null;
+    try { document.querySelectorAll('[data-deep-link-focus]').forEach(x => { x.style.boxShadow = ''; delete x.dataset.deepLinkFocus; }); } catch (e) {}
+  }, 2600);
+  return true;
+}
+async function openDeepLinkTarget(tab, item, opts) {
+  opts = opts || {};
+  const ut = ALL_TABS.includes(tab) ? tab : '';
+  const ui = String(item || '');
+  if (!ut && !ui) { try { if (me) await refreshAll(false); renderAll(); } catch (e) {} return false; }
+  const token = ++deepLinkToken;
+  deepLinkPending = { tab: ut, item: ui, source: opts.source || 'push', fresh: false, token: token };
+  try { if (document.getElementById('sheetBackdrop').classList.contains('open')) closeSheet(); } catch (e) {}
+  if (ut === 'board' || !ut) boardFilter = '전체';
+  if (ut === 'bucket' || !ut) bucketFilter = '전체';
+  if (ui) pendingFocusItemId = ui;
+  /* 1) 서버 최신본 먼저 — 이 동안 읽음 처리와 스냅샷 기준 포커스는 보류된다 */
+  if (!opts.skipRefresh) { try { if (me) await refreshAll(false); } catch (e) {} }
+  if (token !== deepLinkToken) return false;   /* 더 최신 딥링크가 들어오면 양보 */
+  if (deepLinkPending && deepLinkPending.token === token) deepLinkPending.fresh = true;
+  /* 2) 최신 데이터로 대상 탭 렌더 — renderAll 이 pendingFocusItemId 로 페이지·아코디언을 맞춘다 */
+  const targetTab = ut || currentTab;
+  try { switchTab(targetTab, false); } catch (e) {}
+  if (token !== deepLinkToken) return false;
+  if (!ui) { deepLinkPending = null; return true; }
+  const el = queryCardById(ui);
+  if (!el) {
+    /* 최신 데이터에도 없으면(삭제 등) 대기 해제 — 탭 읽음만 처리하고 조용히 끝낸다 */
+    deepLinkPending = null;
+    try { pendingFocusItemId = ''; } catch (e) {}
+    try { markTabSeen(targetTab); } catch (e) {}
+    try { if (location.search.includes('item=')) history.replaceState(null, '', location.pathname); } catch (e) {}
+    return false;
+  }
+  /* 3) item 을 실제로 찾았으니 이제 읽음 처리 + 댓글 펼침 유지 + 주황 테두리 강조 */
+  deepLinkPending = null;
+  try { markTabSeen(targetTab); } catch (e) {}
+  try {
+    if (NC_COMMENT_TABS.includes(targetTab)) {
+      const it = deepLinkItemOf(targetTab, ui);
+      if (it && accCommentCount(it) > 0) markItemCommentsSeen(targetTab, ui);
+    }
+  } catch (e) {}
+  try {
+    if (targetTab === 'notices') expandedNotices[ui] = true;
+    else if (expandedAcc[targetTab]) expandedAcc[targetTab][ui] = true;
+  } catch (e) {}
+  highlightDeepLinkCard(ui);
+  return true;
 }
 
 function switchTab(tab, skipSlide) {
@@ -10938,7 +11036,6 @@ document.getElementById('settingsBtn').onclick = () => {
     </div>`}
     ${secretDoorSettingsHtml()}
     <button class="ghost-btn" id="setHistoryBtn" type="button" style="width:100%;justify-content:center">📜 Quiet Log 연혁</button>
-    ${isAdmin() ? `<button class="ghost-btn" id="setArcPreviewBtn" type="button" style="width:100%;justify-content:center">아르카나 진화 미리보기 (관리자)</button>` : ''}
     <div id="setVersionLine" style="text-align:center;font-size:11.5px;color:var(--faint);padding-top:2px;line-height:1.45;user-select:none;-webkit-user-select:none">Quiet Log <b>${esc(APP_VERSION)}</b>${new Date().getFullYear() >= 2027 ? '정식 운영 중 🎉' : '2027.01.01 v1.0.0 정식 오픈 예정'}</div>
     <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
   `, () => {
@@ -10946,9 +11043,6 @@ document.getElementById('settingsBtn').onclick = () => {
     if (gBtn) gBtn.onclick = () => openUserGuideSheet();
     const hBtn = document.getElementById('setHistoryBtn');
     if (hBtn) hBtn.onclick = () => openHistorySheet();
-    /* v1.1.12: 관리자 전용 아르카나 진화 미리보기 — 버튼도 isAdmin() 일 때만 렌더된다 */
-    const apBtn = document.getElementById('setArcPreviewBtn');
-    if (apBtn) apBtn.onclick = () => { previewArcanaStageUp(2); };
     /* v210: 비밀의 문 롱프레스 · 입력 */
     const lpLine = document.getElementById('setVersionLine');
     if (lpLine) bindLongPress(lpLine, 3000, onVersionLongPress);
@@ -14522,20 +14616,6 @@ function playArcanaEvolveSfx() {
 }
 function stopArcanaEvolveSfx() {
   try { if (arcanaEvolveAudio) arcanaEvolveAudio.pause(); } catch (e) {}
-}
-/* ---------- v1.1.12: 관리자 전용 아르카나 진화 미리보기 ----------
-   설정 시트 「아르카나 진화 미리보기 (관리자)」 버튼 — 화면·효과음만 확인하는 미리보기
-   · isAdmin() 이중 가드(버튼 노출 + 핸들러) · 일반 멤버에게는 버튼 자체가 없다
-   · DB 쓰기 0 · 성흔/점수/아르카나 실제 상태 변경 0 — 팝업 DOM 과 효과음만 사용
-   · 클릭 제스처 안에서 showArcanaPopup() 을 바로 호출 → stage_up 팝업 + playArcanaEvolveSfx() 1회 동기 재생 */
-function previewArcanaStageUp(stage) {
-  if (!isAdmin()) return false;
-  if (arcanaPopupShowing || document.getElementById('arcModalBd')) return false;
-  const n = Math.max(2, Math.min(7, Number(stage) || 2));
-  try { closeSheet(); } catch (e) {}
-  arcanaPopupShowing = true;
-  showArcanaPopup({ type: 'stage_up', stage: n, preview: true });
-  return true;
 }
 function showArcanaPopup(item) {
   const html = buildArcanaPopupHtml(item);
