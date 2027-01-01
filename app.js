@@ -14165,6 +14165,7 @@ function closeArcanaPopup() {
   arcanaPopupAutoTimer = 0;
   const bd = document.getElementById('arcModalBd');
   if (bd) bd.remove();
+  try { stopArcanaEvolveSfx(); } catch (e) {}
   try { ArcanaSeedFx.stop(); } catch (e) {}
   try { ArcanaLive.prune(); } catch (e) {}
   arcanaPopupShowing = false;
@@ -14429,6 +14430,35 @@ const ArcanaSeedFx = (function () {
   }
   return { start, stop };
 })();
+/* ---------- v1.1.11: 아르카나 발현·진화 팝업 효과음 ----------
+   파일 assets/sfx/arcana-evolve.mp3 — Mixkit 「Choir harp bless」 2.98초 · 92.8KB · 클리핑 0
+   · 팝업(first_discovery · global_announcement · own_unlock · stage_up)이 실제로 열릴 때 1회 자동 재생
+   · Audio 객체 1개만 재사용: pause() → currentTime = 0 → play() → 중복 겹침 0 · 볼륨 0.7
+   · 레이드 SFX 설정(raid_sfx_on · raidSfxOn)과 무관하게 독립 동작 · 팝업을 닫으면 pause()
+   · iOS 등 자동재생 차단은 조용히 무시 — Unhandled Rejection 0 */
+const ARCANA_EVOLVE_SFX_SRC = 'assets/sfx/arcana-evolve.mp3';
+const ARCANA_EVOLVE_SFX_VOL = 0.7;
+const ARCANA_EVOLVE_SFX_TYPES = { first_discovery: 1, global_announcement: 1, own_unlock: 1, stage_up: 1 };
+let arcanaEvolveAudio = null;
+let arcanaEvolveSfxPlays = 0;
+function playArcanaEvolveSfx() {
+  try {
+    if (!arcanaEvolveAudio) {
+      arcanaEvolveAudio = new Audio(ARCANA_EVOLVE_SFX_SRC);
+      try { arcanaEvolveAudio.preload = 'auto'; } catch (e) {}
+    }
+    const a = arcanaEvolveAudio;
+    try { a.pause(); } catch (e) {}
+    try { a.currentTime = 0; } catch (e) {}
+    try { a.volume = ARCANA_EVOLVE_SFX_VOL; } catch (e) {}
+    arcanaEvolveSfxPlays += 1;
+    const p = a.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (e) {}
+}
+function stopArcanaEvolveSfx() {
+  try { if (arcanaEvolveAudio) arcanaEvolveAudio.pause(); } catch (e) {}
+}
 function showArcanaPopup(item) {
   const html = buildArcanaPopupHtml(item);
   if (!html) { arcanaPopupShowing = false; setTimeout(flushArcanaPopup, 60); return; }
@@ -14436,6 +14466,7 @@ function showArcanaPopup(item) {
   wrap.innerHTML = html;
   const bd = wrap.firstElementChild;
   document.body.appendChild(bd);
+  try { if (item && ARCANA_EVOLVE_SFX_TYPES[item.type]) playArcanaEvolveSfx(); } catch (e) {}
   try { ArcanaLive.scan(); } catch (e) {}
   try { ArcanaVideo.scan(); } catch (e) {}
   try { const seedArt = bd.querySelector('.arc-seed-art'); if (seedArt) ArcanaSeedFx.start(seedArt); } catch (e) {}
