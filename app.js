@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.11' : 'v0.9.0.213 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.12' : 'v0.9.0.213 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -10938,6 +10938,7 @@ document.getElementById('settingsBtn').onclick = () => {
     </div>`}
     ${secretDoorSettingsHtml()}
     <button class="ghost-btn" id="setHistoryBtn" type="button" style="width:100%;justify-content:center">📜 Quiet Log 연혁</button>
+    ${isAdmin() ? `<button class="ghost-btn" id="setArcPreviewBtn" type="button" style="width:100%;justify-content:center">아르카나 진화 미리보기 (관리자)</button>` : ''}
     <div id="setVersionLine" style="text-align:center;font-size:11.5px;color:var(--faint);padding-top:2px;line-height:1.45;user-select:none;-webkit-user-select:none">Quiet Log <b>${esc(APP_VERSION)}</b>${new Date().getFullYear() >= 2027 ? '정식 운영 중 🎉' : '2027.01.01 v1.0.0 정식 오픈 예정'}</div>
     <div class="sheet-actions"><button class="primary-btn" data-close style="width:100%">닫기</button></div>
   `, () => {
@@ -10945,6 +10946,9 @@ document.getElementById('settingsBtn').onclick = () => {
     if (gBtn) gBtn.onclick = () => openUserGuideSheet();
     const hBtn = document.getElementById('setHistoryBtn');
     if (hBtn) hBtn.onclick = () => openHistorySheet();
+    /* v1.1.12: 관리자 전용 아르카나 진화 미리보기 — 버튼도 isAdmin() 일 때만 렌더된다 */
+    const apBtn = document.getElementById('setArcPreviewBtn');
+    if (apBtn) apBtn.onclick = () => { previewArcanaStageUp(2); };
     /* v210: 비밀의 문 롱프레스 · 입력 */
     const lpLine = document.getElementById('setVersionLine');
     if (lpLine) bindLongPress(lpLine, 3000, onVersionLongPress);
@@ -14518,6 +14522,20 @@ function playArcanaEvolveSfx() {
 }
 function stopArcanaEvolveSfx() {
   try { if (arcanaEvolveAudio) arcanaEvolveAudio.pause(); } catch (e) {}
+}
+/* ---------- v1.1.12: 관리자 전용 아르카나 진화 미리보기 ----------
+   설정 시트 「아르카나 진화 미리보기 (관리자)」 버튼 — 화면·효과음만 확인하는 미리보기
+   · isAdmin() 이중 가드(버튼 노출 + 핸들러) · 일반 멤버에게는 버튼 자체가 없다
+   · DB 쓰기 0 · 성흔/점수/아르카나 실제 상태 변경 0 — 팝업 DOM 과 효과음만 사용
+   · 클릭 제스처 안에서 showArcanaPopup() 을 바로 호출 → stage_up 팝업 + playArcanaEvolveSfx() 1회 동기 재생 */
+function previewArcanaStageUp(stage) {
+  if (!isAdmin()) return false;
+  if (arcanaPopupShowing || document.getElementById('arcModalBd')) return false;
+  const n = Math.max(2, Math.min(7, Number(stage) || 2));
+  try { closeSheet(); } catch (e) {}
+  arcanaPopupShowing = true;
+  showArcanaPopup({ type: 'stage_up', stage: n, preview: true });
+  return true;
 }
 function showArcanaPopup(item) {
   const html = buildArcanaPopupHtml(item);
