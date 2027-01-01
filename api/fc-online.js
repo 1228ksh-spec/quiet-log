@@ -1,7 +1,9 @@
 // Quiet Log v1.0.0 — EA SPORTS FC 온라인 공식경기(1vs1, matchtype 50) 요약 프록시
 // - Vercel 서버리스 함수: GET /api/fc-online?nickname=소비에트피의숙청
 // - 환경변수 NEXON_FCONLINE_API_KEY (NEXON Open API > 마이페이지에서 발급; 코드/저장소에 키를 두지 않는다)
-// - 응답은 엣지(CDN)에 10분 캐시: Cache-Control: s-maxage=600, stale-while-revalidate=60
+// - 응답은 엣지(CDN)에 15분 캐시 + 24시간 stale 허용: Cache-Control: public, s-maxage=900, stale-while-revalidate=86400
+//   (v1.1.15: 일일 1,000회 한도 보호 — 성공 응답은 15분 캐시, 일부 실패한 부분 응답만 30초 캐시,
+//    넥슨 429/5xx 시 메모리에 남은 마지막 성공값을 stale:true 로 반환. 첫 콜드 스타트에 성공값이 없으면 가짜 데이터 없이 정직한 오류)
 // - 넥슨 오픈 API는 2시간 지연 반영이며, 개발 한도는 초당 5건·하루 1,000건
 // - 초당 5건 제한 대응: 모든 호출을 300ms 간격으로 줄 세우고(pacing), 429·5xx는 450ms*(n+1) 백오프로 재시도한다.
 // - 일부 경기 상세가 실패한 부분 응답은 s-maxage=30으로만 짧게 캐시한다(10분 캐시 금지)
@@ -19,6 +21,9 @@ const cache = g.__qlFcCache;
 // 넥슨 개발 키는 초당 5건 제한 → 요청 시작 간격을 300ms(최대 ~3.3건/초)로 벌려 429를 원천 차단한다.
 // (웜 람다 메모리에 마지막 요청 시각을 둬서 동시 호출끼리도 간격이 겹치지 않게 한다.)
 const REQ_GAP_MS = 300;
+const CACHE_OK = 'public, s-maxage=900, stale-while-revalidate=86400';     // 성공(전체) — 15분 캐시 + 24시간 stale
+const CACHE_PARTIAL = 'public, s-maxage=30, stale-while-revalidate=60';   // 일부 경기 상세 실패 — 30초만 캐시
+const CACHE_STALE = 'public, s-maxage=120, stale-while-revalidate=60';    // 업스트림 429/5xx — 마지막 성공값(stale:true)
 
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
@@ -72,7 +77,6 @@ async function divisionMeta() {
 }
 
 module.exports = async (req, res) => {
-  res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=60');
   const key = process.env.NEXON_FCONLINE_API_KEY;
   if (!key) {
     res.statusCode = 503;
@@ -91,7 +95,7 @@ module.exports = async (req, res) => {
   try {
     const idInfo = await getJsonWithRetry(`${NEXON_BASE}/fconline/v1/id?nickname=${encodeURIComponent(nickname)}`, key);
     const ouid = idInfo && idInfo.ouid;
-    if (!ouid) return json(404, { ok: false, error: 'player_not_found' });
+    if (!ouid) { res.setHeader('Cache-Control', 'no-store'); return json(404, { ok: false, error: 'player_not_found' }); }
 
     let matchIdsFailed = false;
     const [basic, maxDivs, matchIds, divMap] = await Promise.all([
@@ -162,14 +166,20 @@ module.exports = async (req, res) => {
     // 일부 경기 상세를 재시도 후에도 못 받았으면(또는 경기 목록 조회 실패) 깨진 부분 응답을 10분간 캐시하지 않는다.
     const partial = matchIdsFailed || (ids.length > 0 && recent.length < ids.length);
     if (partial) {
-      res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60');
+      res.setHeader('Cache-Control', CACHE_PARTIAL);
       if (!cache.body) { cache.at = Date.now(); cache.body = body; }
     } else {
+      res.setHeader('Cache-Control', CACHE_OK);
       cache.at = Date.now(); cache.body = body;
     }
     return json(200, body);
   } catch (e) {
-    if (cache.body) return json(200, Object.assign({}, cache.body, { stale: true }));
+    /* v1.1.15: 넥슨 429/5xx 라도 이 람다 메모리에 마지막 성공값이 있으면 502 대신 stale 성공값을 돌려준다.
+       성공값이 한 번도 없던 콜드 스타트에서는 절대 가짜 데이터를 만들지 않고 오류를 그대로 반환한다. */
+    if (cache.body) {
+      res.setHeader('Cache-Control', CACHE_STALE);
+      return json(200, Object.assign({}, cache.body, { stale: true }));
+    }
     res.setHeader('Cache-Control', 'no-store');
     return json(502, { ok: false, error: String((e && e.message) || e).slice(0, 200) });
   }

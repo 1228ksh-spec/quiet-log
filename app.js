@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.14' : 'v0.9.0.213 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.15' : 'v0.9.0.213 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -7243,7 +7243,12 @@ function setNoticeCollapsed(txt, collapsed) {
 }
 const FC_ONLINE_NICK = '소비에트피의숙청';
 let FC_ONLINE_FEED = '';
-async function loadFcOnlineFeed() {
+let FC_ONLINE_FEED_AT = 0;   /* v1.1.15: 마지막 FC 피드 요청 시각 — 탭 전환마다 재호출하지 않도록 15분 쿨다운(넥슨 일일 1,000회 한도 보호) */
+const FC_ONLINE_FEED_COOLDOWN_MS = 15 * 60 * 1000;
+async function loadFcOnlineFeed(force) {
+  const now = Date.now();
+  if (!force && FC_ONLINE_FEED_AT && (now - FC_ONLINE_FEED_AT) < FC_ONLINE_FEED_COOLDOWN_MS) return;   /* 실패 포함 15분 쿨다운: 재시도 폭주 방지 */
+  FC_ONLINE_FEED_AT = now;
   try {
     const r = await fetch('/api/fc-online?nickname=' + encodeURIComponent(FC_ONLINE_NICK), { headers: { Accept: 'application/json' } });
     if (!r.ok) return;
@@ -7308,9 +7313,15 @@ function noticeView() {
 async function noticeApply(txt, fc) {
   notice.text = txt; notice.fc = !!fc;
   renderNotice();
+  if (notice.fc && !FC_ONLINE_FEED) { try { loadFcOnlineFeed(); } catch (e) {} }   /* v1.1.15: FC 표시를 켠 직후 피드가 아직 없으면 바로 불러온다 */
   const { error } = await sb.from('workspace_settings').update({ notice_text: txt, notice_fc_show: !!fc }).eq('id', 1);
   if (error) { showToast('저장 실패: ' + error.message); await refreshAll(true); }
   return error;
+}
+/* v1.1.15: 저장값(txt/fc)과 토스트 문구를 항상 일치시킨다 */
+function noticeSavedToast(txt, fc) {
+  if (txt) return fc ? '공지 저장 · FC온라인 소식도 함께 표시돼요' : '공지를 저장했어요';
+  return fc ? '공지 없음 · FC온라인 소식이 표시돼요' : '공지 없음 · 표시할 공지가 없어요';
 }
 let nLoopT = 0, nLoopI = 0, nLoopA = [];
 /* v289: 한 줄 공지 루프 상태 — 탭 전환으로 renderNotice()가 다시 그려도 현재 항목·경과 시간을 이어서 보존 */
@@ -9823,7 +9834,7 @@ function renderAll() {
     if (targetEl) {
       pendingFocusItemId = '';
       try {
-        if (location.search.includes('item=')) history.replaceState(null, '', location.pathname);
+        if (location.search.includes('item=')) history.replaceState(history.state, '', location.pathname);   /* v1.1.15: qlGuard 상태 보존 */
       } catch {}
       setTimeout(() => { highlightDeepLinkCard(focusId); }, 80);
     }
@@ -10021,7 +10032,7 @@ async function openDeepLinkTarget(tab, item, opts) {
     deepLinkPending = null;
     try { pendingFocusItemId = ''; } catch (e) {}
     try { markTabSeen(targetTab); } catch (e) {}
-    try { if (location.search.includes('item=')) history.replaceState(null, '', location.pathname); } catch (e) {}
+    try { if (location.search.includes('item=')) history.replaceState(history.state, '', location.pathname); } catch (e) {}   /* v1.1.15: qlGuard 상태 보존 */
     return false;
   }
   /* 3) item 을 실제로 찾았으니 이제 읽음 처리 + 댓글 펼침 유지 + 주황 테두리 강조 */
@@ -10043,6 +10054,7 @@ async function openDeepLinkTarget(tab, item, opts) {
 
 function switchTab(tab, skipSlide) {
   if (!ALL_TABS.includes(tab)) return;
+  try { if (typeof QL_BACK_GUARD !== 'undefined') QL_BACK_GUARD.armInGesture(); } catch (e) {}   /* v1.1.15: 사용자 제스처로 탭을 바꿀 때 안드로이드 뒤로가기 가드를 제스처 안에서 다시 심는다 */
   try { tabSwipeResetMain(); } catch (e) {}   /* v282: 진행 중이던 스와이프/정착 모션 정리 후 새 탭 렌더 */
   const prevIdx = ALL_TABS.indexOf(currentTab);
   const nextIdx = ALL_TABS.indexOf(tab);
@@ -11679,7 +11691,7 @@ function openMyInfoSheet() {
     ${isAdmin() ? `
     <div class="mini-section">
       <div class="mini-head"><span>📢 한 줄 공지 관리 (관리자 전용)</span></div>
-      <div class="field" style="display:flex;flex-direction:row;gap:6px;align-items:center"><input id="admNoticeInp" style="flex:1;min-width:0" placeholder="비우면 FC 자동 표시" value="${esc(notice.text || '')}"><button class="mini-btn" id="admNoticeNone" type="button">공지 없음</button></div>
+      <div class="field" style="display:flex;flex-direction:row;gap:6px;align-items:center"><input id="admNoticeInp" style="flex:1;min-width:0" placeholder="한 줄 공지 (비우면 공지 없음)" value="${esc(notice.text || '')}"><button class="mini-btn" id="admNoticeNone" type="button">공지 없음</button></div>
       <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text);margin:0 0 8px"><input type="checkbox" id="admNoticeFc" ${notice.fc ? 'checked' : ''} style="width:16px;height:16px;margin:0">FC온라인 함께 표시</label>
       <div style="display:flex;gap:8px;justify-content:flex-end">
         <button class="mini-btn" id="admNoticeSave" type="button" style="background:var(--accent-soft);color:var(--accent);border-color:var(--accent)">저장</button>
@@ -12087,13 +12099,13 @@ function openMyInfoSheet() {
         const fc = document.getElementById('admNoticeFc').checked;
         closeSheet();
         if (await noticeApply(txt, fc)) return;
-        showToast(txt ? (fc ? '공지 저장 · FC온라인 소식도 함께 표시돼요' : '공지를 저장했어요') : '공지 없음 · FC온라인 소식이 표시돼요');
+        showToast(noticeSavedToast(txt, fc));
       };
       const nNone = document.getElementById('admNoticeNone');
       if (nNone) nNone.onclick = async () => {
         closeSheet();
-        if (await noticeApply('', false)) return;
-        showToast('공지 없음 · FC온라인 소식이 표시돼요');
+        if (await noticeApply('', true)) return;   /* v1.1.15: '공지 없음'은 FC온라인 소식 표시(true)로 저장 */
+        showToast(noticeSavedToast('', true));
       };
     }
     const adminList = document.getElementById('adminMemberList');
@@ -12634,7 +12646,7 @@ function openEditNoticeSheet() {
     <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text);margin:0 0 8px"><input type="checkbox" id="nFc" ${notice.fc ? 'checked' : ''} style="width:16px;height:16px;margin:0">FC온라인 함께 표시</label>
     <div class="sheet-actions"><button class="ghost-btn" data-close>취소</button><button class="primary-btn" id="nSave">저장</button></div>
   `, () => {
-    const apply = async (txt) => { const fc = document.getElementById('nFc').checked; closeSheet(); if (await noticeApply(txt, fc)) return; showToast(txt ? '공지를 저장했어요' : '공지 없음 · FC온라인 소식이 표시돼요'); };
+    const apply = async (txt) => { const fc = document.getElementById('nFc').checked; closeSheet(); if (await noticeApply(txt, fc)) return; showToast(noticeSavedToast(txt, fc)); };
     document.getElementById('nNone').onclick = () => apply('');
     document.getElementById('nSave').onclick = () => apply(document.getElementById('nTxt').value.trim());
   });
@@ -21762,6 +21774,11 @@ function raidAwardClear(st, level, lastUid, bossId) {
    · Chrome 안드로이드의 history manipulation intervention 을 피하도록 가드 항목은
      제스처 이벤트(pointerdown·touchstart·keydown·wheel) · 로그인 직후 · 레이드 입장 직후에 심는다.
    · v115: arm() 의 userActivation 건너뛰기 제거 · 레이드에서 뒤로가기 → 아레나를 닫고 캘린더 탭으로 이동
+   · v1.1.15: 실제 사용자 제스처(userActivation.isActive) 안에서 가드를 다시 심는다(armInGesture) —
+     안드로이드 Chrome/PWA 가 제스처 없이 넣은 pushState 를 skippable 로 건너뛰어 1번에 닫히던 문제 보강.
+     · history.replaceState 는 기존 history.state(qlGuard) 를 보존한다.
+     · pointerdown·touchstart·touchend·pointerup·click·keydown 캡처 + switchTab() 에서 제스처 중이면 pushGuard().
+     · onPopState 종료 안내 뒤 즉시 pushGuard() + 다음 사용자 제스처에서도 다시 심는다.
    ===================================================================== */
 var QL_BACK_GUARD = (function setupAndroidBackGuard() {
   const IS_ANDROID = /Android/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '');
@@ -21769,6 +21786,7 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
   const BACK_EXIT_WINDOW_MS = 2000;
   const BACK_TOAST = '한 번 더 누르면 종료됩니다';
   let lastBackAt = 0;   /* 메인 화면에서 '종료 안내'를 띄운 마지막 시각 */
+  let rearmOnNextGesture = false;   /* v1.1.15: 종료 안내 뒤 다음 사용자 터치에서 제스처 가드를 다시 심는다 */
 
   function guardAllowed() {
     if (!IS_ANDROID) return false;
@@ -21785,10 +21803,22 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
   function pushGuard() {
     try { history.pushState(BACK_GUARD_STATE, ''); return true; } catch (e) { return false; }
   }
+  function userGestureActive() {
+    try { return !!(navigator.userActivation && navigator.userActivation.isActive); } catch (e) { return false; }
+  }
   /* v115: userActivation.hasBeenActive 로 건너뛰지 않는다 — PWA·첫 진입·popstate 이후에도 가드가 반드시 심기도록 */
   function arm() {
     if (!guardAllowed()) return false;
     if (isArmed()) return false;
+    return pushGuard();
+  }
+  /* v1.1.15: 실제 사용자 제스처 안에서 가드를 확실히 심는다. 이미 qlGuard 가 있으면 중복 push 하지 않는다.
+     (종료 안내 직후 첫 사용자 터치에서는 제스처 기반 가드로 한 번 더 확실히 심는다) */
+  function armInGesture() {
+    if (!guardAllowed()) return false;
+    if (!userGestureActive()) return false;
+    if (isArmed() && !rearmOnNextGesture) return false;
+    rearmOnNextGesture = false;
     return pushGuard();
   }
 
@@ -21870,17 +21900,19 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
     }
     lastBackAt = now;
     try { showToast(BACK_TOAST); } catch (e) {}
-    /* v115: 안내를 띄운 뒤 즉시 가드를 다시 심는다 — 심지 못했으면 다음 틱에 한 번 더 시도 */
+    /* v115·v1.1.15: 안내를 띄운 뒤 즉시 가드를 다시 심는다 — 심지 못했으면 다음 틱에 한 번 더 시도,
+       다음 사용자 터치(제스처)에서도 반드시 다시 심는다 */
+    rearmOnNextGesture = true;
     if (!pushGuard()) {
       setTimeout(function () { try { if (guardAllowed() && !isArmed()) pushGuard(); } catch (e) {} }, 0);
     }
   }
 
   if (IS_ANDROID) {
-    ['pointerdown', 'touchstart', 'keydown', 'wheel'].forEach(function (ev) {
-      try { window.addEventListener(ev, arm, { capture: true, passive: true }); } catch (e) { window.addEventListener(ev, arm, true); }
+    ['pointerdown', 'touchstart', 'touchend', 'pointerup', 'click', 'keydown', 'wheel'].forEach(function (ev) {
+      try { window.addEventListener(ev, armInGesture, { capture: true, passive: true }); } catch (e) { window.addEventListener(ev, armInGesture, true); }
     });
     window.addEventListener('popstate', onPopState);
   }
-  return { arm: arm, closeTopOverlay: closeTopOverlay, isArmed: isArmed, onPopState: onPopState };
+  return { arm: arm, armInGesture: armInGesture, closeTopOverlay: closeTopOverlay, isArmed: isArmed, onPopState: onPopState };
 })();
