@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.9' : 'v0.9.0.213 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.10' : 'v0.9.0.213 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -992,7 +992,10 @@ async function enterApp(user) {
   try { ncCommentBase(); } catch (e) {}
   try { await ensureRaidRevealNotice(); } catch (e) { console.warn('ensureRaidRevealNotice', e); }
   /* v1.1.0: 2027-01-04 06:00 KST 이후에만 공유 레이드 상태(raid_state · raid_player_state) 로드 — 게이트 이전 0콜 */
-  try { if (raidRevealedOk()) await raidDbLoad(); } catch (e) { console.warn('raidDbLoad', e); }
+  let raidLoaded = false;
+  try { if (raidRevealedOk()) raidLoaded = await raidDbLoad(); } catch (e) { console.warn('raidDbLoad', e); }
+  /* v1.1.10: 1월 협동 레이드 오픈 기념 보너스 +20P — raidDbLoad 완료 직후 전원 1회 지급(1월 한정 · 멤버당 1회) */
+  try { if (raidLoaded) raidGrantOpenBonus(me); } catch (e) { console.warn('raidGrantOpenBonus', e); }
   /* v1.1.4: 복귀 응원 확인 — raid_player_state(return_bonus_month · meta.lastSeenDate) 로드가 끝난 뒤 실행(공개 전 0콜) */
   try { if (raidRevealedOk()) await raidCheckReturnCheer(me); } catch (e) {}
   renderAll();
@@ -10587,6 +10590,7 @@ function buildRaidRevealNoticeBody() {
     '◆ 포인트 얻는 법',
     '• 일일 접속 **+5P** (하루 1회 · 직접 [보상 받기]) · 글 **+3P** (하루 3개까지) · 댓글 **+1P** (하루 10개까지)',
     '• 주간 퀘스트 — 글 2개 **+10P** · 댓글 10개 **+10P**',
+    '• **오픈 기념** — 전원 **+20P** 지급',
     '',
     '◆ 보상',
     '• **참전 보상** — **Lv.1 보스 머리 이름표 장식** · **레벨 격파마다 참전 전원 +30P** (최대 **+90P**) · **완전체 보스 프로필 아바타** (7인 전원 참전 시 **무기 강화 주문서 +1장**)',
@@ -17548,6 +17552,41 @@ function raidBonusOnce(userId, key, amount, label) {
 function raidBonusAchievement(userId, key) { return raidBonusOnce(userId, 'ach:' + key, 5, '업적 달성'); }
 function raidBonusBadge(userId, key) { return raidBonusOnce(userId, 'badge:' + key, 10, '뱃지 획득'); }
 function raidBonusArcana(userId, stage) { return raidBonusOnce(userId, 'arcana:' + stage, 30, '아르카나 승급'); }
+
+/* v1.1.10: 🎁 1월 협동 레이드 오픈 기념 보너스 +20P (전원 1회)
+   - 2027-01-04 06:00 KST 공개(raidRevealedOk) 이후 · 2027년 1월 한정 · 멤버당 정확히 1회
+   - 지급 기록은 raid_player_state.meta.eventClaims['open_bonus_2027_01'] (기존 eventClaims 영속 구조 재사용 · 스키마 무변경) */
+const RAID_OPEN_BONUS = {
+  id: 'open_bonus_2027_01',
+  month: '2027-01',
+  amount: 20,
+  label: '레이드 오픈 기념 보너스',
+  toast: '오픈 기념 보너스 +20P가 지급됐어요!'
+};
+function raidGrantOpenBonus(profile) {
+  try {
+    if (typeof raidRevealedOk !== 'function' || !raidRevealedOk()) return false;
+    const p = profile || (typeof me !== 'undefined' ? me : null);
+    if (!p || !p.id) return false;
+    if (raidMonthKeyOf(Date.now()) !== RAID_OPEN_BONUS.month) return false;   /* 1월 오픈 전용 */
+    const uid = String(p.id);
+    const st = raidGetState();
+    if (!st) return false;
+    const map = raidEventClaimMap(st, uid);
+    if (map[RAID_OPEN_BONUS.id]) return false;   /* 중복 지급 금지 */
+    /* 같은 기기의 다른 탭이 먼저 지급했으면 건너뛴다(localStorage 기록 기준) */
+    try {
+      const lsSt = loadLS(RAID_KEY, null);
+      const lsMap = lsSt && lsSt.eventClaims && lsSt.eventClaims[uid];
+      if (lsMap && lsMap[RAID_OPEN_BONUS.id]) { map[RAID_OPEN_BONUS.id] = lsMap[RAID_OPEN_BONUS.id]; return false; }
+    } catch (e) {}
+    map[RAID_OPEN_BONUS.id] = Date.now();
+    raidGrant(uid, RAID_OPEN_BONUS.amount, RAID_OPEN_BONUS.label);   /* +20P · raidSave() → raid_sync_player(p_points_delta=20 · meta.eventClaims) */
+    raidToast(RAID_OPEN_BONUS.toast, 'ok');
+    try { updateRaidHeaderBadge(); } catch (e) {}
+    return true;
+  } catch (e) { console.warn('raidGrantOpenBonus', e); return false; }
+}
 
 /* v254: 레이드 이벤트 2종 (노동절 티리엘 축복 등) */
 const RAID_TYRAEL_EVENT = {
