@@ -4722,36 +4722,6 @@ html.dark #appShell .badge.bt-meet { background:#382E1E; color:#DFBE82; }
 .ft-line p { margin: 5px 0 0; font-size: 14.5px; font-weight: 700; line-height: 1.5; color: var(--text); word-break: keep-all; }
 .ft-empty { padding: 24px 4px 18px; text-align: center; font-size: 13.5px; line-height: 1.6; color: var(--quiet); }
 
-/* =====================================================================
-   v1.1.16: 갤럭시 뒤로가기 종료 확인 팝업 — 웜 린넨 카드 · 좌측 확인 / 우측 취소
-   ===================================================================== */
-.ql-exit-bd {
-  position: fixed; inset: 0; z-index: 2300; display: flex; align-items: center; justify-content: center;
-  padding: 24px; background: rgba(26, 20, 14, .46);
-  -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
-  animation: qlExitFade .16s ease both;
-}
-html.dark .ql-exit-bd { background: rgba(0, 0, 0, .62); }
-.ql-exit-card {
-  width: 100%; max-width: 318px; padding: 26px 20px 18px; text-align: center;
-  background: var(--card); border: 1px solid var(--border); border-radius: 18px;
-  box-shadow: 0 12px 32px rgba(32, 24, 14, .16);
-  animation: qlExitIn .18s cubic-bezier(.22, 1, .36, 1) both;
-}
-.ql-exit-msg {
-  margin: 0; font-size: 15.5px; font-weight: 700; line-height: 1.45; letter-spacing: -.01em;
-  color: var(--text); word-break: keep-all;
-}
-.ql-exit-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 20px; }
-.ql-exit-actions .primary-btn, .ql-exit-actions .ghost-btn {
-  width: 100%; min-height: 44px; justify-content: center; font-size: 13.5px; font-weight: 700;
-}
-.ql-exit-actions .ghost-btn { color: var(--text); }
-@keyframes qlExitFade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes qlExitIn { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) {
-  .ql-exit-bd, .ql-exit-card { animation: none !important; }
-}
 </style>
 </head>
 <body>
@@ -5289,6 +5259,6 @@ html.dark .ql-exit-bd { background: rgba(0, 0, 0, .62); }
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=135"></script>
+<script src="app.js?v=136"></script>
 </body>
 </html>

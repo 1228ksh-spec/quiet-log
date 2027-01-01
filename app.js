@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.17' : 'v0.9.0.214 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.18' : 'v0.9.0.214 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -21767,8 +21767,7 @@ function raidAwardClear(st, level, lastUid, bossId) {
 /* =====================================================================
    v112: 📱 갤럭시(안드로이드) 뒤로가기 가드
    · 시트·팝업·레이드 아레나가 열려 있으면 뒤로가기로 '그 창부터' 닫는다.
-   · 메인 화면에서는 v1.1.16 확인 팝업(#qlExitConfirmBd) — 'Quiet Log을 종료할까요?' [확인] [취소].
-     취소·팝업 열린 채 뒤로가기 → 팝업만 닫고 앱 유지 + 가드 재-arm / 확인 → window.close() 시도 후 history.back().
+   · 메인 화면에서는 '한 번 더 누르면 종료됩니다' 토스트 — 2초 안에 한 번 더 누르면 OS/브라우저가 종료한다.
    · 안드로이드에서만 동작 — iPhone(Safari·standalone PWA 스와이프백)·데스크톱은
      history 를 전혀 건드리지 않는다(v109 #ptrPill · v282 가로 스와이프와 무관).
    · 로그인 화면(#authScreen)·점검 게이트(#qlMaint)·로그아웃 상태에서는 작동하지 않는다.
@@ -21780,20 +21779,18 @@ function raidAwardClear(st, level, lastUid, bossId) {
      · history.replaceState 는 기존 history.state(qlGuard) 를 보존한다.
      · pointerdown·touchstart·touchend·pointerup·click·keydown 캡처 + switchTab() 에서 제스처 중이면 pushGuard().
      · onPopState 종료 안내 뒤 즉시 pushGuard() + 다음 사용자 제스처에서도 다시 심는다.
-   · v1.1.16: 2초 내 2번 토스트 → 종료 확인 팝업(좌측 확인 · 우측 취소).
-     · 팝업은 closeTopOverlay() 에서 먼저 처리(뒤로가기·ESC), 중복 생성 금지.
-     · 확인: 팝업 닫고 window.close() 시도 + history.back(), 종료 중 재-arm 금지(exitingApp).
-   · v1.1.17: 확인 1회에 바로 종료 — 쌓인 가드 칸(guardDepth)을 정확히 추적해 한 번에 history.go(-steps).
-     · pushGuard() 마다 id 를 붙여 guardIds 스택에 쌓고, popstate 의 history.state(qlGuard·id) 로 guardDepth 를 되맞춘다.
-     · 취소는 이미 가드 위(isArmed)면 다시 쌓지 않는다 — 가드가 겹겹이 남아 한 번 더 눌러야 꺼지던 원인 제거.
-     · 확인: steps = guardDepth + 1(가드 전부 + Quiet Log 본문 1칸), history.length-1 로 클램프해 history.go(-steps).
+   · v1.1.16~17: 2초 토스트 → 종료 확인 팝업 실험(제거됨).
+   · v1.1.18: 팝업 제거 — 2초 내 2번 토스트('한 번 더 누르면 종료됩니다') 방식으로 복귀.
+     · pushGuard() 마다 id 를 붙여 guardIds 스택에 쌓고, popstate 의 history.state(qlGuard·id) 로 guardDepth 를 되맞춘다(유지).
+     · 첫 뒤로가기: 마지막 안내 시각 기록 → 토스트 → !isArmed() 일 때만 pushGuard() 로 가드 중복 누적 방지 + 다음 제스처 재-arm.
+     · 2초 안 두 번째 뒤로가기: rearmOnNextGesture = false 그대로, 다시 막지 않는다 — OS/브라우저가 종료하도록 둔다.
    ===================================================================== */
 var QL_BACK_GUARD = (function setupAndroidBackGuard() {
   const IS_ANDROID = /Android/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '');
-  const EXIT_CONFIRM_MSG = 'Quiet Log을 종료할까요?';
+  const BACK_EXIT_WINDOW_MS = 2000;
+  const BACK_TOAST = '한 번 더 누르면 종료됩니다';
+  let lastBackAt = 0;   /* 메인 화면에서 '종료 안내' 토스트를 띄운 마지막 시각 */
   let rearmOnNextGesture = false;   /* v1.1.15: 종료 안내 뒤 다음 사용자 터치에서 제스처 가드를 다시 심는다 */
-  let exitingApp = false;   /* v1.1.16: 확인으로 종료 중 — popstate 에서 다시 가드를 심거나 팝업을 띄우지 않는다 */
-  let exitSecondBackDone = false;
   let guardDepth = 0;   /* v1.1.17: 지금 히스토리 위에 남아 있는 우리 가드 항목 수 */
   let guardSeq = 0;
   const guardIds = [];   /* 가드 항목 id 스택 — 뒤로/앞으로 이동 뒤 guardDepth 를 정확히 되맞춘다 */
@@ -21848,61 +21845,10 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
      (종료 안내 직후 첫 사용자 터치에서는 제스처 기반 가드로 한 번 더 확실히 심는다) */
   function armInGesture() {
     if (!guardAllowed()) return false;
-    if (exitConfirmEl()) return false;   /* v1.1.16: 종료 확인 팝업 버튼(확인/취소)이 가드를 직접 관리한다 */
     if (!userGestureActive()) return false;
     if (isArmed() && !rearmOnNextGesture) return false;
     rearmOnNextGesture = false;
     return pushGuard();
-  }
-
-  /* v1.1.16: 종료 확인 팝업 — Warm Linen 카드 · 좌측 확인(종료) / 우측 취소(유지) */
-  function exitConfirmEl() { return document.getElementById('qlExitConfirmBd'); }
-  function closeExitConfirm() {
-    const el = exitConfirmEl();
-    if (el && el.parentNode) { try { el.parentNode.removeChild(el); } catch (e) {} }
-  }
-  function showExitConfirm() {
-    if (exitConfirmEl()) return false;   /* 중복 생성 금지 */
-    const wrap = document.createElement('div');
-    wrap.id = 'qlExitConfirmBd';
-    wrap.className = 'ql-exit-bd';
-    wrap.setAttribute('role', 'alertdialog');
-    wrap.setAttribute('aria-modal', 'true');
-    wrap.setAttribute('aria-labelledby', 'qlExitConfirmMsg');
-    wrap.innerHTML = `<div class="ql-exit-card">
-        <p class="ql-exit-msg" id="qlExitConfirmMsg">${EXIT_CONFIRM_MSG}</p>
-        <div class="ql-exit-actions">
-          <button type="button" class="primary-btn" id="qlExitConfirmOk">확인</button>
-          <button type="button" class="ghost-btn" id="qlExitConfirmCancel">취소</button>
-        </div>
-      </div>`;
-    document.body.appendChild(wrap);
-    const ok = wrap.querySelector('#qlExitConfirmOk');
-    const cancel = wrap.querySelector('#qlExitConfirmCancel');
-    if (ok) ok.onclick = function () { confirmExitApp(); };
-    if (cancel) cancel.onclick = function () { cancelExitConfirm(); };
-    wrap.addEventListener('click', function (e) { if (e.target === wrap) cancelExitConfirm(); });
-    return true;
-  }
-  function cancelExitConfirm() {
-    rearmOnNextGesture = false;
-    exitSecondBackDone = false;
-    closeExitConfirm();
-    /* v1.1.17: 이미 가드 위(isArmed)면 다시 쌓지 않는다 — 가드가 겹겹이 남아 한 번 더 눌러야 꺼지던 원인 제거 */
-    if (guardAllowed() && !isArmed()) pushGuard();
-  }
-  function confirmExitApp() {
-    /* v1.1.17: 사용자가 '확인'을 누른 클릭 제스처 안에서 곧바로 — 쌓인 가드 전부 + 본문 1칸을 한 번에 벗어난다 */
-    exitingApp = true;
-    rearmOnNextGesture = false;
-    exitSecondBackDone = true;
-    closeExitConfirm();
-    try { window.close(); } catch (e) {}   /* PWA·스크립트로 열린 창이면 즉시 닫힌다 */
-    try { syncGuardDepth(); } catch (e) {}
-    let steps = Math.max(1, guardDepth + 1);
-    /* 존재하지 않는 음수 인덱스로 가는 go() 는 Chrome 이 무시하므로 history.length-1 로 클램프 */
-    try { steps = Math.min(steps, Math.max(1, (history.length || 1) - 1)); } catch (e) {}
-    try { history.go(-steps); } catch (e) { try { history.back(); } catch (e2) {} }
   }
 
   function isVisible(el) {
@@ -21939,8 +21885,6 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
     }
     const arcModal = document.getElementById('arcModalBd');
     if (arcModal) { try { closeArcanaPopup(); } catch (e) { try { arcModal.remove(); } catch (e2) {} } return true; }
-    /* 2.5) v1.1.16: 종료 확인 팝업 — 팝업만 닫고 앱 유지(아래에서 가드를 다시 심는다) */
-    if (exitConfirmEl()) { try { cancelExitConfirm(); } catch (e) { closeExitConfirm(); } return true; }
     /* 3) 시트 — 시상식 팝업은 '본 것' 처리(dismiss)를 거쳐야 다음에 다시 안 뜬다 */
     const sb = document.getElementById('sheetBackdrop');
     if (sb && sb.classList.contains('open')) {
@@ -21972,21 +21916,28 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
   function onPopState() {
     if (!guardAllowed()) return;   /* 로그인 전·점검 게이트·iPhone/데스크톱: history 를 건드리지 않는다 */
     syncGuardDepth();   /* v1.1.17: 도착한 history.state 기준으로 쌓인 가드 칸 수를 되맞춘다 */
-    if (exitingApp) {
-      /* v1.1.17: 확인은 history.go(-steps) 로 한 번에 벗어난다 — 종료 중 popstate 에서는 아무것도 하지 않는다 */
-      return;
-    }
     if (closeTopOverlay()) {
       /* 창을 하나 닫았으면 다음 뒤로가기를 위해 가드를 다시 심는다 */
+      lastBackAt = 0;
       if (!isArmed()) pushGuard();
       return;
     }
-    /* v1.1.16: 메인 화면 뒤로가기 → 2초 토스트 대신 종료 확인 팝업 */
+    /* v1.1.18: 메인 화면 뒤로가기 → 2초 안에 한 번 더 누르면 종료 */
+    const now = Date.now();
+    if (lastBackAt && (now - lastBackAt) < BACK_EXIT_WINDOW_MS) {
+      /* 두 번째 뒤로가기: 재-arm 금지(rearmOnNextGesture = false 유지) — OS/브라우저가 나가도록 막지 않는다 */
+      rearmOnNextGesture = false;
+      lastBackAt = 0;
+      return;
+    }
+    lastBackAt = now;
+    try { showToast(BACK_TOAST); } catch (e) {}
+    /* 안내를 띄운 뒤 즉시 가드를 다시 심는다(이미 가드 위면 중복 누적 금지) — 실패하면 다음 틱에 한 번 더 */
     rearmOnNextGesture = true;
-    showExitConfirm();
-    /* 팝업이 열린 동안 다음 뒤로가기를 막는다 — 팝업이 떠 있으면 그 popstate 가 팝업만 닫는다 */
-    if (isArmed() || !pushGuard()) {
-      setTimeout(function () { try { if (guardAllowed() && !exitingApp && !isArmed()) pushGuard(); } catch (e) {} }, 0);
+    if (!isArmed()) {
+      if (!pushGuard()) {
+        setTimeout(function () { try { if (guardAllowed() && !isArmed()) pushGuard(); } catch (e) {} }, 0);
+      }
     }
   }
 
@@ -21995,13 +21946,6 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
       try { window.addEventListener(ev, armInGesture, { capture: true, passive: true }); } catch (e) { window.addEventListener(ev, armInGesture, true); }
     });
     window.addEventListener('popstate', onPopState);
-    /* v1.1.16: ESC 로도 종료 확인 팝업만 닫는다(앱 유지 + 재-arm) */
-    window.addEventListener('keydown', function (ev) {
-      if (ev.key !== 'Escape') return;
-      if (!exitConfirmEl()) return;
-      try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {}
-      cancelExitConfirm();
-    }, true);
   }
-  return { arm: arm, armInGesture: armInGesture, closeTopOverlay: closeTopOverlay, isArmed: isArmed, onPopState: onPopState, isRearmPending: function () { return rearmOnNextGesture; }, isExiting: function () { return exitingApp; }, getGuardDepth: function () { return guardDepth; } };
+  return { arm: arm, armInGesture: armInGesture, closeTopOverlay: closeTopOverlay, isArmed: isArmed, onPopState: onPopState, isRearmPending: function () { return rearmOnNextGesture; }, getGuardDepth: function () { return guardDepth; }, getLastBackAt: function () { return lastBackAt; } };
 })();
