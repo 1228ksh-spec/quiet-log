@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.15' : 'v0.9.0.213 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.16' : 'v0.9.0.214 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -21701,7 +21701,7 @@ function raidAwardClear(st, level, lastUid, bossId) {
 (function raidBindUi() {
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
   on('raidBtn', () => { try { raidOpenArena(); } catch (e) { console.warn('raidOpenArena', e); } });
-  on('raidExitBtn', () => raidCloseArena());
+  on('raidExitBtn', () => { raidCloseArena(); try { if (typeof switchTab === 'function' && currentTab !== 'calendar') switchTab('calendar'); } catch (e) {} });   /* v1.1.16: 레이드 나가기는 캘린더 탭으로 */
   on('raidSfxBtn', () => { try { raidSfxSetOn(!raidSfxOn); } catch (e) { console.warn('raidSfxSetOn', e); } });
   on('raidHelpBtn', () => { try { openRaidHelpSheet(); } catch (e) { console.warn('openRaidHelpSheet', e); } });
   on('raidDexOpenBtn', () => { try { openBossDexSheet(me ? me.id : ''); } catch (e) { console.warn('openBossDexSheet', e); } });   /* v270 (#29959): 레이드 도감 — 레이드 페이지 안에서 열기 */
@@ -21744,7 +21744,7 @@ function raidAwardClear(st, level, lastUid, bossId) {
     const rcb = document.getElementById('raidConfirm');
     if (rcb && !rcb.hidden) { raidCloseConfirm(); return; }
     if (backdrop && backdrop.classList.contains('open')) { try { closeSheet(); } catch (e) {} return; }
-    if (raidOpen) raidCloseArena();
+    if (raidOpen) { raidCloseArena(); try { if (typeof switchTab === 'function' && currentTab !== 'calendar') switchTab('calendar'); } catch (e) {} }   /* v1.1.16: ESC 로 나가도 캘린더 탭으로 */
   });
   const _rcBd = document.getElementById('raidConfirm');
   if (_rcBd) _rcBd.addEventListener('click', (e) => { if (e.target === _rcBd) raidCloseConfirm(); });
@@ -21767,7 +21767,8 @@ function raidAwardClear(st, level, lastUid, bossId) {
 /* =====================================================================
    v112: 📱 갤럭시(안드로이드) 뒤로가기 가드
    · 시트·팝업·레이드 아레나가 열려 있으면 뒤로가기로 '그 창부터' 닫는다.
-   · 메인 화면에서는 '한 번 더 누르면 종료됩니다' 토스트(2초 안에 다시 누르면 종료).
+   · 메인 화면에서는 v1.1.16 확인 팝업(#qlExitConfirmBd) — 'Quiet Log을 종료할까요?' [확인] [취소].
+     취소·팝업 열린 채 뒤로가기 → 팝업만 닫고 앱 유지 + 가드 재-arm / 확인 → window.close() 시도 후 history.back().
    · 안드로이드에서만 동작 — iPhone(Safari·standalone PWA 스와이프백)·데스크톱은
      history 를 전혀 건드리지 않는다(v109 #ptrPill · v282 가로 스와이프와 무관).
    · 로그인 화면(#authScreen)·점검 게이트(#qlMaint)·로그아웃 상태에서는 작동하지 않는다.
@@ -21779,14 +21780,17 @@ function raidAwardClear(st, level, lastUid, bossId) {
      · history.replaceState 는 기존 history.state(qlGuard) 를 보존한다.
      · pointerdown·touchstart·touchend·pointerup·click·keydown 캡처 + switchTab() 에서 제스처 중이면 pushGuard().
      · onPopState 종료 안내 뒤 즉시 pushGuard() + 다음 사용자 제스처에서도 다시 심는다.
+   · v1.1.16: 2초 내 2번 토스트 → 종료 확인 팝업(좌측 확인 · 우측 취소).
+     · 팝업은 closeTopOverlay() 에서 먼저 처리(뒤로가기·ESC), 중복 생성 금지.
+     · 확인: 팝업 닫고 window.close() 시도 + history.back(), 종료 중 재-arm 금지(exitingApp).
    ===================================================================== */
 var QL_BACK_GUARD = (function setupAndroidBackGuard() {
   const IS_ANDROID = /Android/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '');
   const BACK_GUARD_STATE = { qlGuard: true };
-  const BACK_EXIT_WINDOW_MS = 2000;
-  const BACK_TOAST = '한 번 더 누르면 종료됩니다';
-  let lastBackAt = 0;   /* 메인 화면에서 '종료 안내'를 띄운 마지막 시각 */
+  const EXIT_CONFIRM_MSG = 'Quiet Log을 종료할까요?';
   let rearmOnNextGesture = false;   /* v1.1.15: 종료 안내 뒤 다음 사용자 터치에서 제스처 가드를 다시 심는다 */
+  let exitingApp = false;   /* v1.1.16: 확인으로 종료 중 — popstate 에서 다시 가드를 심거나 팝업을 띄우지 않는다 */
+  let exitSecondBackDone = false;
 
   function guardAllowed() {
     if (!IS_ANDROID) return false;
@@ -21816,10 +21820,56 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
      (종료 안내 직후 첫 사용자 터치에서는 제스처 기반 가드로 한 번 더 확실히 심는다) */
   function armInGesture() {
     if (!guardAllowed()) return false;
+    if (exitConfirmEl()) return false;   /* v1.1.16: 종료 확인 팝업 버튼(확인/취소)이 가드를 직접 관리한다 */
     if (!userGestureActive()) return false;
     if (isArmed() && !rearmOnNextGesture) return false;
     rearmOnNextGesture = false;
     return pushGuard();
+  }
+
+  /* v1.1.16: 종료 확인 팝업 — Warm Linen 카드 · 좌측 확인(종료) / 우측 취소(유지) */
+  function exitConfirmEl() { return document.getElementById('qlExitConfirmBd'); }
+  function closeExitConfirm() {
+    const el = exitConfirmEl();
+    if (el && el.parentNode) { try { el.parentNode.removeChild(el); } catch (e) {} }
+  }
+  function showExitConfirm() {
+    if (exitConfirmEl()) return false;   /* 중복 생성 금지 */
+    const wrap = document.createElement('div');
+    wrap.id = 'qlExitConfirmBd';
+    wrap.className = 'ql-exit-bd';
+    wrap.setAttribute('role', 'alertdialog');
+    wrap.setAttribute('aria-modal', 'true');
+    wrap.setAttribute('aria-labelledby', 'qlExitConfirmMsg');
+    wrap.innerHTML = `<div class="ql-exit-card">
+        <p class="ql-exit-msg" id="qlExitConfirmMsg">${EXIT_CONFIRM_MSG}</p>
+        <div class="ql-exit-actions">
+          <button type="button" class="primary-btn" id="qlExitConfirmOk">확인</button>
+          <button type="button" class="ghost-btn" id="qlExitConfirmCancel">취소</button>
+        </div>
+      </div>`;
+    document.body.appendChild(wrap);
+    const ok = wrap.querySelector('#qlExitConfirmOk');
+    const cancel = wrap.querySelector('#qlExitConfirmCancel');
+    if (ok) ok.onclick = function () { confirmExitApp(); };
+    if (cancel) cancel.onclick = function () { cancelExitConfirm(); };
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) cancelExitConfirm(); });
+    return true;
+  }
+  function cancelExitConfirm() {
+    rearmOnNextGesture = false;
+    exitSecondBackDone = false;
+    closeExitConfirm();
+    if (guardAllowed()) pushGuard();   /* v1.1.16: 팝업을 닫은 뒤 다음 뒤로가기를 다시 막는다(제스처 안이면 새 가드 항목) */
+  }
+  function confirmExitApp() {
+    rearmOnNextGesture = false;
+    exitingApp = true;
+    exitSecondBackDone = false;
+    closeExitConfirm();
+    try { window.close(); } catch (e) {}   /* PWA·스크립트로 열린 창이면 즉시 닫힌다 */
+    /* 탭이 닫히지 않으면 history.back() 으로 앱을 벗어난다 */
+    try { history.back(); } catch (e) { try { history.go(-1); } catch (e2) {} }
   }
 
   function isVisible(el) {
@@ -21856,6 +21906,8 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
     }
     const arcModal = document.getElementById('arcModalBd');
     if (arcModal) { try { closeArcanaPopup(); } catch (e) { try { arcModal.remove(); } catch (e2) {} } return true; }
+    /* 2.5) v1.1.16: 종료 확인 팝업 — 팝업만 닫고 앱 유지(아래에서 가드를 다시 심는다) */
+    if (exitConfirmEl()) { try { cancelExitConfirm(); } catch (e) { closeExitConfirm(); } return true; }
     /* 3) 시트 — 시상식 팝업은 '본 것' 처리(dismiss)를 거쳐야 다음에 다시 안 뜬다 */
     const sb = document.getElementById('sheetBackdrop');
     if (sb && sb.classList.contains('open')) {
@@ -21886,25 +21938,26 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
 
   function onPopState() {
     if (!guardAllowed()) return;   /* 로그인 전·점검 게이트·iPhone/데스크톱: history 를 건드리지 않는다 */
+    if (exitingApp) {
+      /* v1.1.16: 확인으로 종료 중 — 첫 back 은 방금 심은 가드 항목을 지나 문서 진입 항목에 닿는다.
+         그 항목에서 한 번 더 back 해야 실제로 앱을 벗어나므로 한 번만 더 시도하고, 팝업·가드는 만들지 않는다 */
+      if (!exitSecondBackDone) {
+        exitSecondBackDone = true;
+        try { history.back(); } catch (e) {}
+      }
+      return;
+    }
     if (closeTopOverlay()) {
       /* 창을 하나 닫았으면 다음 뒤로가기를 위해 가드를 다시 심는다 */
-      lastBackAt = 0;
-      pushGuard();
+      if (!isArmed()) pushGuard();
       return;
     }
-    const now = Date.now();
-    if (lastBackAt && (now - lastBackAt) < BACK_EXIT_WINDOW_MS) {
-      /* 2초 안에 한 번 더 → 종료 허용: 가드를 다시 심지 않고 브라우저가 나가게 둔다 */
-      lastBackAt = 0;
-      return;
-    }
-    lastBackAt = now;
-    try { showToast(BACK_TOAST); } catch (e) {}
-    /* v115·v1.1.15: 안내를 띄운 뒤 즉시 가드를 다시 심는다 — 심지 못했으면 다음 틱에 한 번 더 시도,
-       다음 사용자 터치(제스처)에서도 반드시 다시 심는다 */
+    /* v1.1.16: 메인 화면 뒤로가기 → 2초 토스트 대신 종료 확인 팝업 */
     rearmOnNextGesture = true;
-    if (!pushGuard()) {
-      setTimeout(function () { try { if (guardAllowed() && !isArmed()) pushGuard(); } catch (e) {} }, 0);
+    showExitConfirm();
+    /* 팝업이 열린 동안 다음 뒤로가기를 막는다 — 팝업이 떠 있으면 그 popstate 가 팝업만 닫는다 */
+    if (isArmed() || !pushGuard()) {
+      setTimeout(function () { try { if (guardAllowed() && !exitingApp && !isArmed()) pushGuard(); } catch (e) {} }, 0);
     }
   }
 
@@ -21913,6 +21966,13 @@ var QL_BACK_GUARD = (function setupAndroidBackGuard() {
       try { window.addEventListener(ev, armInGesture, { capture: true, passive: true }); } catch (e) { window.addEventListener(ev, armInGesture, true); }
     });
     window.addEventListener('popstate', onPopState);
+    /* v1.1.16: ESC 로도 종료 확인 팝업만 닫는다(앱 유지 + 재-arm) */
+    window.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape') return;
+      if (!exitConfirmEl()) return;
+      try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {}
+      cancelExitConfirm();
+    }, true);
   }
-  return { arm: arm, armInGesture: armInGesture, closeTopOverlay: closeTopOverlay, isArmed: isArmed, onPopState: onPopState };
+  return { arm: arm, armInGesture: armInGesture, closeTopOverlay: closeTopOverlay, isArmed: isArmed, onPopState: onPopState, isRearmPending: function () { return rearmOnNextGesture; }, isExiting: function () { return exitingApp; } };
 })();
