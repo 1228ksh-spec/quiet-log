@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.13' : 'v0.9.0.213 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.14' : 'v0.9.0.213 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -7298,13 +7298,11 @@ function noticeMvpTextToday() {
 }
 function noticeView() {
   let m = (notice.text || '').trim();
-  if (!m && todayKSTYMD() >= '2027-01-01') m = 'Quiet Log v1.0.0 정식 오픈 · 2027년 첫 기록을 시작합니다.';
   const mvp = noticeMvpTextToday();
   const items = [];
   if (m) items.push(m);
   if (mvp) items.push(mvp);
   if (notice.fc && FC_ONLINE_FEED) items.push(FC_ONLINE_FEED);
-  if (!m && !mvp && notice.fc && FC_ONLINE_FEED) items.push(FC_ONLINE_FEED);
   return { items: items, key: items.join('\n') };
 }
 async function noticeApply(txt, fc) {
@@ -11678,10 +11676,6 @@ function openMyInfoSheet() {
     })()}
     ${isNoticeCollapsed(noticeView().key) ? `<button class="mini-btn" id="reopenNoticeBtn" type="button" style="align-self:flex-start">📢 오늘 접어둔 공지 다시 보기</button>` : ''}
     <div class="sheet-actions"><button class="ghost-btn" data-close>닫기</button><button class="primary-btn" id="meSaveBday">내 정보 저장</button></div>
-    <div class="mini-section">
-      <div class="mini-head"><span>🔑 초대코드</span><button class="mini-btn" id="copyInvite">복사</button></div>
-      <div style="font-size:20px;font-weight:800;letter-spacing:.08em">${esc(inviteCode || '-')}</div>
-    </div>
     ${isAdmin() ? `
     <div class="mini-section">
       <div class="mini-head"><span>📢 한 줄 공지 관리 (관리자 전용)</span></div>
@@ -12436,18 +12430,6 @@ function openMyInfoSheet() {
       closeSheet();
       await refreshAll(true);
       try { await eggOnMyInfoSaved(pickedColor || colorDraft); } catch (e) {}
-    };
-    document.getElementById('copyInvite').onclick = async () => {
-      let ok = await copyText(inviteCode || '');
-      if (!ok) {
-        const ta = document.createElement('textarea');
-        ta.value = inviteCode || '';
-        ta.style.cssText = 'position:fixed;opacity:0;left:-9999px';
-        document.body.appendChild(ta);
-        ok = legacyCopy(ta);
-        ta.remove();
-      }
-      showToast(ok ? '초대코드를 복사했어요!' : `초대코드: ${inviteCode}`);
     };
   });
 }
