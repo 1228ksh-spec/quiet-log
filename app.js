@@ -9,7 +9,7 @@ const boardTagMatches = (tag, filter) => filter === '전체' ? true : (boardTagL
 /* v277: 게시판 카테고리 배지 — 여행준비=세이지 / 모임·모임 후기=오커 / 자유=샌드 */
 const boardTagBadgeClass = (tag) => { const t = boardTagLabel(tag); return (t === '여행준비' || t === '여행') ? 'badge bt-cat bt-travel' : (t === '모임' || t === '모임 후기') ? 'badge bt-cat bt-meet' : 'badge bt-cat bt-free'; };   /* v278: 게시판 카테고리 배지 — 부드러운 웜 파스텔(자유 · 여행준비 · 모임/모임 후기) */
 const BUCKET_CATEGORIES = ['여행', '모임', '맛집', '액티비티'];
-const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.0.0' : 'v0.9.0.212 (Beta)'; })();
+const APP_VERSION = (() => { const y = new Date().getFullYear(); return y >= 2027 ? 'v1.1.0' : 'v0.9.0.212 (Beta)'; })();
 const LS_PREFIX = 'ql_';
 
 /* v115: 🔔 앱 아이콘 알림 배지 초기화 — v1.0.0 이식(f8e176d)에서 통째로 빠진 f1ad4d1 clearPushAppBadge() 복구·보강
@@ -470,7 +470,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 });
 
-const PROFILE_COLS = ['id','name','birthday_mmdd','role','created_at','color','nickname','avatar_url','pending_alert',
+const PROFILE_COLS = ['id','name','birthday_mmdd','birth_year','role','created_at','color','nickname','avatar_url','pending_alert',
   'show_birthday','phone','email','badges','featured_badge_id','showcase_badge_ids','achievements',
   'achievements_revoked','featured_achievements','easter_eggs','easter_egg_progress','last_login_date',
   'attendance_days','current_streak','streak','max_streak','night_days','last_night_date'];
@@ -6388,6 +6388,18 @@ function formatCommentTime(ts) {
   return `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
 
+/* v116: 게시글·공지 작성 시각 라벨 — 댓글 시간과 같은 YYYY.MM.DD HH:MM (KST · 초 없음). created_at이 없으면 p.date만 그대로 */
+function formatPostDateTime(p) {
+  if (!p) return '';
+  const raw = (p.createdAt != null && p.createdAt !== '') ? p.createdAt : p.created_at;
+  const ms = Number(raw);
+  if (!ms || !isFinite(ms)) return String(p.date || '');
+  const k = new Date(ms + 9 * 3600 * 1000);   /* KST = UTC+9 (일광절약시간 없음) */
+  if (isNaN(k.getTime())) return String(p.date || '');
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${k.getUTCFullYear()}.${p2(k.getUTCMonth() + 1)}.${p2(k.getUTCDate())} ${p2(k.getUTCHours())}:${p2(k.getUTCMinutes())}`;
+}
+
 function buildCommentsUI(item, kind) {
   const itemKey = `${kind}:${item.id}`;
   const box = document.createElement('div');
@@ -7851,6 +7863,374 @@ function getMeetupTripDates(m) {
   return out;
 }
 
+/* ============================================================
+   v116: 오늘의 운세 — 60갑자 일진 · 띠(입춘 기준) · 오행 관계 · 결정적 시드
+   · 완전 클라이언트 계산(외부 API·DB 호출 0), 같은 사람·같은 날은 어느 기기에서도 같은 결과
+   · 화면에는 날짜·띠·운세 항목·행운 요소·한 줄만 보여 준다
+   ============================================================ */
+const FORTUNE_GAN = ['갑','을','병','정','무','기','경','신','임','계'];
+const FORTUNE_JI = ['자','축','인','묘','진','사','오','미','신','유','술','해'];
+const FORTUNE_ZODIAC = ['쥐','소','호랑이','토끼','용','뱀','말','양','원숭이','닭','개','돼지'];
+const FORTUNE_GAN_ELEM = [0,0,1,1,2,2,3,3,4,4];              /* 갑을 목 · 병정 화 · 무기 토 · 경신 금 · 임계 수 */
+const FORTUNE_JI_ELEM = [4,2,0,0,2,1,1,2,3,3,2,4];           /* 자수 축토 인목 묘목 진토 사화 오화 미토 신금 유금 술토 해수 */
+const FORTUNE_WEEKDAY = ['일','월','화','수','목','금','토'];
+const FORTUNE_DAY_ANCHOR_MS = Date.UTC(2027, 0, 1);          /* 2027-01-01 = 경진(60갑자 index 16) */
+const FORTUNE_DAY_ANCHOR_IDX = 16;
+/* 출생 연도: DB profiles.birth_year 우선, 아직 값이 없는 예정 회원은 이름(끝 두 글자) 기준 */
+const FORTUNE_BIRTH_YEAR_BY_NAME = { '영진': 1989, '수호': 1988, '승우': 1988, '선구': 1988, '성우': 1988, '정태': 1988, '재원': 1988 };
+const FORTUNE_COLORS = ['아이보리','하늘색','연두','남색','자주','주황','회색','밤색','청록','분홍'];
+const FORTUNE_DIRS = ['동쪽','서쪽','남쪽','북쪽','남동쪽','남서쪽','북동쪽','북서쪽'];
+const FORTUNE_POOL = {
+  total: [
+    [ /* 같은 기운 */
+      '흐름이 고르게 이어지는 날입니다. 남보다 내 속도에 맞춰 움직이세요.',
+      '무난하게 흘러가는 날입니다. 새 일보다 하던 일을 마무리하기에 좋습니다.',
+      '경쟁보다는 협력이 잘 맞는 날입니다. 옆사람과 힘을 나눠 보세요.',
+      '가는 길이 한결 수월한 날입니다. 다만 앞서 나가려 서두르지 마세요.',
+      '기운이 가지런한 날입니다. 결정은 오전에 내려 두면 편합니다.',
+      '무리 없이 흘러가는 날입니다. 오는 대로 받아도 탈이 없습니다.'
+    ],
+    [ /* 기운이 밖으로 흐르는 날 */
+      '기운을 밖으로 쓰기 좋은 날입니다. 마음만 먹으면 일이 술술 풀립니다.',
+      '드러내기 좋은 날입니다. 미뤄 둔 연락이나 제안을 꺼내 보세요.',
+      '에너지가 밖으로 흐르는 날입니다. 남을 챙기기 전에 내 몫을 먼저 챙기세요.',
+      '표현이 잘 통하는 날입니다. 말 한마디가 생각보다 멀리 갑니다.',
+      '쓰면 쓸수록 채워지는 날입니다. 눈앞의 일 하나에 집중해 보세요.',
+      '시작하기 좋은 날입니다. 다만 벌여 놓는 데서 멈추지 마세요.'
+    ],
+    [ /* 도움을 받는 날 */
+      '주변에서 힘이 오는 날입니다. 혼자 붙들지 말고 손을 내밀어 보세요.',
+      '도움 받기 좋은 날입니다. 부탁할 일이 있다면 오늘 하는 편이 낫습니다.',
+      '배우고 익히기에 좋은 날입니다. 아는 사람의 조언에 답이 있습니다.',
+      '기운이 차오르는 날입니다. 잠시 쉬어 가기에도 나쁘지 않습니다.',
+      '뜻밖의 도움이 들어오는 날입니다. 고맙다는 말을 아끼지 마세요.',
+      '먼저 챙겨 주는 사람에게 복이 오는 날입니다. 베풀면 그대로 돌아옵니다.'
+    ],
+    [ /* 내가 다스리는 날 */
+      '주도권을 쥐기 좋은 날입니다. 맡은 일은 내 방식대로 밀어붙여도 됩니다.',
+      '손에 잡히는 성과가 있는 날입니다. 작은 목표부터 끝내 두세요.',
+      '밀어붙이면 되는 날입니다. 다만 남의 영역까지 넘보지는 마세요.',
+      '판단이 또렷한 날입니다. 아침에 정한 대로 가면 틀리지 않습니다.',
+      '일이 내 뜻대로 잡히는 날입니다. 주변이 지치지 않게만 살펴 주세요.',
+      '정리를 잘하는 날입니다. 쌓아 둔 일 가운데 하나를 오늘 안에 끝낼 수 있습니다.'
+    ],
+    [ /* 누르는 기운 */
+      '조금 눌리는 기운이 있는 날입니다. 무리하지 않고 오던 길만 가세요.',
+      '제동이 걸리기 쉬운 날입니다. 급한 일일수록 한 박자 늦추세요.',
+      '내키지 않는 일이 생길 수 있습니다. 감정을 앞세우지 않는 것이 이롭습니다.',
+      '규칙과 절차를 따르는 편이 안전한 날입니다. 요령은 부리지 마세요.',
+      '작은 변수가 있는 날입니다. 일정에 여유를 두고 움직이세요.',
+      '오늘은 참는 쪽이 이깁니다. 강한 말은 내일 하는 편이 낫습니다.'
+    ]
+  ],
+  work: [
+    '남의 부탁을 받으면 기한부터 물어보세요. 미뤄 둔 일 하나가 오늘 안에 끝납니다.',
+    '아침에 손이 잘 움직입니다. 책상 위부터 정리하면 흐름이 열립니다.',
+    '작은 확인을 건너뛰면 다시 하게 됩니다. 보내기 전에 한 번만 더 보세요.',
+    '할 일을 적어 순서대로 움직이세요. 즉흥은 오늘 덜 통합니다.',
+    '서류나 문서에 착오가 생기기 쉽습니다. 숫자는 두 번 확인하세요.',
+    '오후가 오전보다 수월합니다. 급한 결정은 두 시 이후가 낫습니다.',
+    '미뤄 둔 전화 한 통이 일을 풉니다. 만나기보다 말로 하는 게 빠릅니다.',
+    '한꺼번에 벌이면 하나도 끝나지 않습니다. 순서를 정해 하나씩 가세요.',
+    '오늘은 확실한 일 하나가 애매한 세 가지를 이깁니다.',
+    '남의 일을 챙기다 내 몫이 밀릴 수 있습니다. 먼저 할 일을 말해 두세요.',
+    '기다리던 답이 늦어질 수 있습니다. 재촉보다는 내 일정을 조정하세요.',
+    '짧게 끝날 일이 길어집니다. 마감 시간을 정해 두면 도리어 잘 됩니다.',
+    '실무적인 일이 잘 풀립니다. 정리, 신청, 예약에 좋은 날입니다.',
+    '누가 대신해 준다는 말은 믿지 마세요. 내 일은 내가 확인합니다.',
+    '일의 우선순위가 바뀔 수 있습니다. 유연하게 받아들이는 편이 빠릅니다.',
+    '오전에는 머리가 맑습니다. 힘든 일은 오전에 배치하세요.',
+    '설명이 길어지면 오해가 생깁니다. 짧고 분명하게 전하세요.',
+    '하던 일이 막혀 있었더라도 오늘 작은 돌파구가 생깁니다.',
+    '다음 주 계획을 오늘 세워 두면 나머지가 편합니다.',
+    '회의나 약속에서 내 의견이 잘 받아들여집니다. 준비한 것만 말하세요.',
+    '누구와 일을 맞추느냐가 중요합니다. 혼자보다 둘이 나은 날입니다.',
+    '예상 밖의 수정 요청이 들어올 수 있습니다. 받아 두고 다음에 반영하세요.',
+    '큰 결정은 하루 미루세요. 오늘의 판단은 내일 다시 봐야 정확합니다.',
+    '작은 실수를 덮지 말고 바로 말하세요. 나중에 더 번거로워집니다.',
+    '오늘 처리한 일은 흔적을 남기세요. 말로만 하면 나중에 근거가 없습니다.',
+    '새 일을 시작하기보다 끝내는 데 힘을 쓰세요. 마무리가 남습니다.',
+    '속도가 느리더라도 방향이 맞으니 조급해하지 마세요.',
+    '요청을 한 가지는 거절해도 괜찮습니다. 오늘은 내 자리를 지키세요.'
+  ],
+  money: [
+    '쓸 곳이 두 군데 생깁니다. 하나는 미루세요.',
+    '작은 지출은 넘어가도 구독료, 자동결제는 한 번 점검해 볼 만합니다.',
+    '돈은 들어오는 것보다 나가는 것을 살피기 좋은 날입니다. 장바구니는 하루 묵혀 두세요.',
+    '선물은 값보다 실용으로 고르세요. 받는 사람이 더 반깁니다.',
+    '남의 돈 이야기에 섣불리 얹히지 마세요. 오늘은 듣는 편이 이롭습니다.',
+    '예상하지 못한 지출이 생길 수 있습니다. 작은 여유금을 남겨 두세요.',
+    '고정비를 정리하기 좋은 날입니다. 안 쓰는 결제 하나를 끊어 보세요.',
+    '충동구매를 부르는 광고가 눈에 띕니다. 적어 둔 목록 외에는 사지 마세요.',
+    '들어올 돈은 약속한 날에 늦게라도 옵니다. 재촉하지 마세요.',
+    '작은 금액이라도 기록해 두면 답이 보입니다. 영수증을 확인하세요.',
+    '오늘의 지출은 내일로 넘기지 마세요. 지금 계산해 두면 편합니다.',
+    '견적을 비교하면 손해를 막는 날입니다. 첫 제안에 바로 답하지 마세요.',
+    '돈을 빌려주거나 보증서는 서지 마세요. 오늘은 거절이 이익입니다.',
+    '할인이나 포인트는 조건까지 확인하고 쓰세요. 붙은 조건은 조심하세요.',
+    '뜻밖의 환급이나 반환금이 생길 수 있습니다. 메일함을 한 번 들여다보세요.',
+    '공과금, 납부 기한을 점검하기 좋은 날입니다. 밀린 것은 오늘 처리하세요.',
+    '오늘은 수입보다 관리에 힘을 주세요. 지출표를 한 줄만 적어도 좋습니다.',
+    '거래처나 판매자와의 연락이 잘 통합니다. 궁금한 건 분명히 물어보세요.',
+    '큰 지출은 하루만 참으세요. 내일 보면 필요 없을 수 있습니다.',
+    '가까운 사람을 위한 돈은 기꺼이 쓰셔도 됩니다. 다만 나무라지는 마세요.',
+    '값을 깎는 데 유리한 날입니다. 부담스럽지 않게 한 번은 말해 보세요.',
+    '돈 문제로 생긴 오해는 직접 확인하세요. 추측으로 판단하면 틀립니다.',
+    '수익을 낼 만한 아이디어가 떠오릅니다. 바로 쓰기보다 적어 두세요.',
+    '안 쓰는 물건을 정리해 팔기 좋은 날입니다. 집 안이 비워집니다.',
+    '모르는 번호나 낯선 결제에 주의하세요. 확인 전에는 누르지 마세요.',
+    '오늘은 쓰기보다 받을 것을 챙기세요. 못 받은 것부터 챙기면 좋습니다.',
+    '점심값, 커피값처럼 새는 돈을 아끼면 저녁에 여유가 생깁니다.',
+    '투자나 도박성 결정은 미루세요. 오늘은 지키는 쪽이 유리합니다.'
+  ],
+  people: [
+    '오래 연락 못 한 사람에게 먼저 안부를 보내 보세요. 반가운 답이 옵니다.',
+    '말투 하나에 분위기가 달라집니다. 오늘은 한 박자 부드럽게 말하세요.',
+    '같은 말도 누가 하느냐에 따라 다르게 들립니다. 남을 통해 전하지 마세요.',
+    '곁에 있는 사람에게 고마움을 한 번 표현해 보세요. 생각보다 크게 남습니다.',
+    '처음 보는 사람과의 대화가 잘 통합니다. 인사 한마디를 먼저 건네세요.',
+    '오해가 생길 만한 일이 있을 수 있습니다. 추측하지 말고 물어보세요.',
+    '약속 시간을 지키는 것만으로 신뢰가 쌓입니다. 조금 일찍 나서세요.',
+    '부탁을 들어주기 전에 내 형편을 먼저 살피세요.',
+    '말이 많아지면 실수가 생깁니다. 오늘은 듣는 쪽이 더 유리합니다.',
+    '오래된 친구의 연락이 반갑습니다. 오늘은 내가 먼저 연락할 차례입니다.',
+    '기분이 상한 일이 있어도 그 자리에서 따지지 마세요. 하루 뒤에 이야기하세요.',
+    '주변 사람의 기분을 살피면 내 처지도 좋아집니다. 한 사람만 챙겨 보세요.',
+    '술자리나 모임에서 말을 아끼는 것이 좋습니다. 소문은 옮기지 마세요.',
+    '고민이 있으면 혼자 담지 말고 한 사람에게 털어놓으세요. 답이 보입니다.',
+    '친한 사이라도 선을 지키는 편이 오래갑니다. 사적인 질문은 삼가세요.',
+    '약속이 바뀔 수 있습니다. 유연하게 맞춰 주면 도리어 이롭습니다.',
+    '칭찬은 구체적으로 하세요. 막연한 말보다 한 가지를 짚어 주면 좋습니다.',
+    '오늘은 새로운 인연보다 이미 아는 사이를 다지는 날입니다.',
+    '가까운 사이일수록 작은 일로 다툼이 생기기 쉽습니다. 화제를 돌리세요.',
+    '누군가의 조언이 귀에 들어옵니다. 반대 의견일수록 한 번 더 들어보세요.',
+    '도움을 요청하면 주변이 기꺼이 나서 줍니다. 혼자 해결하려 하지 마세요.',
+    '말을 전하다 달라질 수 있습니다. 중요한 이야기는 직접 전하세요.',
+    '스치는 인연이 나중에 도움이 됩니다. 낯선 사람에게도 예의를 갖추세요.',
+    '분위기를 맞추려 애쓰지 않아도 됩니다. 편한 사람과 함께하는 게 낫습니다.',
+    '후배나 아랫사람에게 한마디 조언을 건네기 좋은 날입니다.',
+    '약속을 잡을 때는 날짜를 분명히 정하세요. 나중에 어긋나기 쉽습니다.',
+    '기다리던 소식이 사람을 통해 들어옵니다. 전화를 받아 두세요.',
+    '오늘은 누군가를 평가하지 마세요. 없는 자리에서 하는 이야기는 삼갑니다.'
+  ],
+  body: [
+    '목과 어깨가 뻣뻣해지기 쉬우니 한 시간에 한 번은 기지개를 켜세요.',
+    '앉아 있는 시간이 길어집니다. 자리에서 일어나 몇 걸음 걸어 보세요.',
+    '눈이 뻑뻑해지기 쉬운 날입니다. 화면에서 눈을 떼고 먼 곳을 보세요.',
+    '물이 부족하기 쉬우니 조금씩 자주 드세요.',
+    '점심을 가볍게 드시면 오후가 개운합니다.',
+    '잠이 부족하면 집중이 떨어집니다. 오늘은 한 시간 일찍 눕는 편이 좋습니다.',
+    '머리가 무거울 수 있습니다. 창문을 열고 바깥 공기를 한 번 쐬세요.',
+    '소화가 더디니 늦은 밤 식사는 피하세요.',
+    '손목과 허리를 살피세요. 자세만 고쳐도 한결 가뿐합니다.',
+    '기분이 가라앉기 쉬운 날입니다. 햇빛을 조금 쬐면 도움이 됩니다.',
+    '컨디션이 고르니 무리하기도 쉽습니다. 과하게 욕심내지는 마세요.',
+    '혈압이 오르기 쉬우니 뜨거운 음식이나 격한 운동은 잠시 미루세요.',
+    '가볍게 걷기 좋은 날입니다. 십오 분만 걸어도 머리가 맑아집니다.',
+    '감기 기운이 스칠 수 있습니다. 몸이 으슬으슬하면 바로 따뜻하게 입으세요.',
+    '두통이 생기면 참지 말고 잠깐 눕거나 조명을 낮추세요.',
+    '속이 불편하면 자극적인 음식을 멀리하세요. 따뜻한 물이 낫습니다.',
+    '어제의 피로가 남아 있을 수 있습니다. 오늘 밤은 일찍 잠자리에 드세요.',
+    '숨이 얕아지기 쉽습니다. 몇 번 깊게 숨을 고르면 괜찮아집니다.',
+    '몸이 가볍고 움직이기 좋은 날입니다. 평소보다 조금 더 걸어 보세요.',
+    '카페인을 줄이면 밤이 편안합니다. 오후에는 차나 물로 바꿔 보세요.',
+    '아침을 거르면 점심이 과해집니다. 조금이라도 챙겨 드세요.',
+    '피부가 건조하기 쉽습니다. 실내 습도를 신경 쓰세요.',
+    '몸이 먼저 신호를 보냅니다. 이상하면 쉬는 것이 답입니다.',
+    '마음이 급하면 숨부터 고르세요. 짧은 산책이 약이 됩니다.'
+  ],
+  line: [
+    '서두르지 않으면 되는 날입니다.',
+    '작은 일 하나를 끝내면 좋은 날입니다.',
+    '말보다 행동이 앞서야 하는 날입니다.',
+    '남을 살피기 전에 내 몫을 챙기세요.',
+    '급할수록 한 박자 늦추세요.',
+    '오는 대로 받으면 탈이 없습니다.',
+    '미뤄 둔 일에 손을 대기 좋은 날입니다.',
+    '확인 한 번이 하루를 지킵니다.',
+    '베풀면 그대로 돌아오는 날입니다.',
+    '기록해 두면 나중에 빛을 봅니다.',
+    '지키는 쪽이 유리한 날입니다.',
+    '한 가지에만 집중해 보세요.',
+    '작은 약속이 신뢰를 만듭니다.',
+    '쉬어 가도 괜찮은 날입니다.',
+    '할 말만 하고 나머지는 삼키세요.',
+    '집중이 잘 되는 날, 어려운 일은 오전에.',
+    '돈은 쓰기보다 살피는 날입니다.',
+    '먼저 연락하는 쪽이 이깁니다.',
+    '도와달라는 말을 아끼지 마세요.',
+    '오늘의 판단은 내일 다시 보세요.',
+    '흐름이 고른 날, 내 속도대로 가세요.',
+    '작은 실수는 바로 인정하세요.',
+    '몸이 신호를 보내면 쉬세요.',
+    '무리만 하지 않으면 무난한 날입니다.'
+  ]
+};
+
+function fortuneHash(str) {
+  let h = 2166136261 >>> 0;
+  const s = String(str == null ? '' : str);
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h >>> 0;
+}
+function fortuneRng(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function fortunePick(rng, arr) {
+  const i = Math.floor(rng() * arr.length);
+  return arr[Math.max(0, Math.min(arr.length - 1, i))];
+}
+/* 60갑자 일진 index (갑자=0 … 계해=59). 2027-01-01 = 경진(16) 기준으로 날짜 차이만큼 이동 */
+function fortuneDayIndex(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  if (!m) return null;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const dayNum = Math.floor(Date.UTC(y, mo - 1, d) / 86400000);
+  const anchor = Math.floor(FORTUNE_DAY_ANCHOR_MS / 86400000);
+  return ((FORTUNE_DAY_ANCHOR_IDX + (dayNum - anchor)) % 60 + 60) % 60;
+}
+/* 출생 연도: profiles.birth_year → 없으면 이름(끝 두 글자) 기준 매핑 → 모르면 null */
+function birthYearOfProfile(p) {
+  if (!p) return null;
+  const by = Number(p.birth_year);
+  if (isFinite(by) && by >= 1900 && by <= 2100) return Math.floor(by);
+  const key = shortName(p.name || p.full_name || '');
+  const mapped = Object.prototype.hasOwnProperty.call(FORTUNE_BIRTH_YEAR_BY_NAME, key) ? FORTUNE_BIRTH_YEAR_BY_NAME[key] : null;
+  return mapped || null;
+}
+/* 회원 생일: birthday_mmdd(MM-DD) + birth_year. (확장: YYYY-MM-DD 형식의 p.birthday가 있으면 그 값을 우선) */
+function fortuneBirthOf(p) {
+  if (!p) return null;
+  let year = birthYearOfProfile(p);
+  let mm = null, dd = null;
+  const full = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(p.birthday || '').trim());
+  if (full) { year = Number(full[1]); mm = Number(full[2]); dd = Number(full[3]); }
+  else {
+    const md = /^(\d{2})-(\d{2})$/.exec(String(p.birthday_mmdd || '').trim());
+    if (!md) return null;
+    mm = Number(md[1]); dd = Number(md[2]);
+  }
+  if (!(mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31)) return null;
+  return { year: year || null, month: mm, day: dd, mmdd: `${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}` };
+}
+/* 입춘(2월 4일 무렵) 이전 출생은 전 해 간지·띠로 본다: 1월 ~ 2월 3일 → birthYear - 1 */
+function fortuneZodiacYear(year, month, day) {
+  if (!year) return null;
+  const beforeIpchun = (month === 1) || (month === 2 && day <= 3);
+  return beforeIpchun ? year - 1 : year;
+}
+function fortuneZodiacOf(year, month, day) {
+  const zy = fortuneZodiacYear(year, month, day);
+  if (!zy) return null;
+  const g = ((zy - 4) % 60 + 60) % 60;   /* 1984 갑자년 = 0 */
+  return { zodiacYear: zy, gapjaIdx: g, gan: g % 10, ji: g % 12, zodiacIdx: g % 12 };
+}
+/* 오행 관계 (회원 띠 → 오늘): 0 비견 · 1 아생(기운이 흐름) · 2 생아(도움) · 3 아극(다스림) · 4 극아(눌림) */
+function fortuneRelationOf(personEl, dayEl) {
+  if (dayEl === personEl) return 0;
+  if (dayEl === (personEl + 1) % 5) return 1;
+  if (personEl === (dayEl + 1) % 5) return 2;
+  if (dayEl === (personEl + 2) % 5) return 3;
+  return 4;
+}
+/* 오늘의 운세 계산 — 같은 (ymd · 생일 · 출생 연도 · 회원 id)면 언제 어디서나 같은 결과.
+   생일이 없으면 null. 출생 연도를 알 수 없으면 띠 없이 시드만으로 고른다. */
+function fortuneCompute(ymd, p) {
+  if (!p) return null;
+  const b = fortuneBirthOf(p);
+  if (!b) return null;
+  const dayIdx = fortuneDayIndex(ymd);
+  if (dayIdx == null) return null;
+  const z = fortuneZodiacOf(b.year, b.month, b.day);
+  const dayGanEl = FORTUNE_GAN_ELEM[dayIdx % 10];
+  const dayJiEl = FORTUNE_JI_ELEM[dayIdx % 12];
+  let rel = null;
+  if (z) {
+    const personEl = FORTUNE_JI_ELEM[z.zodiacIdx];
+    const rGan = fortuneRelationOf(personEl, dayGanEl);
+    const rJi = fortuneRelationOf(personEl, dayJiEl);
+    rel = rGan !== 0 ? rGan : rJi;   /* 천간 관계를 먼저 보고, 천간이 같은 오행이면 지지 관계를 본다 */
+  }
+  const rng = fortuneRng(fortuneHash(`${ymd}|${b.mmdd}|${b.year || ''}|${p.id != null ? p.id : ''}`));
+  const group = rel != null ? rel : Math.floor(rng() * FORTUNE_POOL.total.length) % FORTUNE_POOL.total.length;
+  const total = fortunePick(rng, FORTUNE_POOL.total[group]);
+  const work = fortunePick(rng, FORTUNE_POOL.work);
+  const money = fortunePick(rng, FORTUNE_POOL.money);
+  const people = fortunePick(rng, FORTUNE_POOL.people);
+  const body = fortunePick(rng, FORTUNE_POOL.body);
+  const line = fortunePick(rng, FORTUNE_POOL.line);
+  const color = fortunePick(rng, FORTUNE_COLORS);
+  const pool = [1,2,3,4,5,6,7,8,9];
+  const n1 = pool.splice(Math.floor(rng() * pool.length) % pool.length, 1)[0];
+  const n2 = pool[Math.floor(rng() * pool.length) % pool.length];
+  const nums = n1 < n2 ? [n1, n2] : [n2, n1];
+  const dir = fortunePick(rng, FORTUNE_DIRS);
+  return {
+    ymd, id: p.id != null ? String(p.id) : '', mmdd: b.mmdd,
+    birthYear: b.year || null, month: b.month, day: b.day,
+    zodiacIdx: z ? z.zodiacIdx : null, group,
+    total, work, money, people, body, line, color, nums, dir
+  };
+}
+function fortuneEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+/* 화면 문구 — 날짜 · 띠 · 운세 항목 · 행운 요소 · 한 줄만 (계산 방식·용어 설명 없음) */
+function fortuneSheetHtml(f) {
+  const parts = String(f.ymd || '').split('-').map(Number);
+  const wd = FORTUNE_WEEKDAY[new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay()];
+  const dateLabel = `${parts[0]}년 ${parts[1]}월 ${parts[2]}일 (${wd})`;
+  const who = f.zodiacIdx != null
+    ? `${f.birthYear}년생 ${FORTUNE_ZODIAC[f.zodiacIdx]}띠`
+    : `${f.month}월 ${f.day}일생`;
+  const rows = [['총운', f.total], ['일', f.work], ['돈', f.money], ['사람', f.people], ['컨디션', f.body]];
+  return `
+    <div class="sheet-head"><h3 class="sheet-title">오늘의 운세</h3><button type="button" class="icon-pill" data-close aria-label="닫기"><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <p class="ft-date">${fortuneEsc(dateLabel)}</p>
+    <p class="ft-who">${fortuneEsc(who)}</p>
+    <div class="ft-rows">
+      ${rows.map(r => `<div class="ft-row"><span class="ft-k">${fortuneEsc(r[0])}</span><p class="ft-v">${fortuneEsc(r[1])}</p></div>`).join('')}
+    </div>
+    <div class="ft-lucky">
+      <div class="ft-lk"><span>행운의 색</span><b>${fortuneEsc(f.color)}</b></div>
+      <div class="ft-lk"><span>숫자</span><b>${f.nums[0]} · ${f.nums[1]}</b></div>
+      <div class="ft-lk"><span>방향</span><b>${fortuneEsc(f.dir)}</b></div>
+    </div>
+    <div class="ft-line"><span>오늘의 한 줄</span><p>${fortuneEsc(f.line)}</p></div>
+  `;
+}
+function fortuneEmptyHtml() {
+  return `
+    <div class="sheet-head"><h3 class="sheet-title">오늘의 운세</h3><button type="button" class="icon-pill" data-close aria-label="닫기"><svg class="glyph"><use href="#glyph-x"></use></svg></button></div>
+    <p class="ft-empty">생일을 입력하면 오늘의 운세를 볼 수 있습니다.</p>
+    <button type="button" class="ghost-btn" id="ftGoMe" style="width:100%;min-height:44px;justify-content:center">내 정보에서 생일 입력</button>
+  `;
+}
+/* v116: 캘린더 상단 '운세' 버튼 → 오늘의 운세 팝업 (openSheet 재사용: 배경 탭·ESC·갤럭시 뒤로가기 모두 닫힘) */
+function openFortunePopup() {
+  if (!me) return;
+  const f = fortuneCompute(todayKSTYMD(), me);
+  if (!f) {
+    openSheet(fortuneEmptyHtml());
+    try { sheet.classList.add('fortune-sheet'); } catch (e) {}
+    try {
+      const b = document.getElementById('ftGoMe');
+      if (b) b.onclick = () => { closeSheet(); try { openMyInfoSheet(); } catch (e) {} };
+    } catch (e) {}
+    return;
+  }
+  openSheet(fortuneSheetHtml(f));
+  try { sheet.classList.add('fortune-sheet'); } catch (e) {}
+}
+
 function renderCalendar(root) {
   const filterRow = document.createElement('div');
   filterRow.className = 'cat-chips cal-chips'; /* v214: 전체 + 멤버 7명 = 아이폰에서도 1줄 */
@@ -7873,7 +8253,10 @@ function renderCalendar(root) {
   card.innerHTML = `
     <div class="cal-head">
       <button class="icon-pill" id="prevMon"><svg class="glyph"><use href="#glyph-chevron-left"></use></svg></button>
-      <div class="cal-month">${calYear}년 ${calMonth + 1}월${calMemberFilter !== '전체' ? ` · ${esc(calMemberFilter)} 참석` : ''}</div>
+      <div class="cal-title-group">
+        <div class="cal-month">${calYear}년 ${calMonth + 1}월${calMemberFilter !== '전체' ? ` · ${esc(calMemberFilter)} 참석` : ''}</div>
+        <button type="button" class="cal-fortune-btn" id="calFortuneBtn" aria-haspopup="dialog">운세</button>
+      </div>
       <button class="icon-pill" id="nextMon"><svg class="glyph"><use href="#glyph-chevron-right"></use></svg></button>
     </div>
     <div class="cal-grid" id="calGrid">
@@ -8087,6 +8470,8 @@ function renderCalendar(root) {
   })();
   card.querySelector('#prevMon').onclick = () => { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderAll(); try { eggOnCalNav(); } catch (e) {} };
   card.querySelector('#nextMon').onclick = () => { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderAll(); try { eggOnCalNav(); } catch (e) {} };
+  const fortuneBtn = card.querySelector('#calFortuneBtn');
+  if (fortuneBtn) fortuneBtn.onclick = () => { try { openFortunePopup(); } catch (e) { console.warn('openFortunePopup', e); } };
 
   const todayYmd = todayLocalYMD();
   const upcomingPool = [];
@@ -8502,7 +8887,7 @@ function renderBoard(root) {
           <h3 class="item-title">${esc(p.title)}</h3>
           <div class="item-meta">
             <span>작성 · ${esc(displayAuthor(p.author, p.author_id))}</span>
-            <span>${esc(p.date || '')}</span>
+            <span>${esc(formatPostDateTime(p))}</span>
           </div>
         </div>
         <div class="item-head-right">${isPinnedBoardPost(p) ? '<span class="badge ochre" style="font-weight:800">고정</span>' : ''}<span class="${boardTagBadgeClass(p.tag)}">${esc(boardTagLabel(p.tag))}</span></div>
@@ -8702,7 +9087,7 @@ function renderNotices(root) {
         <div style="min-width:0;flex:1">
           <div class="pin-notice-cap"><svg class="glyph" aria-hidden="true"><use href="#glyph-pin"></use></svg><span>중요 공지</span></div>
           <div style="font-size:14.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.title)}</div>
-          <div style="font-size:11.5px;color:var(--quiet);margin-top:2px">${esc(displayAuthor(p.author, p.author_id))} · ${esc(p.date || '')}</div>
+          <div style="font-size:11.5px;color:var(--quiet);margin-top:2px">${esc(displayAuthor(p.author, p.author_id))} · ${esc(formatPostDateTime(p))}</div>
         </div>
         <span class="pin-notice-view"><span>보기</span><svg class="glyph" aria-hidden="true"><use href="#glyph-arrow-right"></use></svg></span>
       `;
@@ -8737,7 +9122,7 @@ function renderNotices(root) {
         <h3 class="item-title" style="margin:0">${esc(p.title)}</h3>
         <div class="item-meta" style="margin-top:4px">
           <span>작성 · ${esc(displayAuthor(p.author, p.author_id))}</span>
-          <span>${esc(p.date || '')}</span>
+          <span>${esc(formatPostDateTime(p))}</span>
           ${(p.comments && p.comments.length) ? `<span>댓글 ${p.comments.length}</span>` : ''}
         </div>
       </div>
@@ -10110,7 +10495,8 @@ function secretDoorChronicleEntries() {
 }
 function buildHistoryHTML() {
   const entries = [
-    { kind: 'milestone', ts: Date.parse('2027-01-01T00:00:00+09:00'), date: '2027-01-01', version: 'v1.0.0', desc: 'Quiet Log 정식 오픈', upcoming: true }
+    { kind: 'milestone', ts: Date.parse('2027-01-01T00:00:00+09:00'), date: '2027-01-01', version: 'v1.0.0', desc: 'Quiet Log 정식 오픈', upcoming: true },
+    { kind: 'milestone', ts: Date.parse('2027-01-01T09:00:00+09:00'), date: '2027-01-01', version: 'v1.1.0', desc: '캘린더 오늘의 운세 추가' }
   ];
   /* v215: 최초 아르카나 발현 — revealed === true일 때만 연혁에 자동 병합 */
   try {
